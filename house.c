@@ -335,6 +335,11 @@ static void gen_house( house_t* h, int type, int64_t seed, bool walk ) {
         h->cl[i][c][0] = h->sx1 - 1; h->cl[i][c][1] = h->sy1 - 1; h->cl[i][c][2] = h->sx2 + 1; h->cl[i][c][3] = h->sy2 + ( big ? 8 : 0 );
         h->ncl[i] = c + 1;
     }
+    if ( big ) {                // the cellar stairs go down under the stairs up, from the landing's strip (y from sy2 to wy): that strip is free over the width of the hall on the ground floor
+        int c = h->ncl[0];
+        h->cl[0][c][0] = xa2; h->cl[0][c][1] = h->sy2; h->cl[0][c][2] = xb1; h->cl[0][c][3] = wy;
+        h->ncl[0] = c + 1;
+    }
     double xc = ( xa2 + xb1 ) / 2, xd = xc + 4;
     if ( h->ss == 1 ) { xd = xc - 4; }
     // the ground floor
@@ -465,6 +470,21 @@ static void gen_house( house_t* h, int type, int64_t seed, bool walk ) {
             fitroom( g, c, i );
         }
     }
+    // the cellar (the game's houses): under the hall a corridor with the stairs down (under the stairs up), under the four side rooms four cellar rooms, the back ones with a door to
+    // the corridor, the front ones with a wide opening to the back ones; its own random numbers, so the rest of a house stays what it was
+    if ( big ) {
+        gen_t cg;
+        memset( &cg, 0, sizeof(cg) );
+        cg.h = h; cg.sd = seed + 7777; cg.walk = true;
+        h->flz[2] = h->flz[0] - HOUSE_CELLAR;
+        addroom( &cg, 2, xa2, TW, xb1, ye, 12 );
+        addroom( &cg, 2, TW, TW, xa1, yf1, 13 ); addroom( &cg, 2, TW, yf2, xa1, ye, 13 );
+        addroom( &cg, 2, xb2, TW, xe, yf1, 13 ); addroom( &cg, 2, xb2, yf2, xe, ye, 13 );
+        adddoor( &cg, 2, 0, xa1, ri( &cg, (int) wy + 7, (int) ye - 7 ), 9 );
+        adddoor( &cg, 2, 0, xb1, ri( &cg, (int) wy + 7, (int) ye - 7 ), 9 );
+        adddoor( &cg, 2, 1, ( TW + xa1 ) / 2, yf1, 16 );
+        adddoor( &cg, 2, 1, ( xb2 + xe ) / 2, yf1, 16 );
+    }
     if ( g->walk ) { house_clearwalk( h ); }
 }
 
@@ -509,6 +529,9 @@ static void walk_grid( const house_t* h, int f, unsigned char* g, int nx, int ny
             if ( w->side == 3 ) { walk_rect( g, nx, ny, h->lx - HOUSE_TW - WALK_RAD, w->pos - hw, h->lx + WALK_RAD, w->pos + hw, 1 ); }
         }
     }
+    if ( f == 2 ) {                                                 // the stairs down fill their rectangle; the foot (y < sy1) and the walls beside are the only way
+        walk_rect( g, nx, ny, h->sx1 - WALK_RAD + 1e-6, h->sy1, h->sx2 + WALK_RAD - 1e-6, h->sy2 + WALK_RAD - 1e-6, 0 );
+    }
     for ( int i = 0; i < h->nfu[f]; ++i ) {                         // (the open interval: a cell exactly WALK_RAD away is free)
         const hfurn_t* u = &h->fu[f][i];
         walk_rect( g, nx, ny, u->x1 - WALK_RAD + 1e-6, u->y1 - WALK_RAD + 1e-6, u->x2 + WALK_RAD - 1e-6, u->y2 + WALK_RAD - 1e-6, 0 );
@@ -537,23 +560,30 @@ int house_unreachable( const house_t* h ) {
     if ( nx > WALK_MAXX ) { nx = WALK_MAXX; }
     if ( ny > WALK_MAXY ) { ny = WALK_MAXY; }
     size_t n = (size_t) nx * (size_t) ny;
-    unsigned char* m0 = (unsigned char*) malloc( n * 2 );
+    unsigned char* m0 = (unsigned char*) malloc( n * 3 );
     int* st = (int*) malloc( sizeof(int) * n );
     if ( m0 == 0 || st == 0 ) { free( m0 ); free( st ); return -1; }
     unsigned char* m1 = m0 + n;
+    unsigned char* m2 = m0 + 2 * n;
     int bad = 0;
     double fx = -1, fy = HOUSE_TW + 2;                              // the front door: the cell just inside it
     for ( int i = 0; i < h->nwin; ++i ) { if ( h->win[i].floor == 0 && h->win[i].kind == 2 ) { fx = h->win[i].pos; } }
     walk_grid( h, 0, m0, nx, ny );
     walk_grid( h, 1, m1, nx, ny );
-    if ( fx < 0 ) { bad = h->nrm[0] + h->nrm[1]; }
+    walk_grid( h, 2, m2, nx, ny );
+    if ( fx < 0 ) { bad = h->nrm[0] + h->nrm[1] + h->nrm[2]; }
     else {
         walk_flood( m0, (int) floor( fx ), (int) floor( fy ), nx, ny, st );
         // up the stairs: the cell at the top of the stairs (the hall of the upper floor, next to the stairwell)
         int ux = (int) floor( ( h->sx1 + h->sx2 ) / 2 ), uy = (int) floor( h->sy1 + 2 ), ly = h->wy - h->sy2 > 4 ? (int) floor( h->sy2 + 3 ) : uy;     // the foot of the stairs, the landing at the top
         if ( ux >= 0 && uy >= 0 && ux < nx && uy < ny && ly < ny && m0[uy * nx + ux] == 2 ) { walk_flood( m1, ux, ly, nx, ny, st ); }
-        for ( int f = 0; f <= 1; ++f ) {
-            const unsigned char* m = f == 0 ? m0 : m1;
+        // down the cellar stairs: from the strip at the top (ground floor, next to the landing) to the foot, in the cellar
+        if ( h->nrm[2] > 0 ) {
+            int dx = (int) floor( ( h->sx1 + h->sx2 ) / 2 ), dy = (int) floor( h->sy2 + 3 ), fy = (int) floor( h->sy1 - 3 );
+            if ( dx >= 0 && dy >= 0 && fy >= 0 && dx < nx && dy < ny && m0[dy * nx + dx] == 2 ) { walk_flood( m2, dx, fy, nx, ny, st ); }
+        }
+        for ( int f = 0; f <= 2; ++f ) {
+            const unsigned char* m = f == 0 ? m0 : f == 1 ? m1 : m2;
             for ( int i = 0; i < h->nrm[f]; ++i ) {
                 const hroom_t* r = &h->rm[f][i];
                 bool got = false;
@@ -1150,26 +1180,30 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
         if ( m->roofc > 2 ) { m->roofc = 2; }
     }
     const double hole[4] = { h->sx1, h->sy1, h->sx2, h->sy2 };
-    for ( int f = 0; f <= 1; ++f ) {
-        double z0 = h->flz[f], zc = f == 0 ? h->flz[1] - 3 : h->flz[1] + ( h->flz[1] > 33 ? 27 : 26 );
-        bool layers = f == 0 ? stage <= 3 : stage <= 2;
+    const bool cellar = h->nrm[2] > 0;
+    for ( int f = 0; f <= ( cellar ? 2 : 1 ); ++f ) {
+        double z0 = h->flz[f], zc = f == 0 ? h->flz[1] - 3 : f == 2 ? h->flz[0] : h->flz[1] + ( h->flz[1] > 33 ? 27 : 26 );
+        bool layers = f == 0 ? stage <= 3 : f == 2 ? true : stage <= 2;
         for ( int i = 0; i < h->nrm[f]; ++i ) {
             const hroom_t* r = &h->rm[f][i];
             int pc = r->color - 20;
             if ( pc < 0 ) { pc = 0; }
             if ( pc > 5 ) { pc = 5; }
-            bool floorok = f == 0 || d < 0.55 + 0.4 * hr( &b, 6000 + i, 1 );
-            bool ceilok = f == 0 ? d < 0.35 + 0.4 * hr( &b, 5000 + i, 1 ) : d < 0.35 + 0.4 * hr( &b, 7000 + i, 1 );
+            bool floorok = f != 1 || d < 0.55 + 0.4 * hr( &b, 6000 + i, 1 );
+            bool ceilok = f == 2 ? true : f == 0 ? d < 0.35 + 0.4 * hr( &b, 5000 + i, 1 ) : d < 0.35 + 0.4 * hr( &b, 7000 + i, 1 );
             if ( layers && ( f == 0 || floorok ) ) {
                 ilayer( &b, f, 0, r->x1, r->y1, r->y2, z0, zc, HM_PAINT0 + pc );
                 ilayer( &b, f, 0, r->x2, r->y1, r->y2, z0, zc, HM_PAINT0 + pc );
                 ilayer( &b, f, 1, r->y1, r->x1, r->x2, z0, zc, HM_PAINT0 + pc );
                 ilayer( &b, f, 1, r->y2, r->x1, r->x2, z0, zc, HM_PAINT0 + pc );
             }
-            if ( floorok ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, r->type == 1 && f == 1 ? hole : 0, z0, HM_WOOD, true ); }
-            if ( ceilok && layers ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, r->type == 1 && f == 0 ? hole : 0, zc, HM_PAINT5, false ); }
+            // (the hall's floor has the hole of the stairs: upstairs for the stairwell, on the ground floor for the cellar stairs that go down under the stairs up; the cellar's ceiling is a
+            // face a little under the ground floor's floor, with the same hole over the corridor)
+            bool hh = ( r->type == 1 && ( f == 1 || ( f == 0 && cellar ) ) ) || ( r->type == 12 && f == 2 );
+            if ( floorok ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, f != 2 && hh ? hole : 0, z0, f == 2 ? HM_CONCRETE : HM_WOOD, true ); }
+            if ( ceilok && layers ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, ( r->type == 1 && f == 0 ) || ( r->type == 12 && f == 2 ) ? hole : 0, f == 2 ? zc - 0.3 : zc, HM_PAINT5, false ); }
         }
-        if ( layers ) { iwindows( &b, f ); }
+        if ( layers && f <= 1 ) { iwindows( &b, f ); }
         for ( int i = 0; i < h->nfu[f]; ++i ) {
             const hfurn_t* u = &h->fu[f][i];
             if ( f == 1 ) {
@@ -1190,6 +1224,19 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
         wface( &b, 0, y1, h->sx1, h->sx2, zt - ( h->flz[1] - h->flz[0] ) / 16, zt, HM_WOOD, 0 );
         wface( &b, 2, h->sx1, y1, y2, h->flz[0], zt, HM_WOOD, 0 );
         wface( &b, 3, h->sx2, y1, y2, h->flz[0], zt, HM_WOOD, 0 );
+    }
+    // the cellar stairs: 16 steps along y from the cellar floor up to the ground floor (the foot at sy1, the top at sy2), under the stairs up; solid sides
+    if ( cellar ) {
+        double rd = ( h->flz[0] - h->flz[2] ) / 16;
+        for ( int i = 0; i < 16; ++i ) {
+            double y1 = h->sy1 + i * ( h->sy2 - h->sy1 ) / 16, y2 = h->sy1 + ( i + 1 ) * ( h->sy2 - h->sy1 ) / 16;
+            double zt = h->flz[2] + ( i + 1 ) * rd;
+            hface( &b, h->sx1, y1, h->sx2, y2, zt, HM_WOOD, true );
+            wface( &b, 0, y1, h->sx1, h->sx2, zt - rd, zt, HM_WOOD, 0 );
+            wface( &b, 2, h->sx1, y1, y2, h->flz[2], zt, HM_WOOD, 0 );
+            wface( &b, 3, h->sx2, y1, y2, h->flz[2], zt, HM_WOOD, 0 );
+        }
+        wface( &b, 1, h->sy2, h->sx1, h->sx2, h->flz[2], h->flz[0], HM_WOOD, 0 );       // (the cavity under the stairs is closed at the top end)
     }
     // the stoop in front of the front door: three steps down from the floor into the ground (the ground in front of the door is 3 .. 17 units below the floor), so one can walk in
     for ( int i = 0; i < h->nwin; ++i ) {

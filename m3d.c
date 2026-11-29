@@ -1309,6 +1309,60 @@ static bool job_cellhole( const tjob_t* j, int b, int w, const hsite_t* hs, int 
     return false;
 }
 
+// the part of the segment pa .. pb (t from 0 to 1) inside the hole of a house: the interval [*t0, *t1], or false
+static bool seg_hole( const hsite_t* s, const mv_t* pa, const mv_t* pb, double* t0, double* t1 ) {
+    double lw = s->hw * 2.0 - HOUSE_HOLE, ld = s->hd * 2.0 - HOUSE_HOLE;
+    double ax = pa->x - s->ox, ay = pa->y - s->oy, bx = pb->x - s->ox, by = pb->y - s->oy;
+    double p[2] = { ax * s->xx + ay * s->xy, ax * s->yx + ay * s->yy }, q[2] = { bx * s->xx + by * s->xy, bx * s->yx + by * s->yy };
+    const double lo[2] = { HOUSE_HOLE, HOUSE_HOLE }, hi[2] = { lw, ld };
+    double a = 0.0, b = 1.0;
+    for ( int k = 0; k < 2; ++k ) {
+        double d = q[k] - p[k];
+        if ( fabs( d ) < 1.0e-9 ) {
+            if ( p[k] < lo[k] || p[k] > hi[k] ) { return false; }
+        } else {
+            double u = ( lo[k] - p[k] ) / d, v = ( hi[k] - p[k] ) / d;
+            if ( u > v ) { double t = u; u = v; v = t; }
+            if ( u > a ) { a = u; }
+            if ( v < b ) { b = v; }
+            if ( a >= b ) { return false; }
+        }
+    }
+    *t0 = a; *t1 = b;
+    return true;
+}
+
+// a skirt wall under the edge pa .. pb (ca, cb: the morph heights), without the parts inside the holes of the houses: the skirts of the tile edges would stand as curtains in the
+// cellars (a tile edge that crosses a house), where the ground is cut away; false when memory is out
+static bool job_skirtseg( tjob_t* j, const mv_t* pa, double ca, const mv_t* pb, double cb, int pc, const hsite_t* hs, int nh ) {
+    double iv[12][2];
+    int ni = 1;
+    iv[0][0] = 0.0; iv[0][1] = 1.0;
+    for ( int h = 0; h < nh; ++h ) {
+        double t0, t1;
+        if ( !seg_hole( &hs[h], pa, pb, &t0, &t1 ) ) { continue; }
+        double nx[12][2];
+        int nn = 0;
+        for ( int i = 0; i < ni && nn < 10; ++i ) {
+            if ( t1 <= iv[i][0] || t0 >= iv[i][1] ) { nx[nn][0] = iv[i][0]; nx[nn][1] = iv[i][1]; ++nn; continue; }
+            if ( iv[i][0] < t0 ) { nx[nn][0] = iv[i][0]; nx[nn][1] = t0; ++nn; }
+            if ( t1 < iv[i][1] ) { nx[nn][0] = t1; nx[nn][1] = iv[i][1]; ++nn; }
+        }
+        memcpy( iv, nx, sizeof(double) * 2 * (size_t) nn );
+        ni = nn;
+    }
+    for ( int i = 0; i < ni; ++i ) {
+        double u = iv[i][0], v = iv[i][1];
+        if ( v - u < 1.0e-4 ) { continue; }
+        double x0 = pa->x + ( pb->x - pa->x ) * u, y0 = pa->y + ( pb->y - pa->y ) * u, z0 = pa->z + ( pb->z - pa->z ) * u, u0 = pa->u + ( pb->u - pa->u ) * u, v0 = pa->v + ( pb->v - pa->v ) * u, c0 = ca + ( cb - ca ) * u;
+        double x1 = pa->x + ( pb->x - pa->x ) * v, y1 = pa->y + ( pb->y - pa->y ) * v, z1 = pa->z + ( pb->z - pa->z ) * v, u1 = pa->u + ( pb->u - pa->u ) * v, v1 = pa->v + ( pb->v - pa->v ) * v, c1 = ca + ( cb - ca ) * v;
+        int ta = jv_addm( j, x0, y0, z0, u0, v0, c0 ), tb = jv_addm( j, x1, y1, z1, u1, v1, c1 );
+        int na = jv_addm( j, x0, y0, z0 - j->skirt, u0, v0, c0 - j->skirt ), nb = jv_addm( j, x1, y1, z1 - j->skirt, u1, v1, c1 - j->skirt );
+        if ( ta < 0 || tb < 0 || na < 0 || nb < 0 || !jt_add( j, na, nb, tb, pc ) || !jt_add( j, na, tb, ta, pc ) ) { return false; }
+    }
+    return true;
+}
+
 static void job_run( tjob_t* j ) {
     int n = j->n, w = n + 1;
     j->nv = j->nt = j->nvar = 0;
@@ -1379,6 +1433,7 @@ static void job_run( tjob_t* j ) {
                     if ( !off[s] ) { continue; }
                     mv_t pa = j->v[va[s]], pb = j->v[vb[s]];
                     double ca = j->mb > j->ma ? j->mc[va[s]] : pa.z, cb = j->mb > j->ma ? j->mc[vb[s]] : pb.z;
+                    if ( nhs > 0 ) { if ( !job_skirtseg( j, &pa, ca, &pb, cb, pc, hs, nhs ) ) { return; } continue; }
                     int na = jv_addm( j, pa.x, pa.y, pa.z - j->skirt, pa.u, pa.v, ca - j->skirt ), nb = jv_addm( j, pb.x, pb.y, pb.z - j->skirt, pb.u, pb.v, cb - j->skirt );
                     if ( na < 0 || nb < 0 || !jt_add( j, na, nb, vb[s], pc ) || !jt_add( j, na, vb[s], va[s], pc ) ) { return; }
                 }
@@ -1803,6 +1858,7 @@ static bool house_near( m3d_t* m, double x, double y, double r ) {
             double* o = m->hsite;
             o[0] = hs[i].type; o[1] = (double) hs[i].seed; o[2] = hs[i].stage; o[3] = hs[i].ox; o[4] = hs[i].oy; o[5] = hs[i].z;
             o[6] = atan2( hs[i].xy, hs[i].xx ) / DEG2RAD; o[7] = dx; o[8] = dy; o[9] = d; o[10] = hh->lx * 3.125; o[11] = hh->dy * 3.125; o[12] = dw * 3.125;
+            o[13] = hh->sx1 * 3.125; o[14] = hh->sy1 * 3.125; o[15] = hh->sx2 * 3.125; o[16] = hh->sy2 * 3.125;      // the stairs (the cellar stairs lie under them, the foot at y1 and the top at y2)
         }
     }
     free( pj ); free( hs ); free( hh );
@@ -2433,6 +2489,12 @@ static void unbury( m3d_t* m, body_t* b ) {
     double g = m3d_ground( m, b->x, b->y );
     if ( b->z - b->lift >= g - 60.0 ) {
         return;
+    }
+    {   // standing on a surface (the floor of a cellar is far below the ground function: the ground there is cut away): not buried
+        double fl = floor_at( m, b->x, b->y, b->z - b->lift + b->step, 0 );
+        if ( fl > -1.0e8 && fl >= b->z - b->lift - 2.0 && fl <= b->z - b->lift + b->step ) {
+            return;
+        }
     }
     rayhit_t h;
     v3_t o = { b->x, b->y, b->z - b->lift + 0.01 }, d = { 0, 0, 1 };
@@ -3212,7 +3274,7 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
         case GFXQ_M3DHOUSESITE: {
             int k = (int) floor( a[0] );
             if ( k == 0 ) { *r = house_near( m, a[1], a[2], 800.0 ) ? 1.0 : 0.0; return true; }
-            *r = k >= 1 && k <= 13 ? m->hsite[k - 1] : 0.0;
+            *r = k >= 1 && k <= 17 ? m->hsite[k - 1] : 0.0;
             return true;
         }
         case GFXQ_M3DX: *r = m->x; return true;

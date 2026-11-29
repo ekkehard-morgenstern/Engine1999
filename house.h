@@ -41,7 +41,8 @@ stage of damage by a directed energy weapon (0 intact .. 4 a shell) in two level
 */
 
 #define HOUSE_TW        4               // the thickness of the outer walls in dm
-#define HOUSE_SKIRT     22              // the outer walls reach this far (dm, 69 units) below the base, into the ground: a site may slope by 60 units, the ground inside the footprint is cut away (m3d.c)
+#define HOUSE_SKIRT     24              // the outer walls reach this far (dm, 75 units) below the base, into the ground: a site may slope by 60 units, the ground inside the footprint is cut away (m3d.c); the cellar floor is at -22
+#define HOUSE_CELLAR    25              // the height of the cellar in dm: the cellar floor flz[2] is flz[0] - 25 = -22 (the cellars of the game's houses, house_gen only)
 #define HOUSE_MAXROOMS  8
 #define HOUSE_MAXDOORS  16
 #define HOUSE_MAXWINS   40
@@ -50,7 +51,7 @@ stage of damage by a directed energy weapon (0 intact .. 4 a shell) in two level
 
 // the kinds of window (hwin_t.kind): 0 window, 1 terrace door, 2 front door, 3 door to the garage or the extension, 4 garage door, 5 bay window
 // the sides (hwin_t.side): 0 south (front) 1 north 2 west 3 east, 4 / 5 / 6 the garage's south / east / north wall, 7 / 8 / 9 the extension's west / east / north wall
-typedef struct { double x1, y1, x2, y2; int type; int color; } hroom_t;      // type 1 hall, 2 WC, 3 living room, 4 dining room, 5 kitchen, 6 study, 7 bedroom, 8 children's room, 9 bathroom, 10 garage, 11 extension
+typedef struct { double x1, y1, x2, y2; int type; int color; } hroom_t;      // type 1 hall, 2 WC, 3 living room, 4 dining room, 5 kitchen, 6 study, 7 bedroom, 8 children's room, 9 bathroom, 10 garage, 11 extension, 12 the cellar hall (under the hall, with the cellar stairs), 13 a cellar room
 typedef struct { int axis; double x, y, w; } hdoor_t;                        // axis 0: a wall at x with the door centred at y; axis 1: a wall at y, centred at x
 typedef struct { int floor, side; double pos, w, sill, head; int kind; } hwin_t;
 typedef struct { double x1, y1, x2, y2; int color; } hfurn_t;
@@ -59,12 +60,12 @@ typedef struct {
     int      type;
     int64_t  seed;
     double   lx, dy;                    // the outer size in dm (long side, short side)
-    double   flz[2];                    // the floor levels: 3, 32
-    hroom_t  rm[2][HOUSE_MAXROOMS];     int nrm[2];
-    hdoor_t  dor[2][HOUSE_MAXDOORS];    int ndor[2];
+    double   flz[3];                    // the floor levels: 3, 32 (34 in the game's houses), and the cellar's -22 (flz[2], only when nrm[2] > 0)
+    hroom_t  rm[3][HOUSE_MAXROOMS];     int nrm[3];
+    hdoor_t  dor[3][HOUSE_MAXDOORS];    int ndor[3];
     hwin_t   win[HOUSE_MAXWINS];        int nwin;
-    hfurn_t  fu[2][HOUSE_MAXFURN];      int nfu[2];
-    double   cl[2][HOUSE_MAXCLEAR][4];  int ncl[2];
+    hfurn_t  fu[3][HOUSE_MAXFURN];      int nfu[3];
+    double   cl[3][HOUSE_MAXCLEAR][4];  int ncl[3];
     int      ss;                        // the stairs: 0 along the west wall of the hall, 1 along the east wall
     double   sx1, sx2, sy1, sy2;        // the stairs
     double   wy;                        // the wall between the hall and the WC / bathroom

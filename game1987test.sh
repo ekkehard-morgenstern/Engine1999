@@ -811,6 +811,26 @@ expect "awareness: John waves at the camera when the player does nothing (sample
 h0=$(val state 1 jh); h1=$(awk '$1=="state"{ for (i=2;i<=NF;i++) { split($i,a,"="); if (a[1]=="jh") v=a[2]; if (a[1]=="wvs") w=a[2] } } END { print v }' $T/out)
 expect "awareness: and he turns back to his old heading" "$(awk -v a="$h0" -v b="$h1" 'BEGIN { d=(a-b)%360; if (d<0) d=-d; if (d>180) d=360-d; print d }')" 0 3
 if grep -q '^Error' $T/out; then echo "FAILED: the awareness run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 23. the cellar (owner, 2026-11-29, step 4 part A): every house has one; the stairs down start in the hall under the stairs up (from the strip next to the landing), John walks down to the
+# cellar floor (-69 units under the base) and back up again; the camera stays with him (the ground function does not lift it); the doors of the cellar rooms let him through
+printf 'time 12\nfindhouse\nwait 1\nhouse\nquit\n' > $T/play2
+runplay
+xd=$(val house 1 lx); st=$(val house 1 stairs)
+if [ -n "$xd" ] && [ -n "$st" ]; then
+    set -- $(echo "$st" | tr ',' ' '); sx1=$1; sy1=$2; sx2=$3; sy2=$4
+    sxm=$(awk -v a=$sx1 -v b=$sx2 'BEGIN { print (a+b)/2 }'); ys=$(awk -v a=$sy2 'BEGIN { print a+12 }'); yf=$(awk -v a=$sy1 'BEGIN { print a-25 }')
+    printf "time 12\nfindhouse\nwait 1\nhgo $xd -50\nuse\nwait 1\nhgo $xd 40\nwait 1\nhgo $xd $ys\nhgo $sxm $ys\nhgo $sxm $sy2\nhgo $sxm $yf\nwait 1\nhgo $sxm $yf\nhgo $xd $yf\nhgo $sxm $yf\nhgo $sxm $ys\nquit\n" > $T/play2
+    runplay
+    expect "cellar: on the strip beside the landing he stands on the ground floor" "$(val hgo 4 dz)" 5 14
+    expect "cellar: down the stairs he reaches the cellar floor" "$(val hgo 6 dz)" -75 -62
+    expect "cellar: the floor under him is the inside of the house (object 560)" "$(val hgo 6 fo)" 560 560
+    expect "cellar: he walks about the cellar hall" "$(val hgo 8 dz)" -75 -62
+    expect "cellar: and up the stairs again onto the ground floor" "$(val hgo 10 dz)" 5 14
+    expect "cellar: (and he is back at the strip)" "$(val hgo 10 ly)" "$(awk -v a=$ys 'BEGIN { print a-8 }')" "$(awk -v a=$ys 'BEGIN { print a+8 }')"
+else
+    echo "FAILED: the cellar test found no house (house: '$xd' '$st')"; fail=$((fail+1))
+fi
+if grep -q '^Error' $T/out; then echo "FAILED: the cellar run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

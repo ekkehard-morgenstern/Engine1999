@@ -1791,6 +1791,7 @@
 34522     IF VT$<>"" AND NFR=SHF THEN SCREENSHOT VT$:IN_QUIT=1
 34523     IF ENV$("G1987_ATX")<>"" AND NFR=3 THEN JX=VAL(ENV$("G1987_ATX")):JY=VAL(ENV$("G1987_ATY")):JH=VAL(ENV$("G1987_ATH")):CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):JV=0:M3D THINGPOS 0,JX,JY,JZ:CYW=JH:CMINIT=0:IF ENV$("G1987_TURN")<>"" THEN JH=JH+VAL(ENV$("G1987_TURN"))
 34524     IF ENV$("G1987_INVOPEN")<>"" AND NFR=VAL(ENV$("G1987_INVOPEN")) THEN TCH=-1:TCN=-1:TCQ=700:INV(2)=2:INV(3)=1:INV(5)=3:CALL NBADD(NOTE$(0)):CALL NBADD(NOTE$(3)):CALL NBADD(NOTE$(6)):CALL INVENTORY
+34525     IF ENV$("G1987_CELLAR")<>"" AND NFR=VAL(ENV$("G1987_CELLAR")) THEN CALL CELLARJUMP
 34530     IF FN IN_SERVICE() THEN
 34540       CALL SOUNDMUTE
 34550       CALL PAUSEMENU
@@ -1953,7 +1954,7 @@
 36876       ZC=0:FOR ZA=-4 TO 4:FOR ZB=-4 TO 4:IF ZC=0 THEN CALL ITCELL(ZA,ZB):IF IFK>0 THEN ZC=IFK:JX=IFX:JY=IFY
 36877       NEXT ZB:NEXT ZA:CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):M3D THINGPOS 0,JX,JY,JZ:ITT=0:PRINT "finditem k=";ZC
 36878     END IF
-36879     IF C$="house" OR C$="findhouse" OR C$="hwalk" THEN CALL HOUSECMD(C$)
+36879     IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" THEN CALL HOUSECMD(C$)
 36880     IF C$="poles" THEN
 36890       PH=0:PU=0
 36900       FOR PK=0 TO NPL-1
@@ -2383,7 +2384,8 @@
 43980       END IF
 43990     END IF
 44000   END IF
-44010   FZ=MAX(M3D("FLOORAT",CMX,CMY,CMZ),FN HT(CMX,CMY))+10
+44010   FZ=M3D("FLOORAT",CMX,CMY,CMZ):IF HEPS=24 OR FZ<-100000000 THEN FZ=MAX(FZ,FN HT(CMX,CMY))
+44015   FZ=FZ+10
 44020   IF CMZ<FZ THEN
 44030     CMZ=FZ:IF CMVZ<0 THEN CMVZ=0
 44040   END IF
@@ -3655,7 +3657,7 @@
 66480 END PROC
 66500 ' play commands: house = what the inside is doing, findhouse = jump to the front door of the nearest house on a grid round John (needs a world with houses)
 66510 PROC HOUSECMD(C$)
-66520   LOCAL A,B,F,X0,Y0,BD,BX0,BY0,D,N,CA,SA,LX,LY
+66520   LOCAL A,B,F,X0,Y0,BD,BX0,BY0,D,N,CA,SA,LX,LY:IF C$="hgo" THEN CALL HOUSEGO:EXIT PROC
 66521   IF C$="hwalk" THEN
 66522     ' hwalk a n s: n steps of s units along the angle a (degrees) of the house's own frame (0 = along the road, 90 = into the house), the way John walks (M3D THINGMOVE)
 66523     CA=(VAL(W$(1))+HEH)*PI/180
@@ -3669,7 +3671,7 @@
 66531     EXIT PROC
 66532   END IF
 66533   IF C$="house" THEN
-66540     PRINT "house hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN
+66540     PRINT "house hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
 66550   ELSE
 66560     X0=JX:Y0=JY:BD=1000000000:BX0=0:BY0=0
 66570     FOR A=-30 TO 30
@@ -3689,6 +3691,22 @@
 66710     END IF
 66720   END IF
 66730 END PROC
+66740 ' hgo x y: John walks to the point (x, y) of the house's own frame (steps of 6 units, at most 400 of them) and prints where he stands: lx, ly, the height over the base
+66750 PROC HOUSEGO
+66752   LOCAL N,CA,SA,LX,LY,DX,DY,D,WX,WY
+66754   CA=COS(HEH*PI/180):SA=SIN(HEH*PI/180)
+66756   FOR N=1 TO 400
+66758     LX=(JX-HEOX)*CA+(JY-HEOY)*SA:LY=-(JX-HEOX)*SA+(JY-HEOY)*CA
+66760     DX=VAL(W$(1))-LX:DY=VAL(W$(2))-LY:D=SQR(DX*DX+DY*DY)
+66762     IF D<3 THEN EXIT
+66764     IF D>6 THEN DX=DX*6/D:DY=DY*6/D
+66766     WX=DX*CA-DY*SA:WY=DX*SA+DY*CA
+66768     M3D THINGMOVE 0,WX,WY:JH=ATAN2(WY,WX)*180/PI
+66770     JX=M3D("TX",0):JY=M3D("TY",0):JZ=M3D("TZ",0)
+66772   NEXT N
+66774   LX=(JX-HEOX)*CA+(JY-HEOY)*SA:LY=-(JX-HEOX)*SA+(JY-HEOY)*CA
+66776   PRINT "hgo lx=";INT(LX);" ly=";INT(LY);" dz=";INT(JZ-HEOZ);" fo=";M3D("FLOOROBJ",JX,JY,JZ+2);" steps=";N
+66778 END PROC
 66800 ' the front door: the object 561 (the doorway dark and the open leaf swung outward, in the house's own frame; no collision) and the box that lets John through
 66810 PROC HOUSEDOORBUILD
 66812   LOCAL C,S,W,Z0,Z1
@@ -3730,6 +3748,19 @@
 67110 PROC HOUSEBODY(W)
 67120   M3D THING 0,JX,JY,JZ,299,W,56
 67130 END PROC
+67200 ' test hook G1987_CELLAR=frame: at that frame John is put into the nearest house at the place G1987_CX, G1987_CY (the house's own frame, units), G1987_CZ above the base (the cellar floor is -69), facing G1987_CH degrees off the house's x axis
+67210 PROC CELLARJUMP
+67220   LOCAL F,C,S
+67230   F=M3D("HOUSESITE",0,JX,JY)
+67240   IF F=0 THEN EXIT PROC
+67250   HEOX=M3D("HOUSESITE",4,0,0):HEOY=M3D("HOUSESITE",5,0,0):HEH=M3D("HOUSESITE",7,0,0):HEW=M3D("HOUSESITE",11,0,0):HED=M3D("HOUSESITE",12,0,0)
+67260   CALL HOUSEBUILD
+67270   C=COS(HEH*PI/180):S=SIN(HEH*PI/180)
+67280   JX=HEOX+VAL(ENV$("G1987_CX"))*C-VAL(ENV$("G1987_CY"))*S:JY=HEOY+VAL(ENV$("G1987_CX"))*S+VAL(ENV$("G1987_CY"))*C
+67290   JZ=HEOZ+VAL(ENV$("G1987_CZ")):JH=HEH+VAL(ENV$("G1987_CH")):CYW=JH:CMINIT=0:JV=0
+67300   M3D PLAYER 14,56,46,8:HEPS=8:M3D THINGPOS 0,JX,JY,JZ
+67305   IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME")):CALL DAYNIGHT(0)
+67310 END PROC
 68000 ' ------------------------------------------------------------------------------------------------ the camera drone's light, John's awareness
 68010 ' The viewer is a drone too (the owner's idea, 2026-11-28): when the ambient light drops below DAYA 0.38 (switched off again above 0.46) it switches on a light above its eye, a cone along
 68020 ' its view (M3D LAMP 3). That gives it away, and John cannot do anything about it, but he knows: now and then (every 6 .. 14 s) he looks at it for a second or two (HEADLOOK, AWG), and when the
