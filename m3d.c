@@ -376,7 +376,7 @@ void m3d_set_hardware( m3d_t* m, const m3drend_t* r ) {
 
 static void reset_state( m3d_t* m ) {
     m->ambient = 1.0; m->fog = 0; m->far = 0; m->hazecol = -1; m->fogstart = 0; m->skytex = -1; m->skyrep = 1; m->skyshift = 0;
-    m->x = m->y = m->z = 0; m->yaw = 0; m->pitch = 0; m->lift = 0;
+    m->x = m->y = m->z = 0; m->yaw = 0; m->pitch = 0; m->roll = 0; m->lift = 0;
     m->radius = 14; m->height = 56; m->eye = 46; m->step = 24;
     m->hit = 0; m->shotkind = 0; m->shotobj = -1; m->shotdist = 0; m->shotx = m->shoty = m->shotz = 0;
     m->smallpx = 1.0; m->nearsort = true; m->occlude = true;
@@ -3115,6 +3115,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
             if ( !NONE_VAL( a[4] ) ) {
                 m->pitch = a[4] < -89 ? -89 : a[4] > 89 ? 89 : a[4];
             }
+            m->roll = NONE_VAL( a[5] ) ? 0 : fmod( a[5], 360.0 );              // (the roll is the picture only: nothing else follows it; omitted = level)
             m->lift = 0;
             return true;
         case GFXOP_M3DTURN:
@@ -3283,6 +3284,7 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
         case GFXQ_M3DEYE: *r = eye_z( m ); return true;
         case GFXQ_M3DYAW: *r = m->yaw; return true;
         case GFXQ_M3DPITCH: *r = m->pitch; return true;
+        case GFXQ_M3DROLL: *r = m->roll; return true;
         case GFXQ_M3DLIFT: *r = m->lift; return true;
         case GFXQ_M3DHIT: *r = m->hit; return true;
         case GFXQ_M3DFLOORZ: *r = floor_at( m, m->x, m->y, m->z + m->step, 0 ); return true;

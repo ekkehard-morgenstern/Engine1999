@@ -476,7 +476,8 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXQ_M3DCULL    410             // M3D("CULL", k): of the last frame: 0 objects asked, 1 drawn, 2 skipped behind the viewer or beyond FAR, 3 skipped outside the sides of the view, 4 skipped as too small, 5 skipped as hidden behind what was drawn (software renderer), 6 triangles of the drawn objects
 #define GFXQ_M3DAMBIENT 411             // M3D("AMBIENT"): the factor of M3D AMBIENT (1 after M3D RESET)
 #define GFXQ_M3DHOUSESITE 412           // M3D("HOUSESITE", k, x, y): k = 0 looks for the house of the static world whose front door is nearest to (x, y) within 25 m and returns 1 (found) or 0; k = 1 .. 13 then give its type, seed, stage, south west corner x, y, base z, heading (degrees, of the house's +x), front door x, y, distance of (x, y) from the door, width and depth, the door's width (units)
-#define GFXQ_M3DLAST    GFXQ_M3DHOUSESITE      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
+#define GFXQ_M3DROLL    413             // M3D("ROLL"): the camera's roll in degrees (0 = level; the 6th value of M3D CAMERA)
+#define GFXQ_M3DLAST    GFXQ_M3DROLL      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
 
 typedef struct _gfxcmd_t {
     const char* group;                  // "GFX", "TXT", "TILE", "SPRITE", "MOUSE", or "" for the statements that are reserved words themselves

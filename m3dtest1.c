@@ -387,6 +387,27 @@ static void test_world( const char* base ) {
     unlink( path ); rmdir( dir );
 }
 
+// -- the camera's roll: the picture turns about the view direction, the sky with it -------------------------------------------------------------------------------------------
+static void test_roll( void ) {
+    fresh();
+    CHECK( op( GFXOP_M3DCAMERA, 4, 0.0, 0.0, 20.0, 0.0 ) );
+    CHECK( Q( GFXQ_M3DROLL, 0 ) == 0.0 );
+    const uint8_t* fb = shot();
+    uint8_t below = PX( fb, 80, 89 ), above = PX( fb, 80, 10 );
+    CHECK( below != above );                                                    // the floor under the horizon, the sky above it
+    CHECK( op( GFXOP_M3DCAMERA, 6, 0.0, 0.0, 20.0, 0.0, 0.0, 180.0 ) );
+    CHECK( Q( GFXQ_M3DROLL, 0 ) == 180.0 );
+    fb = shot();
+    CHECK( PX( fb, 80, 10 ) == below && PX( fb, 80, 89 ) == above );             // upside down
+    CHECK( op( GFXOP_M3DCAMERA, 6, 0.0, 0.0, 20.0, 0.0, 0.0, 90.0 ) );
+    fb = shot();
+    CHECK( PX( fb, 10, 50 ) != PX( fb, 150, 50 ) );                             // the floor is on one side now
+    CHECK( op( GFXOP_M3DCAMERA, 5, 0.0, 0.0, 20.0, 0.0, 0.0 ) );                // no roll given: level again
+    CHECK( Q( GFXQ_M3DROLL, 0 ) == 0.0 );
+    fb = shot();
+    CHECK( PX( fb, 80, 89 ) == below && PX( fb, 80, 10 ) == above );
+}
+
 static void test_switch( void ) {
     fresh();
     memset( &fk, 0, sizeof(fk) );
@@ -454,6 +475,7 @@ int main( void ) {
         printf( "no renderer\n" );
         return 1;
     }
+    test_roll();
     // -- a wall in front: the picture, the sky, the floor --------------------------------------------------------------------------
     fresh();
     CHECK( op( GFXOP_M3DOBJECT, 1, 2.0 ) );

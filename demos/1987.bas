@@ -1369,6 +1369,10 @@
 27200   SOUND 6,100,-1,0
 27210   WAVE 5,42
 27220   SOUND 5,400,-1,0
+27222   INSTRUMENT 44,"NAME ALARM; OSC SQUARE 0.4 1 0 0.5; OSC SQUARE 0.3 1 23 0.5; OSC SINE 0.3 2; ENV 0.03 0.1 1 0.15; GAIN 0.7"
+27224   WAVE 7,44:VIBRATO 7,7,0.6:SOUND 7,2300,-1,0
+27226   INSTRUMENT 45,"NAME CAMVOICE; OSC SAW 0.5 1; OSC SQUARE 0.25 2 0 0.3; OSC NOISE 0.12 1; FILTER 6 0.3; ENV 0.02 0.1 1 0.2; GAIN 0.8"
+27228   WAVE 8,45:VIBRATO 8,6,1.2:SOUND 8,600,-1,0
 27230 END PROC
 27300 ' Sounds that belong to a place (owner, 2026-11-25: "ambient sounds that grow louder if we are close to an object that emits a sound ... also the drones"): EMIT sets the
 27310 ' volume of a channel from the distance between the listener (the camera) and the source (up and down: the square of 1 - distance / radius) and puts it left or right (PAN) by the
@@ -1418,7 +1422,7 @@
 27850 END PROC
 27900 PROC SOUNDMUTE
 27910   LOCAL K
-27920   FOR K=1 TO 6
+27920   FOR K=1 TO 8
 27930     VOLUME K,0
 27940   NEXT K
 27950 END PROC
@@ -1430,6 +1434,36 @@
 28050   IF S=2 THEN CALL SND(6)
 28060   IF S=3 THEN CALL SND(7)
 28070 END PROC
+28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BF) a shrill, unnerving tone sounds on channel 7, louder and higher the nearer he is to collapsing (BL), until he loses consciousness;
+28102 ' the camera drone has a voice on channel 8 (CWS): 1 a beam holds on it: a wail that rises; 2 it falls: the wail sinks; 3 it lies on the ground: garbled noises (random pitches, dropouts) that die away in four seconds
+28110 PROC ALARM(DT)
+28120   LOCAL K,T,CT,S,V
+28130   T=0:IF BF AND MODE<>5 THEN T=0.22+0.2*BL
+28140   SVOL=SVOL+(T-SVOL)*MIN(1,10*DT):IF SVOL<0.005 THEN SVOL=0
+28150   VOLUME 7,SVOL:PITCH 7,2300+1500*BL
+28160   CT=0
+28170   FOR K=0 TO NDR-1
+28180     IF DRM(K)=4 THEN CT=-1
+28190   NEXT K
+28200   S=0:IF CT THEN S=1
+28210   IF CMF=1 THEN S=2
+28220   IF CMF=2 THEN S=3
+28230   IF S<>CWS THEN
+28240     CWS=S:CWT=0:GBT=0:GV=1
+28250     IF S=3 THEN VIBRATO 8,28,4 ELSE VIBRATO 8,6,1.2
+28260   END IF
+28270   CWT=CWT+DT
+28280   IF CWS=0 THEN VOLUME 8,0
+28290   IF CWS=1 THEN VOLUME 8,0.3*MIN(1,CWT*4):PITCH 8,520+560*MIN(1,CWT/1.5)
+28300   IF CWS=2 THEN VOLUME 8,0.34:PITCH 8,MAX(220,1100*EXP(-CWT*1.3))
+28310   IF CWS=3 THEN
+28320     GBT=GBT-DT
+28330     IF GBT<=0 THEN
+28340       GBT=0.04+RND*0.1:PITCH 8,70+RND*RND*1800:GV=1:IF RND<0.3 THEN GV=0
+28350     END IF
+28360     V=0.3*MAX(0,1-CWT/4):VOLUME 8,V*GV
+28370   END IF
+28380 END PROC
 29000 ' ------------------------------------------------------------------------------------------------ the camera
 29010 ' the camera agent advances by DT in equal steps of at most 1/57 s (a long frame behaves like several short ones: the spring and the rays see the same motion at any frame rate)
 29100 PROC CAMSTEPS(DT)
@@ -1783,7 +1817,7 @@
 34470       CALL SIM(FTD)
 34480     NEXT FTI
 34490     IF FL$<>"" THEN CALL FLPH(2)
-34500     CALL AMBIENT:CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(DT0):CALL ITEMS(DT0):CALL HOUSES(DT0)
+34500     CALL AMBIENT:CALL ALARM(DT0):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(DT0):CALL ITEMS(DT0):CALL HOUSES(DT0)
 34510     IF FL$<>"" THEN CALL FLPH(3)
 34515     IF ENV$("G1987_WAVE")<>"" AND NFR=3 THEN DAYH=22
 34520     CALL DRAWFRAME
@@ -1917,7 +1951,7 @@
 36650         KR=0:IF KRA>0 THEN KR=-1
 36660         KB=PB
 36670         CMIN=0:IF PCO<>0 THEN CO=CO+PCO*80/60:CMIN=-1
-36680         CALL SIM(1/60):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(1/60):CALL ITEMS(1/60):CALL HOUSES(1/60)
+36680         CALL SIM(1/60):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(1/60):CALL ITEMS(1/60):CALL HOUSES(1/60):CALL ALARM(1/60)
 36690         IF PRG<>0 THEN CALL RIGS
 36700         KU=0
 36710         DTF=1/60
@@ -1930,7 +1964,7 @@
 36780     IF C$="chunks" THEN CALL CHUNKSTAT(JX,JY)
 36790     IF C$="sweep" THEN CALL SWEEPCAM(VAL(W$(1)),VAL(W$(2)))
 36800     IF C$="state" THEN
-36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS
+36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS;" shlt=";SHLT;" cmr=";INT(CMRL);" cws=";CWS
 36820     END IF
 36821     IF C$="catch" THEN TQ=VAL(W$(1)):PROT=0:DRX(TQ)=JX+VAL(W$(2)):DRY(TQ)=JY:DRM(TQ)=3:DRI(TQ)=0:DRL(TQ)=0:DSX(TQ)=JX:DSY(TQ)=JY:DRBM(TQ)=1:DRZ(TQ)=FN HT(JX,JY)+190
 36822     IF C$="scanat" THEN PROT=0:DRM(0)=1:DRBM(0)=1:DRTM(0)=60:DRX(0)=JX-300*COS(GT*0.5):DRY(0)=JY-300*SIN(GT*0.7)
@@ -2006,7 +2040,7 @@
 38180 ' the limit John and the bicycle are kept inside (far away: the world is made of chunks as you go, see CHUNKS); TYW = -1: a tree gets a random yaw
 38190 WLIM=50000:TYW=-1:WZ=-12:MTLIM=120:SLLIM=22:WSTAND=45
 38200 ' the bicycle without a rider: it rolls on upright for WFALL seconds, then falls over and slides on its side (deceleration WSLIDE units a second squared); XON / XFR: tilt on
-38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
+38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
@@ -2400,7 +2434,8 @@
 44130   ER=PT-CMPT:CMWP=(CMWP+KP*ER*DT)/QD
 44140   IF ABS(CMWP)>360 THEN CMWP=SGN(CMWP)*360
 44150   CMPT=CMPT+CMWP*DT
-44160   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT
+44155   CMRL=CMRL-360*FLOOR(CMRL/360+0.5):CMRL=CMRL*(1-MIN(1,3*DT)):IF ABS(CMRL)<0.05 THEN CMRL=0
+44160   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT,CMRL
 44170   DSV=SQR((CMX-TX)^2+(CMY-TY)^2+(CMZ-TZ)^2)
 44180 END PROC
 44200 ' the camera decides to do something on its own: watch a point of interest (the bicycle when John is on foot and near it, the nearest drone, the house, the scarecrow, the gate: the next
@@ -3067,7 +3102,8 @@
 58010 ' (owner, 2026-11-26) A drone finds John when its spot stays on him (DRCATCH) or when he is within 10 m of it (DRNEAR, DRFOUND); its spot then locks on him (DRFOCUS), the beam grows for a second or two and
 58020 ' John collapses (BLACKOUT): off the bicycle, or to the ground. The drone then turns the beam on the camera (DRCAM, mode 4): the camera is a drone too, it is the viewer. Its beam holds on the camera
 58030 ' for 1.5 s, the camera falls and lies on the ground (CAMDOWN, CAMFALL: CMF 1 falling, 2 lying), and only then the picture goes black (VEIL). John comes to after UTM seconds (UNCON), the camera
-58040 ' rises again, and for 25 s (PROT) no drone looks at him.
+58040 ' rises again, and for 25 s (PROT) no drone looks at him. (Owner, 2026-11-29) Under a roof (SHLT: John is inside the walls of a house that has its roof, the stages 0 and 1) the drones do not detect him
+58045 ' (DRCATCH, DRNEAR and the beam of DRFOCUS ignore him), so neither he nor the camera drone can be put out. The beam on John sounds a shrill alarm (channel 7, ALARM), the beam on the camera a wail and then garbled noises (channel 8).
 58100 ' a drone has found John: its beam locks on him
 58110 PROC DRFOUND(K)
 58120   DRM(K)=3:DRI(K)=0:DRL(K)=0:DRW(K)=0:DRSC(K)=0
@@ -3083,6 +3119,7 @@
 58270   DX=JX-DSX(K):DY=JY-DSY(K):L=SQR(DX*DX+DY*DY)
 58280   IF L>0.01 THEN S=MIN(L,1200*DT):DSX(K)=DSX(K)+DX/L*S:DSY(K)=DSY(K)+DY/L*S
 58290   DX=JX-DSX(K):DY=JY-DSY(K):DFIN=(DX*DX+DY*DY<8100)
+58295   IF SHLT THEN DFIN=0
 58300   IF DFIN THEN
 58310     DRI(K)=MIN(1,DRI(K)+0.7*DT):DRL(K)=0
 58320   ELSE
@@ -3093,7 +3130,7 @@
 58400 ' a scanning (or cruising, with the beam on) drone finds John when its spot stays on him for 0.12 s; not while he is unconscious or in the quiet time (PROT) after he came to
 58410 PROC DRCATCH(K,DT)
 58420   LOCAL DX,DY
-58430   IF PROT>0 OR MODE=5 OR DRBM(K)<0.7 THEN DRW(K)=0:EXIT PROC
+58430   IF PROT>0 OR MODE=5 OR SHLT OR DRBM(K)<0.7 THEN DRW(K)=0:EXIT PROC
 58440   DX=JX-DSX(K):DY=JY-DSY(K)
 58450   IF DX*DX+DY*DY<8100 THEN DRW(K)=DRW(K)+DT ELSE DRW(K)=0
 58460   IF DRW(K)>0.12 THEN CALL DRFOUND(K)
@@ -3136,7 +3173,7 @@
 58930   IF CMF=0 AND UT>1.8 THEN CALL CAMDOWN
 58940   IF UT>=UTM THEN
 58950     MODE=0:BL=0:UT=0:PROT=25:M3D THINGPOS 0,JX,JY,JZ
-58960     CMF=0:CMWY=0:CMWP=0:CMVX=0:CMVY=0:CMVZ=0
+58960     CMF=0:CMWY=0:CMWP=0:CMVX=0:CMVY=0:CMVZ=0:CMRV=0
 58970     CALL SAY("JOHN COMES TO."):MSGT=5
 58980   END IF
 58990 END PROC
@@ -3144,7 +3181,7 @@
 59005 ' time after he came to (PROT) the drones within 50 m steer away from him instead. D2: the squared distance of the drone from John
 59010 PROC DRNEAR(K,D2)
 59020   LOCAL L,DX,DY
-59030   IF MODE=5 OR D2>2560000 THEN EXIT PROC
+59030   IF MODE=5 OR SHLT OR D2>2560000 THEN EXIT PROC
 59040   IF PROT>0 THEN
 59050     L=SQR(D2):IF L<1 THEN L=1:DX=1:DY=0 ELSE DX=(DRX(K)-JX)/L:DY=(DRY(K)-JY)/L
 59055     DRTX(K)=DRX(K)+DX*3000:DRTY(K)=DRY(K)+DY*3000:DRM(K)=0:DRSC(K)=0
@@ -3156,10 +3193,11 @@
 59110 ' (CMFT: the seconds since it landed). CAMAGENT leaves everything to CAMFALL while CMF is not 0; UNCON sets CMF to 0 when John comes to and the camera's own spring lifts it back
 59120 PROC CAMDOWN
 59130   CMF=1:CMFT=0:CMFV=0:CMFS=80+RND*60:IF RND<0.5 THEN CMFS=-CMFS
+59135   CMRV=260+RND*160:IF RND<0.5 THEN CMRV=-CMRV
 59140   CALL SAY("THE CAMERA DRONE GOES DOWN.")
 59150 END PROC
 59200 PROC CAMFALL(DT)
-59210   LOCAL FZ
+59210   LOCAL FZ,A
 59220   CMFT=CMFT+DT
 59230   FZ=MAX(M3D("FLOORAT",CMX,CMY,CMZ),FN HT(CMX,CMY))+10
 59240   IF CMF=1 THEN
@@ -3167,19 +3205,21 @@
 59260     CMX=CMX+CMVX*DT:CMY=CMY+CMVY*DT:CMZ=CMZ+CMFV*DT
 59270     CMVX=CMVX*(1-MIN(1,1.2*DT)):CMVY=CMVY*(1-MIN(1,1.2*DT))
 59280     CMYW=CMYW+CMFS*DT:CMFS=CMFS*(1-MIN(1,0.8*DT))
+59285     CMRL=CMRL+CMRV*DT:CMRV=CMRV*(1-MIN(1,0.5*DT))
 59290     CMPT=CMPT+(-38-CMPT)*MIN(1,2.5*DT)
 59300     IF CMZ<=FZ THEN
 59310       CMZ=FZ
 59320       IF CMFV<-140 THEN
-59330         CMFV=-CMFV*0.3:CALL SND(4)
+59330         CMFV=-CMFV*0.3:CMRV=CMRV*0.6:CALL SND(4)
 59340       ELSE
-59350         CMF=2:CMFT=0:CMFV=0:CMVX=0:CMVY=0
+59350         CMF=2:CMFT=0:CMFV=0:CMRV=CMRV*0.5:A=CMYW*PI/180:CMVX=-SIN(A)*CMRV*0.3:CMVY=COS(A)*CMRV*0.3
 59360       END IF
 59370     END IF
 59380   ELSE
 59390     CMZ=FZ:CMYW=CMYW+CMFS*DT:CMFS=CMFS*(1-MIN(1,2*DT))
+59392     CMRL=CMRL+CMRV*DT:CMRV=CMRV*(1-MIN(1,1.6*DT)):CMX=CMX+CMVX*DT:CMY=CMY+CMVY*DT:CMVX=CMVX*(1-MIN(1,1.6*DT)):CMVY=CMVY*(1-MIN(1,1.6*DT))
 59400   END IF
-59410   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT
+59410   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT,CMRL
 59420   DSV=SQR((CMX-JX)^2+(CMY-JY)^2+(CMZ-JZ-36)^2)
 59430 END PROC
 59500 ' the veil: the vision going dark, as a quad in front of the camera that is translucent black. The palette entries 2 .. 15 (levels 1 .. 14: black with the alpha 17 .. 238, VEILPAL; the
@@ -3631,8 +3671,9 @@
 66210     HELX=LX:HELY=LY:HEDD=DD
 66212     ' inside the walls John's step is low (8 units, the stairs take 5.7), so that he cannot climb onto the furniture; outside it is 24
 66214     ST=24:IF LX>=0 AND LX<=HEW AND LY>=6 AND LY<=HED THEN ST=8
+66215     SHLT=0:IF ST=8 AND HEST<=1 THEN SHLT=-1
 66216     IF ST<>HEPS THEN M3D PLAYER 14,56,46,ST:HEPS=ST
-66220     IF DD>HEOFF AND NOT (LX>=-20 AND LX<=HEW+20 AND LY>=0 AND LY<=HED+20) THEN CALL HOUSEDOOR(0):M3D OBJSHOW 560,0:HEN=0:CALL HOUSEBODY(30):IF HEPS<>24 THEN M3D PLAYER 14,56,46,24:HEPS=24
+66220     IF DD>HEOFF AND NOT (LX>=-20 AND LX<=HEW+20 AND LY>=0 AND LY<=HED+20) THEN SHLT=0:CALL HOUSEDOOR(0):M3D OBJSHOW 560,0:HEN=0:CALL HOUSEBODY(30):IF HEPS<>24 THEN M3D PLAYER 14,56,46,24:HEPS=24
 66230   ELSE
 66240     F=M3D("HOUSESITE",0,QX,QY)
 66250     IF F<>0 THEN

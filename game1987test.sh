@@ -537,6 +537,9 @@ expect "blackout: the drone turns the beam on the camera" "$(val drone 2 m)" 4 4
 expect "blackout: he fell off the bicycle (beside it)" "$(awk -v a="$(val state 3 jx)" -v b="$(val state 3 bx)" -v c="$(val state 3 jy)" -v d="$(val state 3 by)" 'BEGIN { print sqrt((a-b)^2+(c-d)^2) }')" 20 60
 expect "blackout: the camera lies on the ground" "$(val state 4 cmf)" 2 2
 expect "blackout: the camera is low (a little above the ground)" "$(val state 4 cmg)" 0 25
+expect "blackout: the round camera tumbled and lies at a roll angle" "$(awk -v v="$(val state 4 cmr)" 'BEGIN { print (v<0 ? -v : v) }')" 20 100000
+expect "blackout: it has the garbled voice while it lies there" "$(val state 4 cws)" 3 3
+expect "blackout: and is level again when it has risen" "$(val state 5 cmr)" -1 1
 expect "blackout: he comes to" "$(val state 5 mode)" 0 0
 expect "blackout: the camera is up again" "$(val state 5 cmf)" 0 0
 expect "blackout: the meter is empty again" "$(val state 5 bl)" 0 0
@@ -831,6 +834,22 @@ else
     echo "FAILED: the cellar test found no house (house: '$xd' '$st')"; fail=$((fail+1))
 fi
 if grep -q '^Error' $T/out; then echo "FAILED: the cellar run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 24. a roof shields (owner, 2026-11-29): in a house that has its roof the drones do not detect John (so neither he nor the camera drone goes down); outside the same drone puts him out
+printf 'time 12\nfindhouse\nwait 1\nhouse\nquit\n' > $T/play2
+runplay
+xd=$(val house 1 lx); st=$(val house 1 stairs); ht=$(val house 1 st)
+if [ -n "$xd" ] && [ -n "$st" ] && [ "${ht:-9}" -le 1 ]; then
+    printf "time 12\nfindhouse\nwait 1\nhgo $xd -50\nuse\nwait 1\nhgo $xd 40\nwait 1\nstate\ncatch 0 0\nwait 1\nstate\ndrones 0\nwait 3\nstate\ndrones 0\nquit\n" > $T/play2
+    runplay
+    expect "roof: John stands inside the house" "$(val state 1 shlt)" -1 -1
+    expect "roof: the beam does not fill his meter" "$(val state 2 bl)" 0 0
+    expect "roof: the drone does not hold the focus" "$(val state 3 mode)" 0 0
+    expect "roof: the drone gave up" "$(val drone 2 m)" 0 2
+    expect "roof: the camera stands" "$(val state 3 cmf)" 0 0
+else
+    echo "FAILED: the roof test found no house with a roof (house: '$xd' '$st' stage '$ht')"; fail=$((fail+1))
+fi
+if grep -q '^Error' $T/out; then echo "FAILED: the roof run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

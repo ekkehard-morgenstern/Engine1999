@@ -74,7 +74,7 @@ typedef struct {
 } gobj_t;
 
 typedef struct {
-    GLint yaw, f, cx, horizon, rep, shift, size, tex, pal, amb;
+    GLint yaw, f, cx, cy, roll, horizon, rep, shift, size, tex, pal, amb;
     GLint apos;
 } skyprog_t;
 
@@ -170,13 +170,15 @@ static const char* const vs_sky =
 static const char* const fs_sky =
     "#version 120\n"
     "uniform sampler2D u_tex, u_pal;\n"
-    "uniform float u_yaw, u_f, u_cx, u_horizon, u_rep, u_shift, u_amb;\n"
+    "uniform float u_yaw, u_f, u_cx, u_cy, u_roll, u_horizon, u_rep, u_shift, u_amb;\n"
     "uniform vec2 u_size;\n"
     "void main() {\n"
-    "    float ang = ( u_yaw - degrees( atan( ( gl_FragCoord.x - u_cx ) / u_f ) ) ) / 360.0;\n"
+    "    float dx = gl_FragCoord.x - u_cx, dy = u_cy - gl_FragCoord.y;\n"
+    "    float dx0 = dx * cos( u_roll ) + dy * sin( u_roll ), dy0 = -dx * sin( u_roll ) + dy * cos( u_roll );\n"
+    "    float ang = ( u_yaw - degrees( atan( dx0 / u_f ) ) ) / 360.0;\n"
     "    ang -= floor( ang );\n"
     "    float tu = floor( mod( ang * u_size.x * u_rep, u_size.x ) );\n"
-    "    float r = clamp( float( int( u_horizon - gl_FragCoord.y + u_shift ) ), 0.0, u_size.y - 1.0 );\n"
+    "    float r = clamp( float( int( u_horizon - ( u_cy - dy0 ) + u_shift ) ), 0.0, u_size.y - 1.0 );\n"
     "    float row = u_size.y - 1.0 - r;\n"
     "    float i = floor( texture2D( u_tex, vec2( ( tu + 0.5 ) / u_size.x, ( row + 0.5 ) / u_size.y ) ).r * 255.0 + 0.5 );\n"
     "    gl_FragColor = vec4( texture2D( u_pal, vec2( ( i + 0.5 ) / 256.0, 0.5 ) ).rgb * u_amb, i < 0.5 ? 0.0 : 1.0 );\n"
@@ -382,6 +384,8 @@ static void* gl_create( m3d_t* m ) {
     s->f = gl->GetUniformLocation( g->skyprog, "u_f" );
     s->cx = gl->GetUniformLocation( g->skyprog, "u_cx" );
     s->horizon = gl->GetUniformLocation( g->skyprog, "u_horizon" );
+    s->cy = gl->GetUniformLocation( g->skyprog, "u_cy" );
+    s->roll = gl->GetUniformLocation( g->skyprog, "u_roll" );
     s->rep = gl->GetUniformLocation( g->skyprog, "u_rep" );
     s->shift = gl->GetUniformLocation( g->skyprog, "u_shift" );
     s->amb = gl->GetUniformLocation( g->skyprog, "u_amb" );
@@ -928,6 +932,12 @@ static const void* gl_render( m3d_t* m, void* rd ) {
     c.fw.x = cos( yr ) * cos( pr ); c.fw.y = sin( yr ) * cos( pr ); c.fw.z = sin( pr );
     c.r.x = sin( yr ); c.r.y = -cos( yr ); c.r.z = 0;
     c.up.x = -sin( pr ) * cos( yr ); c.up.y = -sin( pr ) * sin( yr ); c.up.z = cos( pr );
+    if ( m->roll != 0.0 ) {                                              // as in the software renderer: right and up turn about the view direction
+        double cr = cos( m->roll * DEG2RAD ), sr = sin( m->roll * DEG2RAD );
+        v3_t r0 = c.r, u0 = c.up;
+        c.r.x = r0.x * cr - u0.x * sr; c.r.y = r0.y * cr - u0.y * sr; c.r.z = r0.z * cr - u0.z * sr;
+        c.up.x = r0.x * sr + u0.x * cr; c.up.y = r0.y * sr + u0.y * cr; c.up.z = r0.z * sr + u0.z * cr;
+    }
     double horizon = H * 0.5 + tan( pr ) * c.f;
     m->drawn = 0;
     memset( m->cull, 0, sizeof(m->cull) );
@@ -970,6 +980,8 @@ static const void* gl_render( m3d_t* m, void* rd ) {
         gl->Uniform1f( s->f, (GLfloat) c.f );
         gl->Uniform1f( s->cx, (GLfloat) c.cx );
         gl->Uniform1f( s->horizon, (GLfloat) horizon );
+        gl->Uniform1f( s->cy, (GLfloat) c.cy );
+        gl->Uniform1f( s->roll, (GLfloat) ( m->roll * DEG2RAD ) );
         gl->Uniform1f( s->rep, (GLfloat) m->skyrep );
         gl->Uniform1f( s->shift, (GLfloat) m->skyshift );
         gl->Uniform1f( s->amb, (GLfloat) m->ambient );

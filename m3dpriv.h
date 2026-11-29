@@ -167,7 +167,7 @@ struct _m3d_t {
     const m3drend_t* rend;  void* rdata;       // the renderer in use (m3dsoft.c: the software one)
     int      skytex;  double skyrep, skyshift;
     // the player
-    double   x, y, z, yaw, pitch, lift;
+    double   x, y, z, yaw, pitch, roll, lift;
     double   radius, height, eye, step;
     int      hit;
     // the last shot

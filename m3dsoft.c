@@ -276,6 +276,21 @@ static void draw_sky_bg( rc_t* c ) {
         memset( c->fb, m->skytex >= 0 ? cm[ (uint8_t) m->skytex ] : 0, (size_t) c->W * (size_t) c->H );
         return;
     }
+    if ( m->roll != 0.0 ) {                                              // a rolled camera: every pixel looks up the sky at the place it has when the roll is taken away
+        double cr = cos( m->roll * DEG2RAD ), sr = sin( m->roll * DEG2RAD );
+        for ( int y=0; y < c->H; ++y ) {
+            for ( int x=0; x < c->W; ++x ) {
+                double dx = x + 0.5 - c->cx, dy = c->cy - ( y + 0.5 );
+                double dx0 = dx * cr + dy * sr, dy0 = -dx * sr + dy * cr;
+                double ang = ( m->yaw - atan( dx0 / c->f ) / DEG2RAD ) / 360.0;
+                ang -= floor( ang );
+                int tu = (int) fmod( ang * tx->w * m->skyrep, (double) tx->w );
+                int row = tx->h - 1 - iclamp( (int)( c->horizon - ( c->cy - dy0 ) + m->skyshift ), 0, tx->h - 1 );
+                c->fb[ (size_t) y * (size_t) c->W + (size_t) x ] = cm[ tx->col[ (size_t) tu * (size_t) tx->h + (size_t) row ] ];
+            }
+        }
+        return;
+    }
     for ( int x=0; x < c->W; ++x ) {
         double ang = ( m->yaw - atan( ( x + 0.5 - c->cx ) / c->f ) / DEG2RAD ) / 360.0;
         ang -= floor( ang );
@@ -823,6 +838,12 @@ static const void* soft_render( m3d_t* m, void* rd ) {
     c.fw.x = cos( yr ) * cos( pr ); c.fw.y = sin( yr ) * cos( pr ); c.fw.z = sin( pr );
     c.r.x = sin( yr ); c.r.y = -cos( yr ); c.r.z = 0;
     c.up.x = -sin( pr ) * cos( yr ); c.up.y = -sin( pr ) * sin( yr ); c.up.z = cos( pr );
+    if ( m->roll != 0.0 ) {                                              // the roll turns right and up about the view direction (positive: the right side goes down)
+        double cr = cos( m->roll * DEG2RAD ), sr = sin( m->roll * DEG2RAD );
+        v3_t r0 = c.r, u0 = c.up;
+        c.r.x = r0.x * cr - u0.x * sr; c.r.y = r0.y * cr - u0.y * sr; c.r.z = r0.z * cr - u0.z * sr;
+        c.up.x = r0.x * sr + u0.x * cr; c.up.y = r0.y * sr + u0.y * cr; c.up.z = r0.z * sr + u0.z * cr;
+    }
     c.horizon = m->bh * 0.5 + tan( pr ) * c.f;
     for ( int k=0; k < M3D_MAXLAMPS; ++k ) {
         if ( m->lamps[k].r > 0 && m->lamps[k].amount > 0 ) { ++c.nlamps; }
