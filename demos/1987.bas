@@ -26,7 +26,7 @@
 220 ON ERROR GOTO FAILED
 230 HL=0:IF ENV$("G1987_HEADLESS")<>"" THEN HL=-1
 240 SXY=0:LDS=0:LDON=0:LDLAST=0:NOLOAD=0:WLD=0:IF ENV$("G1987_WORLD")<>"" OR ( ENV$("G1987_DYNAMIC")="" AND NOT HL ) THEN WLD=-1
-250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10)
+250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10),HBX(16),HBY(16),HBZ(16),HBC(16),HBS(16),HBW(16),HBD(16)
 260 DIM QX1(14),QY1(14),QX2(14),QY2(14)
 265 DIM ITN$(10),ITD$(10),INV(10),NB$(31),PKK(401),ITK(10),ITX(10),ITY(10),ITE(10),ITQ(10),ITQ2(10),NOTE$(8)
 270 DIM FPS(9),FPX(9),FPC(9),FPB(9)
@@ -1286,7 +1286,7 @@
 25680     GA=FN HT(NX,NY):GB=FN HT(NX+COS(DRH(K)*PI/180)*700,NY+SIN(DRH(K)*PI/180)*700):IF GB>GA THEN GA=GB
 25690     DRZ(K)=DRZ(K)+(GA+AL+12*SIN(GT*0.9+K)-DRZ(K))*MIN(1,1.2*DT)
 25700   NEXT K
-25710   CALL DRSEP(DT)
+25710   CALL DRSEP(DT):IF WLD THEN CALL DRHOUSE
 25720   DCT=DCT-DT:IF DCT<=0 THEN DCT=0.25:DPN=FN DMAXCELL():IF DPN>DPK THEN DPK=DPN
 25730   ' the meter of the black-out: it fills while a drone's beam is on John (faster with two), and empties again when he is out of it
 25735   BMO=BF
@@ -1353,6 +1353,53 @@
 26680     NEXT J
 26690   NEXT K
 26700 END PROC
+26800 ' drones keep out of the houses (owner, 2026-11-29: "box collision detection with houses, so they don't go through them"): the footprints of the houses near the drones are remembered (HBX .. HBD: the south west
+26801 ' corner, the base height, cosine and sine of the heading, width and depth; NHB of them, the oldest replaced). One drone a frame (DHQ) asks the world for the house whose footprint is nearest to it
+26802 ' (M3D("HOUSESITE",20)); a drone whose height is below the house's top (340 units over the base) and whose box (130 units round its middle) meets a footprint is pushed out along the axis of the smaller overlap
+26810 PROC DRHOUSE
+26812   LOCAL K,I,C,S,DX,DY,LX,LY
+26813   IF NDR<1 THEN EXIT PROC
+26814   DHQ=(DHQ+1) MOD NDR
+26816   IF M3D("HOUSESITE",20,DRX(DHQ),DRY(DHQ))<>0 THEN CALL HBADD
+26818   FOR K=0 TO NDR-1
+26820     FOR I=0 TO NHB-1
+26822       IF DRZ(K)-DSZ*0.5<HBZ(I)+340 THEN
+26824         C=HBC(I):S=HBS(I):DX=DRX(K)-HBX(I):DY=DRY(K)-HBY(I):LX=DX*C+DY*S:LY=-DX*S+DY*C
+26826         IF LX>-130 AND LX<HBW(I)+130 AND LY>-130 AND LY<HBD(I)+130 THEN CALL DRPUSH(K,I,LX,LY)
+26828       END IF
+26830     NEXT I
+26832   NEXT K
+26834 END PROC
+26840 ' the house found last by M3D("HOUSESITE",20) goes into the list unless it is there already
+26850 PROC HBADD
+26852   LOCAL I,F,X,Y,A
+26854   X=M3D("HOUSESITE",24,0,0):Y=M3D("HOUSESITE",25,0,0):F=-1
+26856   FOR I=0 TO NHB-1
+26858     IF ABS(HBX(I)-X)<1 AND ABS(HBY(I)-Y)<1 THEN F=0
+26860   NEXT I
+26862   IF NOT F THEN EXIT PROC
+26864   I=NHB:IF NHB<16 THEN NHB=NHB+1 ELSE I=HBN:HBN=(HBN+1) MOD 16
+26866   A=M3D("HOUSESITE",27,0,0)*PI/180
+26868   HBX(I)=X:HBY(I)=Y:HBZ(I)=M3D("HOUSESITE",26,0,0):HBC(I)=COS(A):HBS(I)=SIN(A):HBW(I)=M3D("HOUSESITE",31,0,0):HBD(I)=M3D("HOUSESITE",32,0,0)
+26870 END PROC
+26880 ' the drone K is inside the house I (LX, LY: its place in the house's frame): out along the axis of the smaller overlap
+26890 PROC DRPUSH(K,I,LX,LY)
+26892   LOCAL PA,PB,PC,PD,M,DX,DY
+26894   PA=LX+130:PB=HBW(I)+130-LX:PC=LY+130:PD=HBD(I)+130-LY:M=MIN(MIN(PA,PB),MIN(PC,PD)):DX=0:DY=0
+26896   IF M=PA THEN DX=-PA
+26898   IF M=PB THEN DX=PB
+26900   IF M=PC THEN DY=-PC
+26902   IF M=PD THEN DY=PD
+26904   DRX(K)=DRX(K)+DX*HBC(I)-DY*HBS(I):DRY(K)=DRY(K)+DX*HBS(I)+DY*HBC(I)
+26906   IF DRM(K)=0 AND RND<0.02 THEN CALL DRNEXT(K)
+26908 END PROC
+26910 ' play commands: dhouse k puts drone k over the middle of the house that is built (hanging low, no target), dloc k prints where it is in the house's frame
+26912 PROC DRDEBUG(C$)
+26914   LOCAL K,CA,SA
+26916   K=VAL(W$(1)):CA=COS(HEH*PI/180):SA=SIN(HEH*PI/180)
+26918   IF C$="dhouse" THEN DRX(K)=HEOX+HEW/2*CA-HED/2*SA:DRY(K)=HEOY+HEW/2*SA+HED/2*CA:DRZ(K)=HEOZ+150:DRM(K)=2:DRTM(K)=99:DRV(K)=0:EXIT PROC
+26920   PRINT "dloc lx=";INT((DRX(K)-HEOX)*CA+(DRY(K)-HEOY)*SA);" ly=";INT(-(DRX(K)-HEOX)*SA+(DRY(K)-HEOY)*CA);" w=";INT(HEW);" d=";INT(HED);" nhb=";NHB
+26922 END PROC
 27000 ' ------------------------------------------------------------------------------------------------ sound
 27010 ' The drones are anti-gravity machines: no rotors, no engines, an electric hum (like a transformer: 100 Hz and its octave, a faint high whine) on the music channels 1 .. 4 (a held note each, slightly different pitches; VOLUME follows the distance to the camera,
 27020 ' PITCH drifts a little), the tyres' rolling noise is a held noise on channel 5 (louder with speed, near silent on grass, sand roads, fields and wheat, a little quieter on hard ground); footsteps are effects, one at each heel strike
@@ -1990,7 +2037,7 @@
 36876       ZC=0:FOR ZA=-4 TO 4:FOR ZB=-4 TO 4:IF ZC=0 THEN CALL ITCELL(ZA,ZB):IF IFK>0 THEN ZC=IFK:JX=IFX:JY=IFY
 36877       NEXT ZB:NEXT ZA:CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):M3D THINGPOS 0,JX,JY,JZ:ITT=0:PRINT "finditem k=";ZC
 36878     END IF
-36879     IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" THEN CALL HOUSECMD(C$)
+36879     IF C$="dhouse" OR C$="dloc" THEN CALL DRDEBUG(C$) ELSE IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" THEN CALL HOUSECMD(C$)
 36880     IF C$="poles" THEN
 36890       PH=0:PU=0
 36900       FOR PK=0 TO NPL-1
@@ -2042,7 +2089,7 @@
 38180 ' the limit John and the bicycle are kept inside (far away: the world is made of chunks as you go, see CHUNKS); TYW = -1: a tree gets a random yaw
 38190 WLIM=50000:TYW=-1:WZ=-12:MTLIM=120:SLLIM=22:WSTAND=45
 38200 ' the bicycle without a rider: it rolls on upright for WFALL seconds, then falls over and slides on its side (deceleration WSLIDE units a second squared); XON / XFR: tilt on
-38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
+38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:NHB=0:HBN=0:DHQ=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))

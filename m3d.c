@@ -1836,9 +1836,10 @@ static bool wl_request( m3d_t* m, wl_t* wl, int slot ) {
 }
 
 // the house of the static world whose front door is nearest to (x, y) within r units: m->hsite (type, seed, stage, corner x, y, base z, heading, door x, y, distance, width, depth)
-static bool house_near( m3d_t* m, double x, double y, double r ) {
+static bool house_near( m3d_t* m, double x, double y, double r, bool bybox ) {
     wl_t* wl = m->wl;
-    memset( m->hsite, 0, sizeof(m->hsite) );
+    double* const site = bybox ? m->hsite2 : m->hsite;
+    memset( site, 0, sizeof(m->hsite) );
     if ( wl == 0 || !world_houses( m ) ) { return false; }
     tjob_t* pj = (tjob_t*) calloc( 1, sizeof(tjob_t) );
     hsite_t* hs = (hsite_t*) calloc( 24, sizeof(hsite_t) );
@@ -1853,9 +1854,14 @@ static bool house_near( m3d_t* m, double x, double y, double r ) {
             double pos = hh->lx / 2, dw = 10.0;
             for ( int q = 0; q < hh->nwin; ++q ) { if ( hh->win[q].floor == 0 && hh->win[q].kind == 2 ) { pos = hh->win[q].pos; dw = hh->win[q].w; } }
             double lx = pos * 3.125, dx = hs[i].ox + hs[i].xx * lx, dy = hs[i].oy + hs[i].xy * lx, d = hypot( x - dx, y - dy );
+            if ( bybox ) {                                                     // the distance from the footprint (0 inside) instead of from the front door
+                double px = ( x - hs[i].ox ) * hs[i].xx + ( y - hs[i].oy ) * hs[i].xy, py = -( x - hs[i].ox ) * hs[i].xy + ( y - hs[i].oy ) * hs[i].xx;
+                double ex = fmax( fmax( -px, px - hh->lx * 3.125 ), 0.0 ), ey = fmax( fmax( -py, py - hh->dy * 3.125 ), 0.0 );
+                d = hypot( ex, ey );
+            }
             if ( d >= best ) { continue; }
             best = d; found = true;
-            double* o = m->hsite;
+            double* o = site;
             o[0] = hs[i].type; o[1] = (double) hs[i].seed; o[2] = hs[i].stage; o[3] = hs[i].ox; o[4] = hs[i].oy; o[5] = hs[i].z;
             o[6] = atan2( hs[i].xy, hs[i].xx ) / DEG2RAD; o[7] = dx; o[8] = dy; o[9] = d; o[10] = hh->lx * 3.125; o[11] = hh->dy * 3.125; o[12] = dw * 3.125;
             o[13] = hh->sx1 * 3.125; o[14] = hh->sy1 * 3.125; o[15] = hh->sx2 * 3.125; o[16] = hh->sy2 * 3.125;      // the stairs (the cellar stairs lie under them, the foot at y1 and the top at y2)
@@ -3274,8 +3280,8 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
         case GFXQ_M3DAMBIENT: *r = m->ambient; return true;
         case GFXQ_M3DHOUSESITE: {
             int k = (int) floor( a[0] );
-            if ( k == 0 ) { *r = house_near( m, a[1], a[2], 800.0 ) ? 1.0 : 0.0; return true; }
-            *r = k >= 1 && k <= 17 ? m->hsite[k - 1] : 0.0;
+            if ( k == 0 || k == 20 ) { *r = house_near( m, a[1], a[2], 800.0, k == 20 ) ? 1.0 : 0.0; return true; }
+            *r = k >= 1 && k <= 17 ? m->hsite[k - 1] : k >= 21 && k <= 37 ? m->hsite2[k - 21] : 0.0;
             return true;
         }
         case GFXQ_M3DX: *r = m->x; return true;

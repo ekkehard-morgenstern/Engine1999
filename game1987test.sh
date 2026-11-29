@@ -851,6 +851,17 @@ else
     echo "FAILED: the roof test found no house with a roof (house: '$xd' '$st' stage '$ht')"; fail=$((fail+1))
 fi
 if grep -q '^Error' $T/out; then echo "FAILED: the roof run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 25. drones keep out of the houses (owner, 2026-11-29): a drone put over the middle of a house is pushed out of the footprint (the box test, DRHOUSE)
+printf 'time 12\nfindhouse\nwait 1\ndhouse 0\nwait 2\ndloc 0\nquit\n' > $T/play2
+runplay
+dw=$(val dloc 1 w); dd=$(val dloc 1 d); dlx=$(val dloc 1 lx); dly=$(val dloc 1 ly)
+if [ -n "$dw" ]; then
+    expect "drones: pushed out of the house's footprint" "$(awk -v w="$dw" -v d="$dd" -v x="$dlx" -v y="$dly" 'BEGIN { print (x < 0 || x > w || y < 0 || y > d) ? 1 : 0 }')" 1 1
+    expect "drones: the house is in the drones' list" "$(val dloc 1 nhb)" 1 16
+else
+    echo "FAILED: the drone / house test printed nothing"; fail=$((fail+1))
+fi
+if grep -q '^Error' $T/out; then echo "FAILED: the drone / house run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

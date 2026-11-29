@@ -158,6 +158,7 @@ struct _m3d_t {
     bool     havepal;
     int      vx, vy, vw, vh, scale, bw, bh;
     double   fov, fog, far;
+    double   hsite2[17];                    // the same for M3D("HOUSESITE",20): the nearest footprint (read with k = 20 + the number; the stairs' search of the game keeps hsite)
     double   hsite[17];                     // M3D("HOUSESITE"): the house found by the last search
     double   ambient;                       // M3D AMBIENT: the daylight, a factor 0 .. 1 on every object's light (not those with M3D_OF_GLOW), the things' and the sky's
     double   fogstart;                      // M3D FOG d,haze,start: nothing before this distance (the fog is the quadratic part from start to d)

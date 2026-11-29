@@ -13,7 +13,8 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **The alarm chord one octave lower (2026-11-29, owner after playtesting it):** `SOUNDSTART` holds F#4 370 Hz, C5 523 Hz and C#5 554 Hz (were F#5, C6, C#6) on the channels 7, 9, 10; `docs/1987.md`. Tests unchanged (volume only); not heard by me.
+- **Drones keep out of the houses (2026-11-29, owner: "Drones should have a box collision detection with houses, so they don't go through them").** Engine: `M3D("HOUSESITE", 20, x, y)` finds the house whose footprint (not front door) is nearest, within 25 m (`house_near` got a `bybox` flag; same results in `HOUSESITE 4 .. 17`). Game (`demos/1987.bas`, lines 26800 .. 26922): `DRHOUSE` (called from `DRONESIM` in world mode) keeps a list of 16 remembered footprints (`HBX` .. `HBD`, `NHB`, `HBN`), one drone a frame (`DHQ`) asks the world for the nearest house (`HBADD`), and a drone lower than 340 units over a house's base whose box (130 units round its middle) meets the footprint is pushed out along the axis of the smaller overlap (`DRPUSH`); a cruising drone that was pushed picks a new place now and then (its target may lie inside a house). Drones above the roof ridge fly over. Test commands `dhouse k`, `dloc k` (`DRDEBUG`), test 25 of `game1987test.sh`. The drones' search has its own record (`hsite2`, read with k = 21 .. 37) so it does not disturb the stairs search of `hgo` (found by test 23); `DRHOUSE` leaves games without drones alone (division by zero found by test 22). Not done: drones do not steer round houses (they slide along the wall), trees. `docs/1987.md`, `docs/world-subsystem.md`, `gfxops.h`.
+
 
 
 
@@ -2725,3 +2726,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### 8d8cbe1 — 2026-11-29 08:48:25 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
 4 files, +15/-9.
 - **The alarm is a constant dissonant chord (2026-11-29, owner: "like the one in Mindwalker (Amiga) when the player is targeted by drones").** `ALARM` sounds three held notes, F#5 740 Hz, C6 1047 Hz and C#6 1109 Hz (a tritone with a minor second on top; square + detuned saw, instrument 44, no vibrato, steady pitch) on the channels 7, 9 and 10 instead of one rising tone; the volume is 0.3 .. 0.5 with the meter; `SOUNDMUTE` also mutes 9 and 10. Not heard by me. Test 16's volume range, `docs/1987.md`.
+
+### e9ac9ac — 2026-11-29 11:32:16 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+3 files, +13/-5.
+- **The alarm chord one octave lower (2026-11-29, owner after playtesting it):** `SOUNDSTART` holds F#4 370 Hz, C5 523 Hz and C#5 554 Hz (were F#5, C6, C#6) on the channels 7, 9, 10; `docs/1987.md`. Tests unchanged (volume only); not heard by me.
