@@ -13,7 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **The camera drone's cry when the beam hits it is an "Ouch!" (2026-11-29, owner)**: `demos/1987.bas` `ALARM`, voice state 1 on channel 8: pitch `1050*EXP(-4.5 t)` down to 300 Hz (about 0.3 s) with volume 0.4 falling to 0.1, instead of the rising wail 520 -> 1080 Hz. `docs/1987.md`. Test 16 (`cws` states) run below. Not heard.
+- **Doors to annexes that work, doors that open by themselves, finds in houses and cellars, wallpaper / paintings / curtains / ceiling lamps (2026-11-29, owner; "I meant wallpaper, not tapestries"; the images are the owner's `residue/indoor-designs.zip`)**: `house.c` / `house.h`: `house_doors()`, `house_finds()`, ceiling lamps in `house_lamps()` (`r_walls`, `r_ceil`, `r_zc`, `r_lamppos`), `idecor()` in part 4 (wallpaper by `iwallpaper` / `irect_uv`, paintings, curtains, the ceiling lamp), thresholds of the annex doors, `idoors()` removed; materials `HM_WALL0 .. 7`, `HM_ART0 .. 9`, `HOUSE_PICSLOTS` 36 (`m3dpriv.h`, `m3d.c`: explicit u, v for them, `M3D HOUSEPIC` slots up to 35); `M3D("HOUSEDOOR")` / `M3D("HOUSEFIND")` (`GFXQ_M3DHOUSEDOOR` 416, `GFXQ_M3DHOUSEFIND` 417), `M3D("HOUSESITE", 18 / 19)` (annex reach); `bascomp.ebnf` + `make grammar`; `demos/1987.bas`: door objects per door (`HOUSEDOORBUILD`, `HOUSEDOORSET`, `HOUSEAUTO`, `HOUSEUSE` for the nearest), `HEXW` / `HEXD` in the footprint tests, `HOUSEFINDS` + `ITSCAN` / `ITEMS` with `ITZ`, nearest-four `HOUSELIGHT` over up to 48 lamps, `INDOORTEX` and the DATA (section 70000, 37 KB, made by `tools/indoorpics.py`), play commands `hdoor`, `hfind`, `findhouse2`; `game1987test.sh` tests 26 (adjusted), 27, 28. Tests: `housetest1` 11096 / 0, `m3dtest1` 4349 / 0, `game1987test.sh` EXIT 0, `make man-check`, `make grammar-check`. Seen in a window under Xvfb: poppy wallpaper, a painting, wardrobe and bedside table (a bedroom); not seen: curtains, lit ceiling lamps. Docs: `docs/1987.md`, `docs/world-subsystem.md`, `SESSION.md`.
 
 ## Log
 
@@ -2745,3 +2745,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### d50dd28 — 2026-11-29 16:43:29 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
 5 files, +15/-5.
 - **House lamps stay off by day (2026-11-29, owner)**: `demos/1987.bas` `HOUSELIGHT`: lamps light only when the daylight `DAYA` is below 0.6 (off again above 0.7, flag `HLNI`); `game1987test.sh` test 26 runs at 23:00 (lit) and at 12:00 (`hlun` 0). Test run EXIT 0. `docs/1987.md` updated.
+
+### 8cd49eb — 2026-11-29 16:54:06 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+4 files, +9/-5.
+- **The camera drone's cry when the beam hits it is an "Ouch!" (2026-11-29, owner)**: `demos/1987.bas` `ALARM`, voice state 1 on channel 8: pitch `1050*EXP(-4.5 t)` down to 300 Hz (about 0.3 s) with volume 0.4 falling to 0.1, instead of the rising wail 520 -> 1080 Hz. `docs/1987.md`. Test 16 (`cws` states) run below. Not heard.

@@ -479,7 +479,9 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXQ_M3DROLL    413             // M3D("ROLL"): the camera's roll in degrees (0 = level; the 6th value of M3D CAMERA)
 #define GFXQ_M3DHOUSEROOM 414           // M3D("HOUSEROOM", r, x, y) about the house of the last M3D HOUSEINT: r >= 0: the distance in units of (x, y) (the house's own frame) from the footprint of room r (0 inside; 1e9 without such a room); r = -1: the number of rooms; r <= -100: the floor (0 ground, 1 upper, 2 cellar) of room -100 - r, or -1
 #define GFXQ_M3DHOUSELAMP 415           // M3D("HOUSELAMP", n, k, stage) about the house of the last M3D HOUSEINT: n = -1: how many lamps stand in its furniture at the stage, n >= 0 and k = 0 .. 3: lamp n's x, y, z in units of the house's own frame and its floor (0 / 1)
-#define GFXQ_M3DLAST    GFXQ_M3DHOUSELAMP      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
+#define GFXQ_M3DHOUSEDOOR 416           // M3D("HOUSEDOOR", n, k, 0) about the house of the last M3D HOUSEINT: n = -1: the number of outer doors on the ground floor (front door, doors to annexes), n >= 0 and k = 0 .. 3: the door's side (0 south, 1 north, 3 east), position along the wall and width in units, kind (2 front door, 3 door to a garage / extension)
+#define GFXQ_M3DHOUSEFIND 417           // M3D("HOUSEFIND", n, k, stage): n = -1: the number of places for finds in the house (floors and cellar), n >= 0 and k = 0 .. 4: x, y, z in units of the house's own frame, the floor 0 / 1 / 2, the number of the find
+#define GFXQ_M3DLAST    GFXQ_M3DHOUSEFIND      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
 
 typedef struct _gfxcmd_t {
     const char* group;                  // "GFX", "TXT", "TILE", "SPRITE", "MOUSE", or "" for the statements that are reserved words themselves

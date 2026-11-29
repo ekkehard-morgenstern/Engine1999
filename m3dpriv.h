@@ -30,6 +30,7 @@
 #define M3DPRIV_H   1
 
 #include "m3d.h"
+#include "house.h"
 #include "roadnet.h"
 
 /*
@@ -141,7 +142,7 @@ typedef struct {
     bool   bales;                           // hay bales in the fields (the 4th argument of M3D POSTPIC)
     int    bale;
     bool   houses;                          // settlements along the tarred roads (set by M3D HOUSEPIC): the pictures of the materials (-1: a plain colour) and the sizes of those that are pictures
-    int    hpic[18], hpw[18], hph[18];
+    int    hpic[HOUSE_PICSLOTS], hpw[HOUSE_PICSLOTS], hph[HOUSE_PICSLOTS];
     double level, rockh;                    // the water level and the height above which ground is rock
 } ringpic_t;
 
@@ -159,8 +160,8 @@ struct _m3d_t {
     int      vx, vy, vw, vh, scale, bw, bh;
     double   fov, fog, far;
     void*    hcache;  int hc_ty;  int64_t hc_sd;   // the house of the last M3D HOUSEINT (the generator runs once for the parts of one house)
-    double   hsite2[17];                    // the same for M3D("HOUSESITE",20): the nearest footprint (read with k = 20 + the number; the stairs' search of the game keeps hsite)
-    double   hsite[17];                     // M3D("HOUSESITE"): the house found by the last search
+    double   hsite2[19];                    // the same for M3D("HOUSESITE",20): the nearest footprint (read with k = 20 + the number; the stairs' search of the game keeps hsite)
+    double   hsite[19];                     // M3D("HOUSESITE"): the house found by the last search
     double   ambient;                       // M3D AMBIENT: the daylight, a factor 0 .. 1 on every object's light (not those with M3D_OF_GLOW), the things' and the sky's
     double   fogstart;                      // M3D FOG d,haze,start: nothing before this distance (the fog is the quadratic part from start to d)
     int      msaa;                          // M3D MSAA: the samples of full-scene antialiasing wanted (0 or 2 .. 16), used by the hardware renderer
@@ -177,7 +178,7 @@ struct _m3d_t {
     double   shotdist, shotx, shoty, shotz;
     int      drawn;
     double   smallpx;  bool nearsort, occlude;            // M3D CULL: objects below smallpx pixels are skipped; opaque objects are drawn nearest first
-    int      hpic[18];                         // M3D HOUSEPIC: the pictures of the materials of M3D HOUSE (-1: the plain palette colour)
+    int      hpic[HOUSE_PICSLOTS];                         // M3D HOUSEPIC: the pictures of the materials of M3D HOUSE (-1: the plain palette colour)
     int      cull[8];                         // the counts of the last frame (M3D("CULL", k))
     // frame scratch
     int*     order;  double* odist;

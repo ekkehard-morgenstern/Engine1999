@@ -85,7 +85,10 @@ void house_size( int type, int64_t seed, double* lx, double* dy );     // the ou
 int house_unreachable( const house_t* h );
 
 // -- the outside as a mesh ------------------------------------------------------------------------------------------------------
-enum { HM_PLASTER, HM_CHAR, HM_BRICK, HM_ROOF, HM_GLASS, HM_DOOR, HM_WOOD, HM_CONCRETE, HM_RIM, HM_GARAGE, HM_FRAME, HM_PAINT0, HM_PAINT1, HM_PAINT2, HM_PAINT3, HM_PAINT4, HM_PAINT5, HM_NMAT };     // HM_PAINT0 .. 5: the paint of the rooms inside (the same colours as the plaster 0 .. 5)
+enum { HM_PLASTER, HM_CHAR, HM_BRICK, HM_ROOF, HM_GLASS, HM_DOOR, HM_WOOD, HM_CONCRETE, HM_RIM, HM_GARAGE, HM_FRAME, HM_PAINT0, HM_PAINT1, HM_PAINT2, HM_PAINT3, HM_PAINT4, HM_PAINT5, HM_WALL0, HM_WALL1, HM_WALL2, HM_WALL3, HM_WALL4, HM_WALL5, HM_WALL6, HM_WALL7, HM_ART0, HM_ART1, HM_ART2, HM_ART3, HM_ART4, HM_ART5, HM_ART6, HM_ART7, HM_ART8, HM_ART9, HM_NMAT };
+#define HM_NWALL 8                  // wallpapers (HM_WALL0 ..) and paintings (HM_ART0 .. HM_ART9): pictures by M3D HOUSEPIC slots 18 .. 35 (inside only, put on the walls with u, v over their size; the plain colours without a picture)
+#define HM_NART  10
+#define HOUSE_PICSLOTS 36     // HM_PAINT0 .. 5: the paint of the rooms inside (the same colours as the plaster 0 .. 5)
 
 typedef struct { double x, y, z, u, v; } hvert_t;          // u, v: 0 .. 1 over the whole picture of the material (the frame, doors and garage doors), or -1: the engine finds them from the position (the walls, roof, ...)
 typedef struct { int a, b, c, mat; } htri_t;
@@ -109,6 +112,8 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m );
 // as simple boxes (for the collision), 3 the simple furniture of room `room`, 4 the detailed furniture of room `room` (the rooms are counted ground floor, upper floor, cellar)
 bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hmesh_t* m );
 int house_nrooms( const house_t* h );
+int house_doors( const house_t* h, double* out, int max );                // the outer doors of the ground floor: 4 numbers each (side 0 / 1 / 3, position, width in dm, kind 2 front door / 3 door to an annex), the count
+int house_finds( const house_t* h, int stage, double* out, int max );    // places for finds on the floors (also the cellar): 5 numbers each (x, y, z in dm, the floor, the number of the find), the count
 int house_lamps( const house_t* h, int stage, double* out, int max );    // the lamps that stand in the furniture at the stage: 4 numbers each (x, y, z in dm of the house's frame, the floor), at most max; the count
 int house_furn_kind( const house_t* h, int f, int i );                    // what the piece i of floor f is (0 generic box, 1 sofa, 2 armchair, 3 bed, 4 table, 5 coffee table, 6 chair, 7 wardrobe, 8 bookcase, 9 wall unit with a TV, 10 desk, 11 chest of drawers, 12 bedside table, 13 kitchen counter, 14 fridge, 15 toilet, 16 basin, 17 bathtub, 18 workbench, 19 crate, 20 coat rack)
 int house_room_floor( const house_t* h, int k );                         // 0 .. 2, or -1 without such a room

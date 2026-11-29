@@ -868,7 +868,7 @@ printf 'time 23\nfindhouse\nwait 1\nhlamp\nwait 2\nhouse\ngoto 0 -172 90\nwait 2
 runplay
 ln=$(val hlamp 1 n)
 if [ -n "$ln" ]; then
-    expect "lamps: the house has a lamp in its furniture" "$ln" 1 8
+    expect "lamps: the house has lamps (furniture and ceilings)" "$ln" 1 48
     expect "lamps: it is lit while the camera drone is near" "$(val house 1 hlun)" 1 4
     expect "lamps: all are out again when John has gone" "$(val house 2 hlun)" 0 0
 else
@@ -879,6 +879,31 @@ printf 'time 12\nfindhouse\nwait 1\nhlamp\nwait 2\nhouse\nquit\n' > $T/play2
 runplay
 expect "lamps: by day they stay off" "$(val house 1 hlun)" 0 0
 if grep -q '^Error' $T/out; then echo "FAILED: the lamp run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 27. the doors to the garage and the extension (owner, 2026-11-29: "the doors to add-on buildings didn't work"), and doors that open by themselves from inside: John stands 40 units inside of the
+# door to the annex, the closed door stops him (the outer wall), a moment later it has opened by itself and he walks through
+printf 'time 12\nfindhouse2\nwait 1\nhdoor\nquit\n' > $T/play2
+runplay
+ds1=$(val hdoor 1 s1); hew=$(val hdoor 1 hew); hed=$(val hdoor 1 hed)
+if [ -n "$ds1" ] && [ "$(val hdoor 1 n)" -ge 2 ] 2>/dev/null; then
+    ang=0; if [ "$ds1" = "1" ]; then ang=90; fi
+    printf "time 12\nfindhouse2\nwait 1\nhdoor 1\nwait 0.1\nhwalk $ang 12 6\nwait 1\nhwalk $ang 12 6\nquit\n" > $T/play2
+    runplay
+    if [ "$ds1" = "3" ]; then
+        expect "doors: the closed door to the annex stops him" "$(val hwalk 1 lx)" 300 "$(awk -v a=$hew 'BEGIN { print a + 1 }')"
+        expect "doors: it opened by itself and he walked into the annex" "$(val hwalk 2 lx)" "$(awk -v a=$hew 'BEGIN { print a + 20 }')" 2000
+    else
+        expect "doors: the closed door to the annex stops him" "$(val hwalk 1 ly)" 100 "$(awk -v a=$hed 'BEGIN { print a + 1 }')"
+        expect "doors: it opened by itself and he walked into the annex" "$(val hwalk 2 ly)" "$(awk -v a=$hed 'BEGIN { print a + 20 }')" 2000
+    fi
+else
+    echo "FAILED: the door test found no house with an annex door ('$ds1')"; fail=$((fail+1))
+fi
+# 28. finds in the houses (owner, 2026-11-29): places for finds on the floors and in the cellars; John beside one picks it up with E
+printf 'time 12\nfindhouse2\nwait 1\nhfind\nwait 1\nhfind\nuse\nwait 0.5\ninv\nquit\n' > $T/play2
+runplay
+expect "finds: the house has places for finds" "$(val hfind 1 n)" 2 6
+expect "finds: one is picked up with E" "$(val inv 1 pk)" 1 3
+if grep -q '^Error' $T/out; then echo "FAILED: the door / find run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

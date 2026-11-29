@@ -1537,7 +1537,29 @@ static bool furn_present( const mb_t* b, int f, int i, int* mat ) {
     return true;
 }
 
-// the lamps of the house (the shades' middles, four numbers each: x, y, z in dm of the house's frame and the floor 0 / 1): the ones of the furniture that is there and not charred at
+// -- what a room has: walls, a ceiling, a lamp under it (the same decisions as the shell: damage thresholds from the hash) -----------------------------------------------
+static bool r_walls( const mb_t* b, int f, int i ) {            // the wall layers of room i of floor f are there
+    if ( f == 2 ) { return true; }
+    if ( f == 0 ) { return b->stage <= 3; }
+    return b->stage <= 2 && b->d < 0.55 + 0.4 * hr( b, 6000 + i, 1 );
+}
+static bool r_ceil( const mb_t* b, int f, int i ) {             // its ceiling is there
+    if ( f == 2 ) { return true; }
+    if ( f == 0 ) { return b->stage <= 3 && b->d < 0.35 + 0.4 * hr( b, 5000 + i, 1 ); }
+    return b->stage <= 2 && b->d < 0.35 + 0.4 * hr( b, 7000 + i, 1 );
+}
+static double r_zc( const house_t* h, int f ) { return f == 0 ? h->flz[1] - 3 : f == 2 ? h->flz[0] : h->flz[1] + ( h->flz[1] > 33 ? 27 : 26 ); }
+// where the lamp under the ceiling hangs: the middle of the room, beside the stairwell in the hall and the cellar corridor
+static void r_lamppos( const house_t* h, int f, int i, double* x, double* y ) {
+    const hroom_t* r = &h->rm[f][i];
+    *x = ( r->x1 + r->x2 ) / 2; *y = ( r->y1 + r->y2 ) / 2;
+    if ( *x > h->sx1 - 1.5 && *x < h->sx2 + 1.5 && *y > h->sy1 - 1.5 && *y < h->sy2 + 1.5 && ( r->type == 1 || r->type == 12 ) ) {
+        double xl = ( r->x1 + h->sx1 ) / 2, xr = ( h->sx2 + r->x2 ) / 2;
+        *x = ( h->sx1 - r->x1 ) > ( r->x2 - h->sx2 ) ? xl : xr;
+    }
+}
+
+// the lamps of the house (the shades' middles, four numbers each: x, y, z in dm of the house's frame and the floor 0 / 1 / 2: the ones of the furniture, then one under each ceiling): the ones of the furniture that is there and not charred at
 // the stage (the same decisions as the mesh). Returns the count (at most max).
 int house_lamps( const house_t* h, int stage, double* out, int max ) {
     static const double dmg[5] = { 0, 0.25, 0.5, 0.75, 1.0 };
@@ -1563,6 +1585,15 @@ int house_lamps( const house_t* h, int stage, double* out, int max ) {
                 out[4 * n] = tmp[4 * k]; out[4 * n + 1] = tmp[4 * k + 1]; out[4 * n + 2] = tmp[4 * k + 2]; out[4 * n + 3] = f;
                 ++n;
             }
+        }
+    }
+    for ( int f = 0; f <= 2 && n < max; ++f ) {                                                // the lamps under the ceilings
+        for ( int i = 0; i < h->nrm[f] && n < max; ++i ) {
+            if ( !r_ceil( &b, f, i ) ) { continue; }
+            double x, y;
+            r_lamppos( h, f, i, &x, &y );
+            out[4 * n] = x; out[4 * n + 1] = y; out[4 * n + 2] = r_zc( h, f ) - 3.0; out[4 * n + 3] = f;
+            ++n;
         }
     }
     house_mesh_free( &scratch );
@@ -1597,19 +1628,225 @@ static void iwindows( mb_t* b, int f ) {
     }
 }
 
-// the dark opening of an outer door seen from inside (owner, 2026-11-29: "the house entrance, when viewed from inside, should read as a hole, or a dark rectangle like from the outside"):
-// the outer wall behind the doorway of a room layer is solid, so a dark rectangle covers it, as the outside has dark openings
-static void idoors( mb_t* b, int f ) {
-    const house_t* h = b->h;
-    if ( b->stage >= 3 || f != 0 ) { return; }
-    for ( int i = 0; i < h->nwin; ++i ) {
+// -- the outer doors, and what hangs on the walls ------------------------------------------------------------------------------------------------------------------------
+// the outer doors of the ground floor (the front door, the doors to the garage and the extension), 4 numbers each: side (0 south, 1 north, 3 east), position along the wall and width
+// in dm, kind (2 front door, 3 door to an annex); the count (at most max)
+int house_doors( const house_t* h, double* out, int max ) {
+    int n = 0;
+    for ( int i = 0; i < h->nwin && n < max; ++i ) {
         const hwin_t* w = &h->win[i];
-        if ( w->floor != 0 || ( w->kind != 2 && w->kind != 3 ) ) { continue; }
-        int side = w->side;
-        if ( side < 0 || side > 3 ) { continue; }
-        double plane = side == 0 || side == 2 ? HOUSE_TW : side == 1 ? h->dy - HOUSE_TW : h->lx - HOUSE_TW;
-        wface( b, side, plane, w->pos - w->w / 2, w->pos + w->w / 2, h->flz[0], h->flz[0] + 21.0, HM_CHAR, -0.3 );
+        if ( w->floor != 0 || ( w->kind != 2 && w->kind != 3 ) || ( w->side != 0 && w->side != 1 && w->side != 3 ) ) { continue; }
+        out[4 * n] = w->side; out[4 * n + 1] = w->pos; out[4 * n + 2] = w->w; out[4 * n + 3] = w->kind;
+        ++n;
     }
+    return n;
+}
+
+// a box on a wall of a room (side 0: the wall at the room's y1, 1: at y2, 2: at x1, 3: at x2), from the plane a1 .. a2 along it, the depth dep0 .. dep1 into the room
+static void dbox( mb_t* b, int side, double plane, double a1, double a2, double z1, double z2, double dep0, double dep1, int mat ) {
+    switch ( side ) {
+        case 0: hbox( b, a1, plane + dep0, z1, a2, plane + dep1, z2, mat, true ); break;
+        case 1: hbox( b, a1, plane - dep1, z1, a2, plane - dep0, z2, mat, true ); break;
+        case 2: hbox( b, plane + dep0, a1, z1, plane + dep1, a2, z2, mat, true ); break;
+        default: hbox( b, plane - dep1, a1, z1, plane - dep0, a2, z2, mat, true ); break;
+    }
+}
+
+// the height of a piece of furniture against a wall (what a picture must clear)
+static double fkind_h( int k, double simple ) {
+    switch ( k ) {
+        case HF_WARDROBE: return 18; case HF_SHELF: return 20; case HF_WALLUNIT: return 14; case HF_COATS: return 22; case HF_FRIDGE: return 16; case HF_BED: return 10;
+        case HF_DESK: case HF_DRESSER: case HF_BASIN: case HF_COUNTER: return 12.5;
+        default: return simple + 1.0;
+    }
+}
+
+// the window of a wall: the side of the room it belongs to and the plane (as in iwindows), -1 when it is not drawn
+static int win_side( const house_t* h, const hwin_t* w, double* plane ) {
+    switch ( w->side ) {
+        case 0: *plane = HOUSE_TW; return 0;
+        case 1: *plane = h->dy - HOUSE_TW; return 1;
+        case 2: *plane = HOUSE_TW; return 2;
+        case 4: *plane = HOUSE_TW; return 0;
+        case 5: *plane = h->lx + h->ai; return 3;
+        case 6: *plane = h->ay; return 1;
+        case 7: *plane = h->exx1; return 2;
+        case 8: *plane = h->exx2; return 3;
+        case 9: *plane = h->dy + h->exy; return 1;
+        default: return -1;
+    }
+}
+
+// whether the window w is in the wall `side` of room r
+static bool win_in_room( const house_t* h, const hwin_t* w, const hroom_t* r ) {
+    double pl;
+    int sd = win_side( h, w, &pl );
+    if ( sd < 0 || w->kind == 4 || w->kind == 5 ) { return false; }
+    double edge = sd == 0 ? r->y1 : sd == 1 ? r->y2 : sd == 2 ? r->x1 : r->x2;
+    if ( fabs( edge - pl ) > 1.3 ) { return false; }
+    double a1 = sd < 2 ? r->x1 : r->y1, a2 = sd < 2 ? r->x2 : r->y2;
+    return w->pos > a1 && w->pos < a2;
+}
+
+// a wall rectangle with a picture over it: u, v at the corners (c1, z1) and (c2, z2); the picture is the material's (M3D HOUSEPIC)
+static void irect_uv( mb_t* b, int axis, double pl, double c1, double c2, double z1, double z2, int mat, double u1, double u2, double v1, double v2 ) {
+    if ( c2 <= c1 + 0.001 || z2 <= z1 + 0.001 ) { return; }
+    double p[4][3], uv[4][2] = { { u1, v1 }, { u2, v1 }, { u2, v2 }, { u1, v2 } };
+    for ( int k = 0; k < 4; ++k ) {
+        double c = k == 0 || k == 3 ? c1 : c2, z = k < 2 ? z1 : z2;
+        if ( axis == 0 ) { p[k][0] = pl; p[k][1] = c; } else { p[k][0] = c; p[k][1] = pl; }
+        p[k][2] = z;
+    }
+    if ( axis == 0 ) { quadu( b, p, uv, 1, 0, 0, mat ); } else { quadu( b, p, uv, 0, 1, 0, mat ); }
+}
+
+// wallpaper over a wall of room: the plane pl (the layer's plane, the paper lies a hair in front), doorways left out (the strip above them gets paper), the picture repeats every T dm
+static void iwallpaper( mb_t* b, int f, int axis, double pl, double off, double a1, double a2, double z1, double z2, int mat, double T ) {
+    ihole_t hl[12];
+    int n = iholes( b->h, f, axis, pl, a1, a2, hl, 12 );
+    for ( int i = 0; i < n; ++i ) { for ( int j = i + 1; j < n; ++j ) { if ( hl[j].c1 < hl[i].c1 ) { ihole_t t = hl[i]; hl[i] = hl[j]; hl[j] = t; } } }
+    double q = pl + off, cur = a1;
+    for ( int i = 0; i <= n; ++i ) {
+        double c1 = i < n ? fmax( hl[i].c1, cur ) : a2, c2 = i < n ? fmin( hl[i].c2, a2 ) : a2;
+        irect_uv( b, axis, q, cur, c1, z1, z2, mat, ( cur - a1 ) / T, ( c1 - a1 ) / T, ( z2 - z1 ) / T, 0.0 );
+        if ( i < n && c2 > c1 ) { irect_uv( b, axis, q, c1, c2, z1 + 21.0, z2, mat, ( c1 - a1 ) / T, ( c2 - a1 ) / T, ( z2 - z1 - 21.0 ) / T, 0.0 ); cur = c2; }
+    }
+}
+
+// wallpaper, curtains at the windows, pictures on the walls, the lamp under the ceiling: what makes a room look lived in; made with the detailed furniture of the room (part 4)
+static void idecor( mb_t* b, int f, int i ) {
+    const house_t* h = b->h;
+    const hroom_t* r = &h->rm[f][i];
+    const double d = b->d, z0 = h->flz[f], zc = r_zc( h, f );
+    const int salt = f * 32 + i;
+    if ( r_ceil( b, f, i ) ) {                                                                  // the lamp: a cord and a shade (a bare bulb in the cellar)
+        double x, y;
+        r_lamppos( h, f, i, &x, &y );
+        if ( f == 2 ) {
+            hbox( b, x - 0.12, y - 0.12, zc - 1.6, x + 0.12, y + 0.12, zc, HM_CHAR, true );
+            hbox( b, x - 0.35, y - 0.35, zc - 2.6, x + 0.35, y + 0.35, zc - 1.6, HM_PAINT5, true );
+        } else {
+            hbox( b, x - 0.1, y - 0.1, zc - 2.2, x + 0.1, y + 0.1, zc, HM_CHAR, true );
+            hbox( b, x - 1.3, y - 1.3, zc - 3.8, x + 1.3, y + 1.3, zc - 2.2, HM_PAINT5, true );
+        }
+    }
+    if ( !r_walls( b, f, i ) ) { return; }
+    const double wallp[4] = { r->y1, r->y2, r->x1, r->x2 };
+    // curtains
+    if ( f < 2 ) {
+        for ( int wi = 0; wi < h->nwin; ++wi ) {
+            const hwin_t* w = &h->win[wi];
+            if ( w->floor != f || !win_in_room( h, w, r ) ) { continue; }
+            if ( !( hr( b, 8400 + salt * 40 + wi, 1 ) > d * 1.1 ) ) { continue; }
+            double pl = 0;
+            int sd = win_side( h, w, &pl );
+            int fab = HM_PAINT0 + (int) floor( hr( b, 8300 + salt, 3 ) * 6 ) % 6;
+            if ( hr( b, 8500 + salt * 40 + wi, 1 ) < d * 1.3 ) { fab = HM_CHAR; }
+            double zb = w->kind == 1 ? z0 + 0.4 : z0 + w->sill - 3.0, zt = z0 + w->head + 2.0, hw = w->w / 2;
+            dbox( b, sd, pl, w->pos - hw - 1.4, w->pos - hw + 0.8, zb, zt, 0.3, 0.9, fab );
+            dbox( b, sd, pl, w->pos + hw - 0.8, w->pos + hw + 1.4, zb, zt, 0.3, 0.9, fab );
+            dbox( b, sd, pl, w->pos - hw - 1.8, w->pos + hw + 1.8, zt, zt + 0.7, 0.25, 1.1, HM_WOOD );
+        }
+    }
+    // wallpaper (owner: "I meant wallpaper"; the designs are his generated pictures, 32 x 32, M3D HOUSEPIC 18 .. 25): over all four walls of the living rooms, bedrooms, the hall, the study and the
+    // children's room, doorways left out
+    if ( ( r->type == 1 || r->type == 3 || r->type == 4 || r->type == 6 || r->type == 7 || r->type == 8 ) && hr( b, 9700 + salt, 1 ) < 0.8 && hr( b, 9710 + salt, 1 ) > d * 1.2 ) {
+        int wp = HM_WALL0 + (int) floor( hr( b, 9720 + salt, 1 ) * HM_NWALL ) % HM_NWALL;
+        for ( int sd = 0; sd < 4; ++sd ) {
+            double a1 = sd < 2 ? r->x1 : r->y1, a2 = sd < 2 ? r->x2 : r->y2;
+            iwallpaper( b, f, sd < 2 ? 1 : 0, wallp[sd], sd == 0 || sd == 2 ? 0.04 : -0.04, a1, a2, z0, zc - 0.3, wp, 9.0 );
+        }
+    }
+    // pictures, at most one on each wall
+    for ( int sd = 0; sd < 4; ++sd ) {
+        double a1 = sd < 2 ? r->x1 : r->y1, a2 = sd < 2 ? r->x2 : r->y2, len = a2 - a1;
+        double pl = wallp[sd];
+        double pr = r->type == 13 || r->type == 12 ? 0.2 : r->type == 2 || r->type == 9 ? 0.35 : 0.6;
+        if ( !( hr( b, 8600 + salt * 8 + sd, 1 ) < pr ) || !( hr( b, 8700 + salt * 8 + sd, 1 ) > d * 1.2 ) ) { continue; }
+        double W = 4.0 + hr( b, 8900 + salt * 8 + sd, 1 ) * 2.5, H = W, zb = z0 + 13.5;
+        if ( W + 6 > len ) { continue; }
+        ihole_t hl[12];
+        int nh = iholes( h, f, sd < 2 ? 1 : 0, pl, a1, a2, hl, 12 );
+        for ( int t = 0; t < 5; ++t ) {                                                         // five tries at a free place along the wall
+            double c = a1 + 3 + W / 2 + hr( b, 9000 + salt * 64 + sd * 8 + t, 1 ) * ( len - 6 - W );
+            double c1 = c - W / 2, c2 = c + W / 2;
+            bool bad = false;
+            for ( int k = 0; k < nh; ++k ) { if ( hl[k].c2 + 1.2 > c1 && hl[k].c1 - 1.2 < c2 ) { bad = true; } }
+            for ( int wi = 0; wi < h->nwin && !bad; ++wi ) {
+                const hwin_t* w = &h->win[wi];
+                double wp;
+                int ws = win_side( h, w, &wp );
+                if ( w->floor == f && ws == sd && fabs( wp - pl ) < 1.3 && w->pos + w->w / 2 + 2.8 > c1 && w->pos - w->w / 2 - 2.8 < c2 ) { bad = true; }
+            }
+            if ( !bad && ( ( sd < 2 && c2 > h->sx1 - 1.5 && c1 < h->sx2 + 1.5 && fabs( pl - h->sy1 ) < 40 && pl > h->sy1 - 1.5 && pl < h->sy2 + 1.5 ) ||
+                           ( sd >= 2 && c2 > h->sy1 - 1.5 && c1 < h->sy2 + 1.5 && ( fabs( pl - h->sx1 ) < 1.5 || fabs( pl - h->sx2 ) < 1.5 ) ) ) ) { bad = true; }
+            for ( int k = 0; k < h->nfu[f] && !bad; ++k ) {
+                const hfurn_t* u = &h->fu[f][k];
+                double near_ = sd == 0 ? u->y1 - pl : sd == 1 ? pl - u->y2 : sd == 2 ? u->x1 - pl : pl - u->x2;
+                double ua = sd < 2 ? u->x1 : u->y1, ub = sd < 2 ? u->x2 : u->y2;
+                if ( near_ > 1.6 || near_ < -0.6 || ub + 0.5 < c1 || ua - 0.5 > c2 ) { continue; }
+                int fr = furn_room( h, f, u );
+                int kd = fr >= 0 ? fkind( h->rm[f][fr].type, u ) : 0;
+                if ( z0 + fkind_h( kd, ifuh( u->x2 - u->x1, u->y2 - u->y1, u->color ) ) > zb ) { bad = true; }
+            }
+            if ( bad ) { continue; }
+            int art = HM_ART0 + (int) floor( hr( b, 9300 + salt * 8 + sd, 1 ) * HM_NART ) % HM_NART;
+            if ( hr( b, 9600 + salt * 8 + sd, 1 ) < d * 1.2 ) { art = HM_CHAR; }
+            double pq = pl + ( sd == 0 || sd == 2 ? 0.33 : -0.33 );
+            dbox( b, sd, pl, c1 - 0.25, c2 + 0.25, zb - 0.25, zb + H + 0.25, 0.02, 0.3, HM_WOOD );              // the frame behind the picture
+            bool rv = sd == 0 || sd == 3;                                                                         // (u runs to the right as the viewer sees it)
+            irect_uv( b, sd < 2 ? 1 : 0, pq, c1, c2, zb, zb + H, art, rv ? 1.0 : 0.0, rv ? 0.0 : 1.0, 1.0, 0.0 );
+            break;
+        }
+    }
+}
+
+// the finds in a house (owner, 2026-11-29): 3 .. 6 places on the floors of its rooms, the cellars included, each 5 numbers: x, y, z (dm of the house's frame), the floor and the
+// number k of the find (the game decides from the house's seed and k what lies there). A place is free floor: not near furniture, the stairs or a doorway, and the room has its floor
+// at the stage.
+int house_finds( const house_t* h, int stage, double* out, int max ) {
+    static const double dmg[5] = { 0, 0.25, 0.5, 0.75, 1.0 };
+    if ( stage < 0 ) { stage = 0; }
+    if ( stage > 4 ) { stage = 4; }
+    hmesh_t scratch;
+    memset( &scratch, 0, sizeof(scratch) );
+    mb_t b = { &scratch, h, dmg[stage], stage, 1, true };
+    int nr = h->nrm[0] + h->nrm[1] + h->nrm[2], want = 3 + (int) floor( hr( &b, 9900, 1 ) * 4 ), n = 0;
+    for ( int k = 0; k < want && n < max && nr > 0; ++k ) {
+        for ( int a = 0; a < 8; ++a ) {                                                         // eight tries at a room, and in it
+            int idx = (int) floor( hr( &b, 9910 + k * 16 + a, 1 ) * nr ) % nr, f = 0;
+            if ( k % 3 == 2 && h->nrm[2] > 0 ) { idx = h->nrm[0] + h->nrm[1] + (int) floor( hr( &b, 9910 + k * 16 + a, 2 ) * h->nrm[2] ) % h->nrm[2]; }   // (every third find lies in the cellar)
+            int i = idx;
+            while ( f < 2 && i >= h->nrm[f] ) { i -= h->nrm[f]; ++f; }
+            if ( f == 1 && !( stage <= 3 && b.d < 0.55 + 0.4 * hr( &b, 6000 + i, 1 ) ) ) { continue; }
+            const hroom_t* r = &h->rm[f][i];
+            if ( r->x2 - r->x1 < 8 || r->y2 - r->y1 < 8 ) { continue; }
+            bool placed = false;
+            for ( int t = 0; t < 24 && !placed; ++t ) {
+                double x = r->x1 + 3.5 + hr( &b, 9950 + k * 64 + a * 8 + t % 8, 3 + t / 8 ) * ( r->x2 - r->x1 - 7 );
+                double y = r->y1 + 3.5 + hr( &b, 9950 + k * 64 + a * 8 + t % 8, 6 + t / 8 ) * ( r->y2 - r->y1 - 7 );
+                bool bad = x > h->sx1 - 3 && x < h->sx2 + 3 && y > h->sy1 - 3 && y < h->sy2 + 3;
+                for ( int q = 0; q < h->nfu[f] && !bad; ++q ) {
+                    const hfurn_t* u = &h->fu[f][q];
+                    if ( x > u->x1 - 3 && x < u->x2 + 3 && y > u->y1 - 3 && y < u->y2 + 3 ) { bad = true; }
+                }
+                for ( int q = 0; q < h->ndor[f] && !bad; ++q ) {
+                    const hdoor_t* dd = &h->dor[f][q];
+                    if ( fabs( x - dd->x ) < 4 && fabs( y - dd->y ) < 4 ) { bad = true; }
+                }
+                for ( int q = 0; q < h->nwin && !bad; ++q ) {
+                    const hwin_t* w = &h->win[q];
+                    if ( w->floor == f && ( w->kind == 2 || w->kind == 3 ) && fabs( x - ( w->side == 3 ? h->lx : w->pos ) ) < 5 && fabs( y - ( w->side == 0 ? 0 : w->side == 1 ? h->dy : w->pos ) ) < 5 ) { bad = true; }
+                }
+                if ( bad ) { continue; }
+                out[5 * n] = x; out[5 * n + 1] = y; out[5 * n + 2] = h->flz[f]; out[5 * n + 3] = f; out[5 * n + 4] = k;
+                ++n; placed = true;
+            }
+            if ( placed ) { break; }
+        }
+    }
+    house_mesh_free( &scratch );
+    return n;
 }
 
 int house_nrooms( const house_t* h ) { return h->nrm[0] + h->nrm[1] + h->nrm[2]; }
@@ -1673,8 +1910,9 @@ bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hm
             if ( floorok ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, f != 2 && hh ? hole : 0, z0, f == 2 ? HM_CONCRETE : HM_WOOD, true ); }
             if ( ceilok && layers ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, ( r->type == 1 && f == 0 ) || ( r->type == 12 && f == 2 ) ? hole : 0, f == 2 ? zc - 0.3 : zc, HM_PAINT5, false ); }
         }
-        if ( doshell && layers && f <= 1 ) { iwindows( &b, f ); idoors( &b, f ); }
+        if ( doshell && layers && f <= 1 ) { iwindows( &b, f ); }
         const int roombase = f == 0 ? 0 : f == 1 ? h->nrm[0] : h->nrm[0] + h->nrm[1];
+        for ( int i = 0; part == 4 && i < h->nrm[f]; ++i ) { if ( roombase + i == room ) { idecor( &b, f, i ); } }
         for ( int i = 0; dofurn && i < h->nfu[f]; ++i ) {
             const hfurn_t* u = &h->fu[f][i];
             int mat;
@@ -1718,6 +1956,13 @@ bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hm
         }
         // the threshold: the ground is cut away inside the outer walls' inner face, so the doorway needs its own floor
         hface( &b, w->pos - w->w / 2, 0, w->pos + w->w / 2, TW + 0.6, h->flz[0], HM_CONCRETE, true );
+    }
+    // the thresholds of the doors to the garage and the extension (the outer wall is thick, the floors of the rooms stop at its inner face and the annex begins at its outer face)
+    for ( int i = 0; i < h->nwin && doshell; ++i ) {
+        const hwin_t* w = &h->win[i];
+        if ( w->floor != 0 || w->kind != 3 ) { continue; }
+        if ( w->side == 3 ) { hface( &b, h->lx - TW - 0.6, w->pos - w->w / 2, h->lx + 0.6, w->pos + w->w / 2, h->flz[0], HM_CONCRETE, true ); }
+        if ( w->side == 1 ) { hface( &b, w->pos - w->w / 2, h->dy - TW - 0.6, w->pos + w->w / 2, h->dy + 0.6, h->flz[0], HM_CONCRETE, true ); }
     }
     m->w = h->lx * UNIT; m->d = h->dy * UNIT; m->h = ( h->zr + 5 ) * UNIT;
     if ( !b.ok ) { house_mesh_free( m ); return false; }

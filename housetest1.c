@@ -365,7 +365,7 @@ static void test_walk( void ) {
 static void test_parts( void ) {
     int nk[24];
     memset( nk, 0, sizeof(nk) );
-    int lamps_total = 0, lamp_houses = 0;
+    int lamps_total = 0, lamp_houses = 0, finds_total = 0, finds_cellar = 0;
     int pieces = 0, whole_bad = 0, detail_bad = 0, more = 0, rooms = 0;
     for ( int t = 1; t <= 5; ++t ) {
         for ( int s = 1; s <= 30; ++s ) {
@@ -376,12 +376,32 @@ static void test_parts( void ) {
             CHECK( house_mesh_inside( h, 0, &a ) && house_mesh_inside_part( h, 0, 1, 0, &b ) && house_mesh_inside_part( h, 0, 2, 0, &c ) );
             if ( a.nt != b.nt + c.nt ) { ++whole_bad; }
             {   // the lamps: inside the footprint, at a plausible height, none when the house is burnt down, fewer or as many at a later stage
-                double lp[4 * 16];
-                int n0 = house_lamps( h, 0, lp, 16 ), n4 = house_lamps( h, 4, lp, 16 ), n2 = house_lamps( h, 2, lp, 16 );
-                CHECK( n0 >= 0 && n0 <= 16 && n4 <= n0 + 0 && n2 <= n0 + 16 );
-                n0 = house_lamps( h, 0, lp, 16 );
-                for ( int k = 0; k < n0; ++k ) { CHECK( lp[4*k] > 0 && lp[4*k] < h->lx && lp[4*k+1] > 0 && lp[4*k+1] < h->dy && lp[4*k+2] > h->flz[(int) lp[4*k+3]] && lp[4*k+2] < h->flz[(int) lp[4*k+3]] + 14 ); }
+                double lp[4 * 48];
+                int n0 = house_lamps( h, 0, lp, 48 ), n4 = house_lamps( h, 4, lp, 48 ), n2 = house_lamps( h, 2, lp, 48 );
+                CHECK( n0 >= 0 && n0 <= 48 && n4 <= n0 && n2 <= n0 );
+                n0 = house_lamps( h, 0, lp, 48 );
+                for ( int k = 0; k < n0; ++k ) {
+                    int lf = (int) lp[4*k+3], inroom = 0;
+                    for ( int q = 0; q < h->nrm[lf]; ++q ) { const hroom_t* r = &h->rm[lf][q]; if ( lp[4*k] > r->x1 && lp[4*k] < r->x2 && lp[4*k+1] > r->y1 && lp[4*k+1] < r->y2 ) { inroom = 1; } }
+                    CHECK( inroom && lp[4*k+2] > h->flz[lf] && lp[4*k+2] < h->flz[lf] + 40 );
+                }
                 lamps_total += n0; if ( n0 > 0 ) { ++lamp_houses; }
+            }
+            {   // the finds and the doors: places on free floor of a room at the floor's level; the outer doors of the ground floor
+                double fp[5 * 8], dp[4 * 8];
+                int nf = house_finds( h, 0, fp, 8 ), nd = house_doors( h, dp, 8 );
+                CHECK( nf >= 2 && nf <= 6 && nd >= 1 && nd <= 3 );
+                finds_total += nf;
+                for ( int k = 0; k < nf; ++k ) {
+                    int ff = (int) fp[5*k+3], inroom = 0;
+                    for ( int q = 0; q < h->nrm[ff]; ++q ) { const hroom_t* r = &h->rm[ff][q]; if ( fp[5*k] > r->x1 && fp[5*k] < r->x2 && fp[5*k+1] > r->y1 && fp[5*k+1] < r->y2 ) { inroom = 1; } }
+                    int onfurn = 0;
+                    for ( int q = 0; q < h->nfu[ff]; ++q ) { const hfurn_t* u = &h->fu[ff][q]; if ( fp[5*k] > u->x1 && fp[5*k] < u->x2 && fp[5*k+1] > u->y1 && fp[5*k+1] < u->y2 ) { onfurn = 1; } }
+                    CHECK( inroom && !onfurn && fp[5*k+2] == h->flz[ff] );
+                    if ( ff == 2 ) { ++finds_cellar; }
+                }
+                for ( int k = 0; k < nd; ++k ) { CHECK( ( dp[4*k] == 0 || dp[4*k] == 1 || dp[4*k] == 3 ) && dp[4*k+2] > 5 && ( dp[4*k+3] == 2 || dp[4*k+3] == 3 ) ); }
+                if ( h->type == 2 || h->type == 5 ) { CHECK( nd == 2 ); } else { CHECK( nd == 1 ); }
             }
             int nr = house_nrooms( h ), simple = 0;
             for ( int k = 0; k < nr; ++k ) {
@@ -404,6 +424,8 @@ static void test_parts( void ) {
     }
     printf( "furniture: %d pieces, generic %d (%.1f %%), sofa %d bed %d table %d chair %d wardrobe %d shelf %d desk %d counter %d; detailed bigger than simple in %d of %d rooms\n", pieces, nk[0], 100.0 * nk[0] / pieces, nk[1], nk[3], nk[4], nk[6], nk[7], nk[8], nk[10], nk[13], more, rooms );
     CHECK( lamp_houses >= 100 );                                                                      // most houses have a lamp
+    CHECK( finds_total >= 400 && finds_cellar >= 100 );
+    printf( "lamps %d in %d houses, finds %d (%d in cellars)\n", lamps_total, lamp_houses, finds_total, finds_cellar );
     CHECK( whole_bad == 0 );
     CHECK( detail_bad == 0 );
     CHECK( nk[0] * 20 < pieces );                                                      // (at most 5 % of the pieces are plain boxes)

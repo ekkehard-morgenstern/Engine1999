@@ -380,7 +380,7 @@ static void reset_state( m3d_t* m ) {
     m->radius = 14; m->height = 56; m->eye = 46; m->step = 24;
     m->hit = 0; m->shotkind = 0; m->shotobj = -1; m->shotdist = 0; m->shotx = m->shoty = m->shotz = 0;
     m->smallpx = 1.0; m->nearsort = true; m->occlude = true;
-    for ( int k = 0; k < 18; ++k ) { m->hpic[k] = -1; }
+    for ( int k = 0; k < HOUSE_PICSLOTS; ++k ) { m->hpic[k] = -1; }
     memset( m->cull, 0, sizeof(m->cull) );
 }
 
@@ -553,7 +553,7 @@ double m3d_ground( const m3d_t* m, double x, double y ) {
 // the pictures (or palette colours) of the materials of a house: the plain colours as palette indices of the 16-shade hue ramps (index = 16 + 16 * hue + shade, the palette of
 // demos/lib/w3dkit.lib; the engine's own colors are only pictures < 256), the pictures of M3D HOUSEPIC where one is set and defined (pic[], and the size pw[] x ph[] of a picture
 // >= 256, 0 where it is not defined); mw / mh are the size of the picture of the material, 0 for a plain colour
-static void house_mats( const int pic[18], const int pw[18], const int ph[18], int plasterc, int roofcc, int mat[HM_NMAT], int mw[HM_NMAT], int mh[HM_NMAT] ) {
+static void house_mats( const int pic[HOUSE_PICSLOTS], const int pw[HOUSE_PICSLOTS], const int ph[HOUSE_PICSLOTS], int plasterc, int roofcc, int mat[HM_NMAT], int mw[HM_NMAT], int mh[HM_NMAT] ) {
     static const int plaster[6] = { 16 + 16 * 13 + 12, 16 + 16 * 3 + 13, 16 + 16 * 8 + 12, 16 + 16 * 14 + 12, 16 + 16 * 5 + 12, 16 + 0 * 16 + 13 };
     static const int roofc[3] = { 16 + 16 * 1 + 10, 16 + 16 * 12 + 10, 16 + 0 * 16 + 10 };
     mat[HM_PLASTER] = plaster[plasterc]; mat[HM_CHAR] = 16 + 2; mat[HM_BRICK] = 16 + 8; mat[HM_ROOF] = roofc[roofcc]; mat[HM_GLASS] = 16 + 16 * 9 + 3;
@@ -562,7 +562,9 @@ static void house_mats( const int pic[18], const int pw[18], const int ph[18], i
     int slot[HM_NMAT];
     slot[HM_PLASTER] = plasterc; slot[HM_ROOF] = 6 + roofcc; slot[HM_CHAR] = 9; slot[HM_BRICK] = 10; slot[HM_GLASS] = 11; slot[HM_DOOR] = 12; slot[HM_WOOD] = 13;
     slot[HM_CONCRETE] = 14; slot[HM_RIM] = 15; slot[HM_GARAGE] = 16; slot[HM_FRAME] = 17;
-    for ( int k = 0; k < 6; ++k ) { mat[HM_PAINT0 + k] = plaster[k]; slot[HM_PAINT0 + k] = k; }          // the paint of the rooms inside: the plaster colours
+    for ( int k = 0; k < 6; ++k ) { mat[HM_PAINT0 + k] = plaster[k]; slot[HM_PAINT0 + k] = k; }
+    for ( int k = 0; k < HM_NWALL; ++k ) { mat[HM_WALL0 + k] = plaster[( k + 1 ) % 6]; slot[HM_WALL0 + k] = 18 + k; }                    // wallpaper: a plaster colour where there is no picture
+    for ( int k = 0; k < HM_NART; ++k ) { mat[HM_ART0 + k] = 16 + 16 * 12 + 4 + k % 4; slot[HM_ART0 + k] = 18 + HM_NWALL + k; }          // paintings: brown          // the paint of the rooms inside: the plaster colours
     for ( int k = 0; k < HM_NMAT; ++k ) {
         int p = pic[slot[k]];
         mw[k] = mh[k] = 0;
@@ -1825,7 +1827,7 @@ static bool wl_request( m3d_t* m, wl_t* wl, int slot ) {
     else if ( t->lvl < WL_TOP ) { pj->ma = ( WL_RF + 1.42 ) * s; pj->mb = 2.0 * WL_RF * s; }
     pj->gnd = *world_ground( wl->w ); pj->world = wl->w; pj->ratio = 2.0; pj->pic = m->rpic;
     pj->pic.houses = world_houses( m );
-    for ( int k = 0; k < 18; ++k ) {
+    for ( int k = 0; k < HOUSE_PICSLOTS; ++k ) {
         const tex_t* tq = m->hpic[k] >= 256 ? tex_get( m, m->hpic[k] ) : 0;
         pj->pic.hpic[k] = m->hpic[k]; pj->pic.hpw[k] = tq != 0 ? tq->w : 0; pj->pic.hph[k] = tq != 0 ? tq->h : 0;
     }
@@ -1865,6 +1867,7 @@ static bool house_near( m3d_t* m, double x, double y, double r, bool bybox ) {
             double* o = site;
             o[0] = hs[i].type; o[1] = (double) hs[i].seed; o[2] = hs[i].stage; o[3] = hs[i].ox; o[4] = hs[i].oy; o[5] = hs[i].z;
             o[6] = atan2( hs[i].xy, hs[i].xx ) / DEG2RAD; o[7] = dx; o[8] = dy; o[9] = d; o[10] = hh->lx * 3.125; o[11] = hh->dy * 3.125; o[12] = dw * 3.125;
+            o[17] = hh->type == 2 ? ( hh->ai + HOUSE_TW ) * 3.125 : 0.0; o[18] = hh->type == 5 ? ( hh->exy + HOUSE_TW ) * 3.125 : 0.0;     // how far the garage reaches east and the extension north of the main house
             o[13] = hh->sx1 * 3.125; o[14] = hh->sy1 * 3.125; o[15] = hh->sx2 * 3.125; o[16] = hh->sy2 * 3.125;      // the stairs (the cellar stairs lie under them, the foot at y1 and the top at y2)
         }
     }
@@ -2999,7 +3002,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
         }
         case GFXOP_M3DHOUSEPIC: {
             int slot, pic;
-            if ( !whole( a[0], 0, 17, &slot ) || !whole( a[1], -1, M3D_MAXTEX - 1, &pic ) ) {
+            if ( !whole( a[0], 0, HOUSE_PICSLOTS - 1, &slot ) || !whole( a[1], -1, M3D_MAXTEX - 1, &pic ) ) {
                 return false;
             }
             m->hpic[slot] = pic;
@@ -3039,8 +3042,8 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
                 if ( !m3d_op( m, GFXOP_M3DOBJECT, ga, 3, 0, 0, err ) ) { house_mesh_free( &hm ); return false; }
                 og = &m->objs[gl];
             }
-            int pw[18], ph[18], mat[HM_NMAT], mw[HM_NMAT], mh[HM_NMAT];
-            for ( int k = 0; k < 18; ++k ) {
+            int pw[HOUSE_PICSLOTS], ph[HOUSE_PICSLOTS], mat[HM_NMAT], mw[HM_NMAT], mh[HM_NMAT];
+            for ( int k = 0; k < HOUSE_PICSLOTS; ++k ) {
                 const tex_t* tq = m->hpic[k] >= 256 ? tex_get( m, m->hpic[k] ) : 0;
                 pw[k] = tq != 0 ? tq->w : 0; ph[k] = tq != 0 ? tq->h : 0;
             }
@@ -3053,7 +3056,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
             // (the vertices are shared by the triangles of one quad, whose material is the same: u, v from the first triangle that uses a vertex)
             for ( int k = 0; k < hm.nt && ok; ++k ) {
                 int tm = hm.t[k].mat;
-                if ( mw[tm] > 0 && ( tm == HM_GLASS || tm == HM_FRAME || tm == HM_DOOR || tm == HM_GARAGE ) ) {
+                if ( mw[tm] > 0 && ( tm == HM_GLASS || tm == HM_FRAME || tm == HM_DOOR || tm == HM_GARAGE || tm >= HM_WALL0 ) ) {
                     int ix[3] = { hm.t[k].a, hm.t[k].b, hm.t[k].c };
                     for ( int q = 0; q < 3; ++q ) {
                         if ( hm.v[ix[q]].u >= 0.0 ) { o->v[ix[q]].u = hm.v[ix[q]].u * (double) mw[tm]; o->v[ix[q]].v = hm.v[ix[q]].v * (double) mh[tm]; }
@@ -3303,17 +3306,35 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
         }
         case GFXQ_M3DHOUSELAMP: {
             const house_t* hc = (const house_t*) m->hcache;
-            double lp[4 * 16];
-            int n = hc == 0 ? 0 : house_lamps( hc, (int) a[2], lp, 16 );
+            double lp[4 * 48];
+            int n = hc == 0 ? 0 : house_lamps( hc, (int) a[2], lp, 48 );
             int ln = (int) floor( a[0] ), k = (int) floor( a[1] );
             if ( ln == -1 ) { *r = n; return true; }
             *r = ln >= 0 && ln < n && k >= 0 && k <= 3 ? ( k == 3 ? lp[4 * ln + 3] : lp[4 * ln + k] * 3.125 ) : 0.0;
             return true;
         }
+        case GFXQ_M3DHOUSEDOOR: {                                  // the outer doors: n = -1 the count, else k = 0 side, 1 position, 2 width (units), 3 kind
+            const house_t* hc = (const house_t*) m->hcache;
+            double dp[4 * 8];
+            int n = hc == 0 ? 0 : house_doors( hc, dp, 8 );
+            int dn = (int) floor( a[0] ), k = (int) floor( a[1] );
+            if ( dn == -1 ) { *r = n; return true; }
+            *r = dn >= 0 && dn < n && k >= 0 && k <= 3 ? ( k == 1 || k == 2 ? dp[4 * dn + k] * 3.125 : dp[4 * dn + k] ) : 0.0;
+            return true;
+        }
+        case GFXQ_M3DHOUSEFIND: {                                  // the places of finds: n = -1 the count, else k = 0 .. 2 x, y, z (units), 3 the floor, 4 the number of the find
+            const house_t* hc = (const house_t*) m->hcache;
+            double fp[5 * 8];
+            int n = hc == 0 ? 0 : house_finds( hc, (int) a[2], fp, 8 );
+            int fn = (int) floor( a[0] ), k = (int) floor( a[1] );
+            if ( fn == -1 ) { *r = n; return true; }
+            *r = fn >= 0 && fn < n && k >= 0 && k <= 4 ? ( k <= 2 ? fp[5 * fn + k] * 3.125 : fp[5 * fn + k] ) : 0.0;
+            return true;
+        }
         case GFXQ_M3DHOUSESITE: {
             int k = (int) floor( a[0] );
             if ( k == 0 || k == 20 ) { *r = house_near( m, a[1], a[2], 800.0, k == 20 ) ? 1.0 : 0.0; return true; }
-            *r = k >= 1 && k <= 17 ? m->hsite[k - 1] : k >= 21 && k <= 37 ? m->hsite2[k - 21] : 0.0;
+            *r = k >= 1 && k <= 19 ? m->hsite[k - 1] : k >= 21 && k <= 39 ? m->hsite2[k - 21] : 0.0;
             return true;
         }
         case GFXQ_M3DX: *r = m->x; return true;

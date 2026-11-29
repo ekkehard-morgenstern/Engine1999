@@ -1616,12 +1616,16 @@ int main( void ) {
         double nrooms = Q( GFXQ_M3DHOUSEROOM, 3, -1.0, 0.0, 0.0 );
         {   // the lamps of the house of the last HOUSEINT (any type 1 house of seed 5 has at least one: tested over many houses in housetest1)
             double nl = Q( GFXQ_M3DHOUSELAMP, 3, -1.0, 0.0, 0.0 );
-            CHECK( nl >= 0.0 && nl <= 16.0 );
+            CHECK( nl >= 0.0 && nl <= 48.0 );
             if ( nl >= 1.0 ) {
                 double lx = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 0.0, 0.0 ), ly = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 1.0, 0.0 ), lz = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 2.0, 0.0 ), lf = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 3.0, 0.0 );
                 CHECK( lx > 0 && ly > 0 && lz > 0 && ( lf == 0.0 || lf == 1.0 ) );
             }
             CHECK( Q( GFXQ_M3DHOUSELAMP, 3, nl, 0.0, 0.0 ) == 0.0 );
+            double nd = Q( GFXQ_M3DHOUSEDOOR, 3, -1.0, 0.0, 0.0 ), nf = Q( GFXQ_M3DHOUSEFIND, 3, -1.0, 0.0, 0.0 );
+            CHECK( nd >= 1.0 && nd <= 3.0 && nf >= 2.0 && nf <= 6.0 );
+            CHECK( Q( GFXQ_M3DHOUSEDOOR, 3, 0.0, 2.0, 0.0 ) > 10.0 && Q( GFXQ_M3DHOUSEDOOR, 3, 0.0, 3.0, 0.0 ) == 2.0 && Q( GFXQ_M3DHOUSEDOOR, 3, nd, 0.0, 0.0 ) == 0.0 );
+            CHECK( Q( GFXQ_M3DHOUSEFIND, 3, 0.0, 0.0, 0.0 ) > 0.0 && Q( GFXQ_M3DHOUSEFIND, 3, 0.0, 4.0, 0.0 ) == 0.0 && Q( GFXQ_M3DHOUSEFIND, 3, nf, 0.0, 0.0 ) == 0.0 );
         }
         CHECK( nrooms >= 8.0 && nrooms < 40.0 && Q( GFXQ_M3DHOUSEROOM, 3, -100.0, 0.0, 0.0 ) == 0.0 && Q( GFXQ_M3DHOUSEROOM, 3, nrooms, 0.0, 0.0 ) > 1.0e8 );
         double best = 0, bestd = 0;
@@ -1647,7 +1651,7 @@ int main( void ) {
         const uint8_t* f = m3d_render( M );
         CHECK( f != 0 && Q( GFXQ_M3DCULL, 1, 1.0 ) >= 2.0 );                                                      // the floor and the house are drawn
         // M3D HOUSEPIC: the pictures of the materials; -1 the plain colours; a picture that is not defined is not used
-        CHECK( !op( GFXOP_M3DHOUSEPIC, 2, 18.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, -1.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, 1024.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, -2.0 ) );
+        CHECK( !op( GFXOP_M3DHOUSEPIC, 2, 36.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, -1.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, 1024.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, -2.0 ) );
         CHECK( op( GFXOP_M3DOBJPOS, 4, 6.0, 0.0, 0.0, 0.0 ) && op( GFXOP_M3DOBJPOS, 4, 5.0, 150.0, -150.0, 0.0 ) );
         CHECK( op( GFXOP_M3DHOUSE, 5, 5.0, 4.0, 0.0, 7.0, 1.0 ) && op( GFXOP_M3DOBJLIGHT, 2, 5.0, 255.0 ) && op( GFXOP_M3DCAMERA, 5, 0.0, 0.0, 20.0, 0.0, 0.0 ) );
         int n200 = 0;
