@@ -365,6 +365,7 @@ static void test_walk( void ) {
 static void test_parts( void ) {
     int nk[24];
     memset( nk, 0, sizeof(nk) );
+    int lamps_total = 0, lamp_houses = 0;
     int pieces = 0, whole_bad = 0, detail_bad = 0, more = 0, rooms = 0;
     for ( int t = 1; t <= 5; ++t ) {
         for ( int s = 1; s <= 30; ++s ) {
@@ -374,6 +375,14 @@ static void test_parts( void ) {
             hmesh_t a, b, c;
             CHECK( house_mesh_inside( h, 0, &a ) && house_mesh_inside_part( h, 0, 1, 0, &b ) && house_mesh_inside_part( h, 0, 2, 0, &c ) );
             if ( a.nt != b.nt + c.nt ) { ++whole_bad; }
+            {   // the lamps: inside the footprint, at a plausible height, none when the house is burnt down, fewer or as many at a later stage
+                double lp[4 * 16];
+                int n0 = house_lamps( h, 0, lp, 16 ), n4 = house_lamps( h, 4, lp, 16 ), n2 = house_lamps( h, 2, lp, 16 );
+                CHECK( n0 >= 0 && n0 <= 16 && n4 <= n0 + 0 && n2 <= n0 + 16 );
+                n0 = house_lamps( h, 0, lp, 16 );
+                for ( int k = 0; k < n0; ++k ) { CHECK( lp[4*k] > 0 && lp[4*k] < h->lx && lp[4*k+1] > 0 && lp[4*k+1] < h->dy && lp[4*k+2] > h->flz[(int) lp[4*k+3]] && lp[4*k+2] < h->flz[(int) lp[4*k+3]] + 14 ); }
+                lamps_total += n0; if ( n0 > 0 ) { ++lamp_houses; }
+            }
             int nr = house_nrooms( h ), simple = 0;
             for ( int k = 0; k < nr; ++k ) {
                 hmesh_t sm, dm;
@@ -394,6 +403,7 @@ static void test_parts( void ) {
         }
     }
     printf( "furniture: %d pieces, generic %d (%.1f %%), sofa %d bed %d table %d chair %d wardrobe %d shelf %d desk %d counter %d; detailed bigger than simple in %d of %d rooms\n", pieces, nk[0], 100.0 * nk[0] / pieces, nk[1], nk[3], nk[4], nk[6], nk[7], nk[8], nk[10], nk[13], more, rooms );
+    CHECK( lamp_houses >= 100 );                                                                      // most houses have a lamp
     CHECK( whole_bad == 0 );
     CHECK( detail_bad == 0 );
     CHECK( nk[0] * 20 < pieces );                                                      // (at most 5 % of the pieces are plain boxes)

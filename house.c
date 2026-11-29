@@ -1190,18 +1190,35 @@ typedef struct {
     int    dir;                         // the direction the front faces: 0 south (-y), 1 north (+y), 2 west (-x), 3 east (+x)
     int    fab;                         // the fabric / paint of the piece (HM_PAINT0 .. 5), or HM_CHAR when it is charred
     bool   burnt;
+    double* lp;                         // when not 0: lamps are recorded here (x, y, z of the shade's middle) instead of nothing; lpn counts them (house_lamps)
+    int*   lpn;
+    int    lpmax;
 } fb_t;
+
+static void fmap( const fb_t* f, double u, double v, double* x, double* y ) {
+    switch ( f->dir ) {
+        case 1: *x = f->x1 + u; *y = f->y1 + v; break;
+        case 0: *x = f->x2 - u; *y = f->y2 - v; break;
+        case 3: *x = f->x1 + v; *y = f->y1 + u; break;
+        default: *x = f->x2 - v; *y = f->y2 - u; break;
+    }
+}
 
 static void fbox( const fb_t* f, double u1, double v1, double z1, double u2, double v2, double z2, int mat ) {
     double x[2], y[2];
-    switch ( f->dir ) {
-        case 1: x[0] = f->x1 + u1; x[1] = f->x1 + u2; y[0] = f->y1 + v1; y[1] = f->y1 + v2; break;
-        case 0: x[0] = f->x2 - u1; x[1] = f->x2 - u2; y[0] = f->y2 - v1; y[1] = f->y2 - v2; break;
-        case 3: x[0] = f->x1 + v1; x[1] = f->x1 + v2; y[0] = f->y1 + u1; y[1] = f->y1 + u2; break;
-        default: x[0] = f->x2 - v1; x[1] = f->x2 - v2; y[0] = f->y2 - u1; y[1] = f->y2 - u2; break;
-    }
+    fmap( f, u1, v1, &x[0], &y[0] );
+    fmap( f, u2, v2, &x[1], &y[1] );
     if ( f->burnt ) { mat = HM_CHAR; }
     hbox( f->b, fmin( x[0], x[1] ), fmin( y[0], y[1] ), f->z0 + z1, fmax( x[0], x[1] ), fmax( y[0], y[1] ), f->z0 + z2, mat, true );
+}
+
+// a lamp stands here (the middle of its shade); recorded only when the piece is not charred
+static void flamp( const fb_t* f, double u, double v, double z ) {
+    if ( f->lp == 0 || f->burnt || *f->lpn >= f->lpmax ) { return; }
+    double x, y;
+    fmap( f, u, v, &x, &y );
+    f->lp[ 4 * *f->lpn ] = x; f->lp[ 4 * *f->lpn + 1 ] = y; f->lp[ 4 * *f->lpn + 2 ] = f->z0 + z;
+    *f->lpn += 1;
 }
 
 static int fcolor( const fb_t* f, int a ) { return HM_PAINT0 + (int) floor( hr( f->b, 8100 + a, 5 ) * 6 ) % 6; }
@@ -1323,6 +1340,7 @@ static void mdl_desk( const fb_t* f, double W, double D, bool computer ) {
     } else {
         fbox( f, W * 0.4, 1.0, 7.7, W * 0.4 + 2.2, 3.4, 8.4, f->fab );                         // some books
         fbox( f, W * 0.7, 1.0, 7.7, W * 0.7 + 0.8, 1.8, 8.0, HM_CHAR ); fbox( f, W * 0.7 + 0.2, 1.2, 8.0, W * 0.7 + 0.6, 1.6, 11.0, HM_CHAR ); fbox( f, W * 0.7 - 0.8, 0.4, 11.0, W * 0.7 + 1.6, 2.4, 11.8, HM_PAINT5 );
+        flamp( f, W * 0.7 + 0.4, 1.4, 11.4 );
     }
 }
 
@@ -1341,6 +1359,7 @@ static void mdl_dresser( const fb_t* f, double W, double D ) {
     fbox( f, W * 0.5 - 0.6, 1.0, 8.6, W * 0.5 + 0.6, 2.2, 9.6, f->fab );                       // a lamp
     fbox( f, W * 0.5 - 0.15, 1.45, 9.6, W * 0.5 + 0.15, 1.75, 11.0, HM_CHAR );
     fbox( f, W * 0.5 - 1.1, 0.9, 11.0, W * 0.5 + 1.1, 2.3, 12.4, HM_PAINT5 );
+    flamp( f, W * 0.5, 1.6, 11.7 );
 }
 
 static void mdl_nightstand( const fb_t* f, double W, double D ) {
@@ -1350,6 +1369,7 @@ static void mdl_nightstand( const fb_t* f, double W, double D ) {
     fbox( f, W / 2 - 0.6, D / 2 - 0.6, 4.4, W / 2 + 0.6, D / 2 + 0.6, 5.0, f->fab );
     fbox( f, W / 2 - 0.15, D / 2 - 0.15, 5.0, W / 2 + 0.15, D / 2 + 0.15, 6.0, HM_CHAR );
     fbox( f, W / 2 - 1.0, D / 2 - 1.0, 6.0, W / 2 + 1.0, D / 2 + 1.0, 7.2, HM_PAINT5 );
+    flamp( f, W / 2, D / 2, 6.6 );
 }
 
 static void mdl_counter( const fb_t* f, double W, double D, int variant ) {
@@ -1472,7 +1492,7 @@ static int furn_room( const house_t* h, int f, const hfurn_t* u ) {
 }
 
 // the detailed furniture of piece i of floor f (the frame from the walls of its room and the neighbouring pieces)
-static void furn_detail( mb_t* b, int f, int i, double z0, int mat_simple ) {
+static void furn_detail( mb_t* b, int f, int i, double z0, int mat_simple, double* lp, int* lpn, int lpmax ) {
     const house_t* h = b->h;
     const hfurn_t* u = &h->fu[f][i];
     int ri_ = furn_room( h, f, u );
@@ -1498,7 +1518,7 @@ static void furn_detail( mb_t* b, int f, int i, double z0, int mat_simple ) {
     }
     bool xw = dir < 2;                                                                         // (the piece's width runs along x when its front faces north or south)
     double W = xw ? w : d, D = xw ? d : w;
-    fb_t f_ = { b, u->x1, u->y1, u->x2, u->y2, z0, dir, HM_PAINT0 + (int) floor( hr( b, 8100 + f * 64 + i, 5 ) * 6 ) % 6, mat_simple == HM_CHAR };
+    fb_t f_ = { b, u->x1, u->y1, u->x2, u->y2, z0, dir, HM_PAINT0 + (int) floor( hr( b, 8100 + f * 64 + i, 5 ) * 6 ) % 6, mat_simple == HM_CHAR, lp, lpn, lpmax };
     fdetail( &f_, kind, r->type, W, D, i );
 }
 
@@ -1515,6 +1535,38 @@ static bool furn_present( const mb_t* b, int f, int i, int* mat ) {
     *mat = c == 54 ? HM_PAINT5 : ( c == 41 || c == 42 || c == 58 ) ? HM_WOOD : HM_FRAME;
     if ( hr( b, 710 + f, i ) < d * 1.3 ) { *mat = HM_CHAR; }
     return true;
+}
+
+// the lamps of the house (the shades' middles, four numbers each: x, y, z in dm of the house's frame and the floor 0 / 1): the ones of the furniture that is there and not charred at
+// the stage (the same decisions as the mesh). Returns the count (at most max).
+int house_lamps( const house_t* h, int stage, double* out, int max ) {
+    static const double dmg[5] = { 0, 0.25, 0.5, 0.75, 1.0 };
+    if ( stage < 0 ) { stage = 0; }
+    if ( stage > 4 ) { stage = 4; }
+    hmesh_t scratch;
+    memset( &scratch, 0, sizeof(scratch) );
+    mb_t b = { &scratch, h, dmg[stage], stage, 1, true };
+    int n = 0;
+    for ( int f = 0; f <= 1 && n < max; ++f ) {
+        for ( int i = 0; i < h->nfu[f] && n < max; ++i ) {
+            int mat;
+            if ( !furn_present( &b, f, i, &mat ) || mat == HM_CHAR ) { continue; }
+            double tmp[4 * 4];
+            int tn = 0;
+            const hfurn_t* u = &h->fu[f][i];
+            int ri_ = furn_room( h, f, u );
+            if ( ri_ < 0 ) { continue; }
+            int kind = fkind( h->rm[f][ri_].type, u );
+            if ( kind != HF_DRESSER && kind != HF_NIGHTSTAND && kind != HF_DESK ) { continue; }
+            furn_detail( &b, f, i, h->flz[f], mat, tmp, &tn, 4 );   // (the boxes go to the scratch mesh; the lamps are recorded)
+            for ( int k = 0; k < tn && n < max; ++k ) {
+                out[4 * n] = tmp[4 * k]; out[4 * n + 1] = tmp[4 * k + 1]; out[4 * n + 2] = tmp[4 * k + 2]; out[4 * n + 3] = f;
+                ++n;
+            }
+        }
+    }
+    house_mesh_free( &scratch );
+    return n;
 }
 
 // the painted window of a room layer: the frame and the glass a little in front of the layer
@@ -1631,7 +1683,7 @@ bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hm
                 int ri_ = furn_room( h, f, u );
                 if ( ri_ < 0 || roombase + ri_ != room ) { continue; }
             }
-            if ( part == 4 ) { furn_detail( &b, f, i, z0, mat ); continue; }
+            if ( part == 4 ) { furn_detail( &b, f, i, z0, mat, 0, 0, 0 ); continue; }
             hbox( &b, u->x1, u->y1, z0, u->x2, u->y2, z0 + ifuh( u->x2 - u->x1, u->y2 - u->y1, u->color ), mat, true );
         }
     }

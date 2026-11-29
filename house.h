@@ -109,6 +109,7 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m );
 // as simple boxes (for the collision), 3 the simple furniture of room `room`, 4 the detailed furniture of room `room` (the rooms are counted ground floor, upper floor, cellar)
 bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hmesh_t* m );
 int house_nrooms( const house_t* h );
+int house_lamps( const house_t* h, int stage, double* out, int max );    // the lamps that stand in the furniture at the stage: 4 numbers each (x, y, z in dm of the house's frame, the floor), at most max; the count
 int house_furn_kind( const house_t* h, int f, int i );                    // what the piece i of floor f is (0 generic box, 1 sofa, 2 armchair, 3 bed, 4 table, 5 coffee table, 6 chair, 7 wardrobe, 8 bookcase, 9 wall unit with a TV, 10 desk, 11 chest of drawers, 12 bedside table, 13 kitchen counter, 14 fridge, 15 toilet, 16 basin, 17 bathtub, 18 workbench, 19 crate, 20 coat rack)
 int house_room_floor( const house_t* h, int k );                         // 0 .. 2, or -1 without such a room
 double house_room_dist( const house_t* h, int k, double x, double y );   // dm from the footprint of room k (0 inside); 1e9 without such a room

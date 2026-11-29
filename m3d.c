@@ -3301,6 +3301,15 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
             *r = dd > 1.0e8 ? 1.0e9 : dd * 3.125;
             return true;
         }
+        case GFXQ_M3DHOUSELAMP: {
+            const house_t* hc = (const house_t*) m->hcache;
+            double lp[4 * 16];
+            int n = hc == 0 ? 0 : house_lamps( hc, (int) a[2], lp, 16 );
+            int ln = (int) floor( a[0] ), k = (int) floor( a[1] );
+            if ( ln == -1 ) { *r = n; return true; }
+            *r = ln >= 0 && ln < n && k >= 0 && k <= 3 ? ( k == 3 ? lp[4 * ln + 3] : lp[4 * ln + k] * 3.125 ) : 0.0;
+            return true;
+        }
         case GFXQ_M3DHOUSESITE: {
             int k = (int) floor( a[0] );
             if ( k == 0 || k == 20 ) { *r = house_near( m, a[1], a[2], 800.0, k == 20 ) ? 1.0 : 0.0; return true; }

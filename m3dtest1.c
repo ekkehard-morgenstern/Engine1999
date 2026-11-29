@@ -1614,6 +1614,15 @@ int main( void ) {
         CHECK( Q( GFXQ_M3DTRIS, 1, 31.0 ) + Q( GFXQ_M3DTRIS, 1, 32.0 ) == Q( GFXQ_M3DTRIS, 1, 30.0 ) );
         CHECK( M->objs[32].flags == ( M3D_OF_TWOSIDED | M3D_OF_TRANS ) && M->objs[31].flags == ( M3D_OF_TWOSIDED | M3D_OF_MASKED ) );
         double nrooms = Q( GFXQ_M3DHOUSEROOM, 3, -1.0, 0.0, 0.0 );
+        {   // the lamps of the house of the last HOUSEINT (any type 1 house of seed 5 has at least one: tested over many houses in housetest1)
+            double nl = Q( GFXQ_M3DHOUSELAMP, 3, -1.0, 0.0, 0.0 );
+            CHECK( nl >= 0.0 && nl <= 16.0 );
+            if ( nl >= 1.0 ) {
+                double lx = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 0.0, 0.0 ), ly = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 1.0, 0.0 ), lz = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 2.0, 0.0 ), lf = Q( GFXQ_M3DHOUSELAMP, 3, 0.0, 3.0, 0.0 );
+                CHECK( lx > 0 && ly > 0 && lz > 0 && ( lf == 0.0 || lf == 1.0 ) );
+            }
+            CHECK( Q( GFXQ_M3DHOUSELAMP, 3, nl, 0.0, 0.0 ) == 0.0 );
+        }
         CHECK( nrooms >= 8.0 && nrooms < 40.0 && Q( GFXQ_M3DHOUSEROOM, 3, -100.0, 0.0, 0.0 ) == 0.0 && Q( GFXQ_M3DHOUSEROOM, 3, nrooms, 0.0, 0.0 ) > 1.0e8 );
         double best = 0, bestd = 0;
         for ( int k = 0; k < (int) nrooms; ++k ) { if ( Q( GFXQ_M3DHOUSEROOM, 3, (double) k, 100.0, 100.0 ) == 0.0 && Q( GFXQ_M3DHOUSEROOM, 3, -100.0 - k, 0.0, 0.0 ) == 0.0 ) { best = k; bestd = 1; } }

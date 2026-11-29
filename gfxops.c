@@ -345,6 +345,7 @@ static const gfxquery_t queries[] = {
     { "M3D",    "AMBIENT", GFXQ_M3DAMBIENT, 0, 0 },
     { "M3D",    "HOUSESITE", GFXQ_M3DHOUSESITE, 3, 3 },
     { "M3D",    "HOUSEROOM", GFXQ_M3DHOUSEROOM, 3, 3 },
+    { "M3D",    "HOUSELAMP", GFXQ_M3DHOUSELAMP, 3, 3 },
     { "M3D",    "HIT", GFXQ_M3DHIT, 0, 0 },
     { "M3D",    "FLOORZ", GFXQ_M3DFLOORZ, 0, 0 },
     { "M3D",    "FLOORAT", GFXQ_M3DFLOORAT, 3, 3 },

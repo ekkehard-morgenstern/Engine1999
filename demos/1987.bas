@@ -26,7 +26,7 @@
 220 ON ERROR GOTO FAILED
 230 HL=0:IF ENV$("G1987_HEADLESS")<>"" THEN HL=-1
 240 SXY=0:LDS=0:LDON=0:LDLAST=0:NOLOAD=0:WLD=0:IF ENV$("G1987_WORLD")<>"" OR ( ENV$("G1987_DYNAMIC")="" AND NOT HL ) THEN WLD=-1
-250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10),HRD(100),HBX(16),HBY(16),HBZ(16),HBC(16),HBS(16),HBW(16),HBD(16)
+250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10),HRD(100),HBX(16),HBY(16),HBZ(16),HBC(16),HBS(16),HBW(16),HBD(16),HLX(8),HLY(8),HLZ(8)
 260 DIM QX1(14),QY1(14),QX2(14),QY2(14)
 265 DIM ITN$(10),ITD$(10),INV(10),NB$(31),PKK(401),ITK(10),ITX(10),ITY(10),ITE(10),ITQ(10),ITQ2(10),NOTE$(8)
 270 DIM FPS(9),FPX(9),FPC(9),FPB(9)
@@ -2037,7 +2037,7 @@
 36876       ZC=0:FOR ZA=-4 TO 4:FOR ZB=-4 TO 4:IF ZC=0 THEN CALL ITCELL(ZA,ZB):IF IFK>0 THEN ZC=IFK:JX=IFX:JY=IFY
 36877       NEXT ZB:NEXT ZA:CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):M3D THINGPOS 0,JX,JY,JZ:ITT=0:PRINT "finditem k=";ZC
 36878     END IF
-36879     IF C$="dhouse" OR C$="dloc" THEN CALL DRDEBUG(C$) ELSE IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" THEN CALL HOUSECMD(C$)
+36879     IF C$="dhouse" OR C$="dloc" THEN CALL DRDEBUG(C$) ELSE IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" OR C$="hlamp" THEN CALL HOUSECMD(C$)
 36880     IF C$="poles" THEN
 36890       PH=0:PU=0
 36900       FOR PK=0 TO NPL-1
@@ -2093,7 +2093,7 @@
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
-38218 HEN=0:HET=0:HEON=156:HEOFF=203:HETY=0:HEST=0:HESD=0:HELX=0:HELY=0:HEDD=0:HEOX=0:HEOY=0:HEOZ=0:HEH=0:HEW=0:HED=0:HEDX=0:HEDY=0:HDO=0:HEDW=0:HEDLX=0:HEPS=24:TCV=0:FLX=30:FLY=-9.5:FLZ=40:BJ9=0:NIP=0:PRL=0:PLL=0:FD=0:FDS=-1:FDT=0:FDL=0:PFQ=0:HZO=0:BJ8=0
+38218 HEN=0:HET=0:HEON=156:HEOFF=203:HETY=0:HEST=0:HESD=0:HELX=0:HELY=0:HEDD=0:HEOX=0:HEOY=0:HEOZ=0:HEH=0:HEW=0:HED=0:HEDX=0:HEDY=0:HDO=0:HEDW=0:HEDLX=0:HEPS=24:HLN=0:HLUN=0:TCV=0:FLX=30:FLY=-9.5:FLZ=40:BJ9=0:NIP=0:PRL=0:PLL=0:FD=0:FDS=-1:FDT=0:FDL=0:PFQ=0:HZO=0:BJ8=0
 38219 CLIT=0:CLON=0:AWG=0:AWT=4:WVS=0:WVQ=0:WVH0=0:WVT=0:WVDUR=3:IDL=0:WVNEXT=12:BJ10=0:IF ENV$("G1987_WAVE")<>"" THEN WVNEXT=VAL(ENV$("G1987_WAVE"))
 38220 CALL SETGROUND
 38230 ' the sun: terrain cells get pictures shaded by their slope (M3D SUN: steps 301.. + 100, 200, 300; needs the palette's color map first)
@@ -3355,7 +3355,8 @@
 60490 END PROC
 60500 ' the lenses of the lamps: octagons (the head lens in the front's coordinates, 4.4 in front of the steering axis, the tail lens in the frame's coordinates behind the carrier)
 60510 PROC BUILDLENS
-60520   LOCAL I,A
+60520   LOCAL I,A,J,B,C,T$
+60521   T$="013032457476015054237276026064137175"
 60530   M3D OBJECT 515,52,255:M3D VERTEX 515,4.4,0,26
 60540   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 515,4.4,2.3*COS(A),26+2.3*SIN(A):NEXT I
 60550   FOR I=1 TO 8:M3D FACE 515,0,I,1+(I MOD 8),FN CC(0,15):NEXT I
@@ -3363,6 +3364,13 @@
 60570   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 516,-16.4,1.4*COS(A),30+1.4*SIN(A):NEXT I
 60580   FOR I=1 TO 8:M3D FACE 516,0,I,1+(I MOD 8),FN CC(1,14):NEXT I
 60590   M3D OBJSHOW 515,0:M3D OBJSHOW 516,0
+60591   ' the glowing shades of the house lamps the camera drone powers (objects 524 .. 527): a little box, glowing (flag 32), the warm pale of hue 13
+60592   FOR J=0 TO 3
+60593     M3D OBJECT 524+J,52,255
+60594     FOR I=0 TO 7:M3D VERTEX 524+J,-1.8+3.6*(I AND 1),-1.8+3.6*(INT(I/2) AND 1),-1.6+3.2*INT(I/4):NEXT I
+60595     FOR I=0 TO 11:A=VAL(MID$(T$,I*3+1,1)):B=VAL(MID$(T$,I*3+2,1)):C=VAL(MID$(T$,I*3+3,1)):M3D FACE 524+J,A,B,C,FN CC(13,15):NEXT I
+60596     M3D OBJSHOW 524+J,0
+60597   NEXT J
 60600 END PROC
 61000 ' ------------------------------------------------------------------------------------------------ items, the inventory and the notebook
 61010 ' (owner, 2026-11-27: items and the inventory, the flashlight first) Finds lie on the ground: the land is cut into cells of ICS = 3125 units (100 m), a hash of the cell says whether
@@ -3722,7 +3730,7 @@
 66214     ST=24:IF LX>=0 AND LX<=HEW AND LY>=6 AND LY<=HED THEN ST=8
 66215     SHLT=0:IF ST=8 AND HEST<=1 THEN SHLT=-1
 66216     IF ST<>HEPS THEN M3D PLAYER 14,56,46,ST:HEPS=ST
-66218     CALL HOUSEDETAIL
+66218     CALL HOUSEDETAIL:CALL HOUSELIGHT
 66220     IF DD>HEOFF AND NOT (LX>=-20 AND LX<=HEW+20 AND LY>=0 AND LY<=HED+20) THEN SHLT=0:CALL HOUSEDOOR(0):CALL HOUSEHIDE:HEN=0:CALL HOUSEBODY(30):IF HEPS<>24 THEN M3D PLAYER 14,56,46,24:HEPS=24
 66230   ELSE
 66240     F=M3D("HOUSESITE",0,QX,QY)
@@ -3758,9 +3766,9 @@
 66529     LX=(JX-HEOX)*CA+(JY-HEOY)*SA:LY=-(JX-HEOX)*SA+(JY-HEOY)*CA
 66530     PRINT "hwalk lx=";INT(LX);" ly=";INT(LY);" dz=";INT(JZ-HEOZ);" fo=";M3D("FLOOROBJ",JX,JY,JZ+2);" dh=";INT(FN HT(JX,JY)-HEOZ)
 66531     EXIT PROC
-66532   END IF
+66532   END IF:IF C$="hlamp" THEN CALL HOUSELAMPCMD:EXIT PROC
 66533   IF C$="house" THEN
-66540     PRINT "house hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" nr=";HNR;" det=";DETN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
+66540     PRINT "house hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" nr=";HNR;" det=";DETN;" hln=";HLN;" hlun=";HLUN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
 66550   ELSE
 66560     X0=JX:Y0=JY:BD=1000000000:BX0=0:BY0=0
 66570     FOR A=-30 TO 30
@@ -3861,6 +3869,7 @@
 67420   FOR K=0 TO HNR-1
 67422     M3D HOUSEINT 800+K,HETY,HEST,HESD,3,K:M3D OBJPOS 800+K,HEOX,HEOY,HEOZ,HEH:M3D OBJSHOW 800+K,1:HRD(K)=0
 67424   NEXT K
+67425   CALL HOUSELAMPS
 67426 END PROC
 67430 PROC HOUSEHIDE
 67432   LOCAL K
@@ -3869,6 +3878,7 @@
 67438     M3D OBJSHOW 800+K,0
 67440     IF HRD(K) THEN M3D OBJFREE 900+K,900+K:HRD(K)=0
 67442   NEXT K
+67443   CALL HOUSEOFF
 67444 END PROC
 67450 ' every 0.3 s, John in the house (HELX, HELY: his place in the house's frame): the rooms on his floor within 3.5 m get their detailed furniture (one a call), the ones he has left (6 m, another
 67452 ' floor) their boxes again
@@ -3890,6 +3900,46 @@
 67489   DETN=0:FOR K=0 TO HNR-1:IF HRD(K) THEN DETN=DETN+1
 67490   NEXT K
 67491 END PROC
+67500 ' the lamps of the house (owner, 2026-11-29): the camera drone powers the lamps within 5 m (156 units) of it, so they light up by themselves while it is near and go out when it leaves (or
+67502 ' falls: CMF). HOUSELAMPS reads the lamps of the furniture of the house (M3D("HOUSELAMP"), in the house's frame) into world places when the house is built; HOUSELIGHT (with HOUSEDETAIL)
+67504 ' lights up to four of them in range: a point light (M3D LAMP 4 .. 7) and the glowing shade (objects 524 .. 527); HOUSEOFF puts them out when the house is left
+67510 PROC HOUSELAMPS
+67512   LOCAL K,C,S,LX,LY
+67514   HLN=MIN(8,M3D("HOUSELAMP",-1,0,HEST)):C=COS(HEH*PI/180):S=SIN(HEH*PI/180)
+67516   FOR K=0 TO HLN-1
+67518     LX=M3D("HOUSELAMP",K,0,HEST):LY=M3D("HOUSELAMP",K,1,HEST)
+67520     HLX(K)=HEOX+LX*C-LY*S:HLY(K)=HEOY+LX*S+LY*C:HLZ(K)=HEOZ+M3D("HOUSELAMP",K,2,HEST)
+67522   NEXT K
+67524 END PROC
+67530 PROC HOUSELIGHT
+67532   LOCAL K,J,N,CX,CY,CZ,DX,DY,DZ
+67534   CX=M3D("X"):CY=M3D("Y"):CZ=M3D("Z")+55:N=0
+67536   IF CMF=0 THEN
+67538     FOR K=0 TO HLN-1
+67540       DX=HLX(K)-CX:DY=HLY(K)-CY:DZ=HLZ(K)-CZ
+67542       IF N<4 AND DX*DX+DY*DY+DZ*DZ<=156*156 THEN
+67544         M3D LAMP 4+N,HLX(K),HLY(K),HLZ(K)+2,190,190
+67546         M3D OBJPOS 524+N,HLX(K),HLY(K),HLZ(K),0:M3D OBJSHOW 524+N,1:N=N+1
+67548       END IF
+67550     NEXT K
+67552   END IF
+67554   FOR J=N TO HLUN-1
+67556     M3D LAMP 4+J,0,0,0,1,0:M3D OBJSHOW 524+J,0
+67558   NEXT J
+67560   HLUN=N
+67562 END PROC
+67564 ' play command hlamp: puts John next to the first lamp of the house (the camera drone follows 70 units behind), prints the lamps
+67566 PROC HOUSELAMPCMD
+67567   IF HLN>0 THEN JX=HLX(0)+20*COS(HEH*PI/180):JY=HLY(0)+20*SIN(HEH*PI/180):JZ=HLZ(0)-26:M3D THINGPOS 0,JX,JY,JZ
+67568   PRINT "hlamp n=";HLN;" x=";INT(HLX(0));" y=";INT(HLY(0));" dz=";INT(HLZ(0)-HEOZ)
+67569 END PROC
+67570 PROC HOUSEOFF
+67572   LOCAL J
+67574   FOR J=0 TO HLUN-1
+67576     M3D LAMP 4+J,0,0,0,1,0:M3D OBJSHOW 524+J,0
+67578   NEXT J
+67580   HLUN=0:HLN=0
+67582 END PROC
 68000 ' ------------------------------------------------------------------------------------------------ the camera drone's light, John's awareness
 68010 ' The viewer is a drone too (the owner's idea, 2026-11-28): when the ambient light drops below DAYA 0.38 (switched off again above 0.46) it switches on a light above its eye, a cone along
 68020 ' its view (M3D LAMP 3). That gives it away, and John cannot do anything about it, but he knows: now and then (every 6 .. 14 s) he looks at it for a second or two (HEADLOOK, AWG), and when the

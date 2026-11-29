@@ -478,7 +478,8 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXQ_M3DHOUSESITE 412           // M3D("HOUSESITE", k, x, y): k = 0 looks for the house of the static world whose front door is nearest to (x, y) within 25 m (k = 20: whose footprint is nearest, 0 inside, within 25 m; its data are read with k = 20 + 1 .. 17 and do not disturb those of k = 0) and returns 1 (found) or 0; k = 1 .. 13 then give its type, seed, stage, south west corner x, y, base z, heading (degrees, of the house's +x), front door x, y, distance of (x, y) from the door, width and depth, the door's width (units)
 #define GFXQ_M3DROLL    413             // M3D("ROLL"): the camera's roll in degrees (0 = level; the 6th value of M3D CAMERA)
 #define GFXQ_M3DHOUSEROOM 414           // M3D("HOUSEROOM", r, x, y) about the house of the last M3D HOUSEINT: r >= 0: the distance in units of (x, y) (the house's own frame) from the footprint of room r (0 inside; 1e9 without such a room); r = -1: the number of rooms; r <= -100: the floor (0 ground, 1 upper, 2 cellar) of room -100 - r, or -1
-#define GFXQ_M3DLAST    GFXQ_M3DHOUSEROOM      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
+#define GFXQ_M3DHOUSELAMP 415           // M3D("HOUSELAMP", n, k, stage) about the house of the last M3D HOUSEINT: n = -1: how many lamps stand in its furniture at the stage, n >= 0 and k = 0 .. 3: lamp n's x, y, z in units of the house's own frame and its floor (0 / 1)
+#define GFXQ_M3DLAST    GFXQ_M3DHOUSELAMP      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
 
 typedef struct _gfxcmd_t {
     const char* group;                  // "GFX", "TXT", "TILE", "SPRITE", "MOUSE", or "" for the statements that are reserved words themselves
