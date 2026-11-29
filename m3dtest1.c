@@ -1608,6 +1608,26 @@ int main( void ) {
         CHECK( op( GFXOP_M3DHOUSEINT, 4, 8.0, 1.0, 4.0, 7.0 ) && Q( GFXQ_M3DTRIS, 1, 8.0 ) < in0 );
         CHECK( !op( GFXOP_M3DHOUSEINT, 4, 8.0, 6.0, 0.0, 7.0 ) && !op( GFXOP_M3DHOUSEINT, 4, 8.0, 1.0, 5.0, 7.0 ) );
         CHECK( Q( GFXQ_M3DHOUSESITE, 3, 0.0, 0.0, 0.0 ) == 0.0 );
+        // the inside in parts: shell + collision boxes = the whole, the collision boxes are invisible (translucent, the palette colour 0) and solid, the rooms are counted, the furniture of a room
+        // is made simple (passable) and detailed (more triangles), the distance to a room is 0 inside it
+        CHECK( op( GFXOP_M3DHOUSEINT, 6, 30.0, 1.0, 0.0, 7.0, 0.0 ) && op( GFXOP_M3DHOUSEINT, 6, 31.0, 1.0, 0.0, 7.0, 1.0 ) && op( GFXOP_M3DHOUSEINT, 6, 32.0, 1.0, 0.0, 7.0, 2.0 ) );
+        CHECK( Q( GFXQ_M3DTRIS, 1, 31.0 ) + Q( GFXQ_M3DTRIS, 1, 32.0 ) == Q( GFXQ_M3DTRIS, 1, 30.0 ) );
+        CHECK( M->objs[32].flags == ( M3D_OF_TWOSIDED | M3D_OF_TRANS ) && M->objs[31].flags == ( M3D_OF_TWOSIDED | M3D_OF_MASKED ) );
+        double nrooms = Q( GFXQ_M3DHOUSEROOM, 3, -1.0, 0.0, 0.0 );
+        CHECK( nrooms >= 8.0 && nrooms < 40.0 && Q( GFXQ_M3DHOUSEROOM, 3, -100.0, 0.0, 0.0 ) == 0.0 && Q( GFXQ_M3DHOUSEROOM, 3, nrooms, 0.0, 0.0 ) > 1.0e8 );
+        double best = 0, bestd = 0;
+        for ( int k = 0; k < (int) nrooms; ++k ) { if ( Q( GFXQ_M3DHOUSEROOM, 3, (double) k, 100.0, 100.0 ) == 0.0 && Q( GFXQ_M3DHOUSEROOM, 3, -100.0 - k, 0.0, 0.0 ) == 0.0 ) { best = k; bestd = 1; } }
+        CHECK( bestd == 1 );
+        int found = 0;
+        for ( int k = 0; k < (int) nrooms && found == 0; ++k ) {
+            if ( op( GFXOP_M3DHOUSEINT, 6, 33.0, 1.0, 0.0, 7.0, 3.0, (double) k ) && Q( GFXQ_M3DTRIS, 1, 33.0 ) > 0.0 ) {
+                CHECK( M->objs[33].flags == ( M3D_OF_TWOSIDED | M3D_OF_MASKED | M3D_OF_PASS ) );
+                CHECK( op( GFXOP_M3DHOUSEINT, 6, 34.0, 1.0, 0.0, 7.0, 4.0, (double) k ) && Q( GFXQ_M3DTRIS, 1, 34.0 ) > Q( GFXQ_M3DTRIS, 1, 33.0 ) );
+                found = 1;
+            }
+        }
+        CHECK( found == 1 && best >= 0 );
+        CHECK( !op( GFXOP_M3DHOUSEINT, 6, 33.0, 1.0, 0.0, 7.0, 5.0, 0.0 ) && !op( GFXOP_M3DHOUSEINT, 6, 33.0, 1.0, 0.0, 7.0, 3.0, 100.0 ) );
         // the glass in an object of its own (6th argument): the triangles of both are those of one object, the glass is translucent
         CHECK( op( GFXOP_M3DHOUSE, 5, 20.0, 1.0, 0.0, 7.0, 1.0 ) && op( GFXOP_M3DHOUSE, 6, 21.0, 1.0, 0.0, 7.0, 1.0, 22.0 ) );
         CHECK( Q( GFXQ_M3DTRIS, 1, 22.0 ) > 0.0 && Q( GFXQ_M3DTRIS, 1, 21.0 ) + Q( GFXQ_M3DTRIS, 1, 22.0 ) == Q( GFXQ_M3DTRIS, 1, 20.0 ) );

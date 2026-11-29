@@ -1138,6 +1138,385 @@ static double ifuh( double w, double hh, int c ) {              // the height of
     return 7.5;
 }
 
+// -- furniture: the simple boxes and the detailed models ------------------------------------------------------------------------------------------------------------
+// (owner, 2026-11-29) The generator knows a piece of furniture only as a box with a colour. fkind() tells from the type of the room, the colour and the shape what it is (sofa, bed, table,
+// chair, wardrobe, bookcase, desk, counter, fridge, toilet, ...) and which way it faces (the wall it stands against is its back; chairs face the table). The detailed models are built
+// from boxes in the piece's own frame (u along the wall, v from the wall into the room, z up, all in dm) and only for the rooms the player is near (house_mesh_inside_part, part 4); the
+// simple boxes (part 2 for the collision, part 3 for the picture) stay what they were.
+
+enum { HF_GENERIC, HF_SOFA, HF_ARMCHAIR, HF_BED, HF_TABLE, HF_COFFEE, HF_CHAIR, HF_WARDROBE, HF_SHELF, HF_WALLUNIT, HF_DESK, HF_DRESSER, HF_NIGHTSTAND, HF_COUNTER, HF_FRIDGE,
+       HF_TOILET, HF_BASIN, HF_TUB, HF_BENCH, HF_CRATE, HF_COATS, HF_NKINDS };
+
+// the kind of the piece u in a room of the type t
+static int fkind( int t, const hfurn_t* u ) {
+    double w = u->x2 - u->x1, d = u->y2 - u->y1, l = fmax( w, d ), s = fmin( w, d );
+    int c = u->color;
+    if ( c == 54 ) {
+        if ( t == 5 ) { return l >= 15 ? HF_COUNTER : HF_FRIDGE; }
+        if ( t == 9 && l >= 15 ) { return HF_TUB; }
+        if ( l >= 5.5 && s >= 4.9 ) { return HF_BASIN; }
+        if ( s <= 4.1 ) { return HF_BASIN; }
+        return HF_TOILET;
+    }
+    if ( l <= 3.6 ) { return HF_CHAIR; }
+    if ( c == 53 || c == 42 || c == 58 ) {
+        if ( ( t == 7 || t == 8 ) && s >= 8.5 && l >= 18 ) { return HF_BED; }
+        if ( l > 1.6 * s ) { return HF_SOFA; }
+        return HF_ARMCHAIR;
+    }
+    if ( ( t == 4 || t == 5 || t == 11 ) && c == 40 && s >= 7.5 ) { return HF_TABLE; }
+    if ( t == 3 && c == 41 && s >= 5.5 && l <= 10.5 ) { return HF_COFFEE; }
+    if ( t == 10 && l <= 8.5 && s >= 5.5 ) { return HF_CRATE; }
+    if ( s <= 4.5 && l >= 5.5 ) {                                                // tall and shallow
+        if ( t == 1 && c == 39 ) { return HF_COATS; }
+        if ( t == 3 && c == 40 && l >= 14 ) { return HF_WALLUNIT; }
+        if ( l <= 5 ) { return HF_NIGHTSTAND; }
+        if ( t == 3 || t == 6 || t == 10 || t == 11 ) { return HF_SHELF; }
+        return HF_WARDROBE;
+    }
+    if ( l <= 4.6 ) { return HF_NIGHTSTAND; }
+    if ( s <= 7.5 && l >= 12 ) {
+        if ( t == 6 || t == 8 ) { return HF_DESK; }
+        if ( t == 10 ) { return HF_BENCH; }
+        return HF_DRESSER;
+    }
+    return HF_GENERIC;
+}
+
+// the furniture builder: the piece's frame (u across, v from the back wall into the room, z up from the floor) in the house's
+typedef struct {
+    mb_t*  b;
+    double x1, y1, x2, y2, z0;
+    int    dir;                         // the direction the front faces: 0 south (-y), 1 north (+y), 2 west (-x), 3 east (+x)
+    int    fab;                         // the fabric / paint of the piece (HM_PAINT0 .. 5), or HM_CHAR when it is charred
+    bool   burnt;
+} fb_t;
+
+static void fbox( const fb_t* f, double u1, double v1, double z1, double u2, double v2, double z2, int mat ) {
+    double x[2], y[2];
+    switch ( f->dir ) {
+        case 1: x[0] = f->x1 + u1; x[1] = f->x1 + u2; y[0] = f->y1 + v1; y[1] = f->y1 + v2; break;
+        case 0: x[0] = f->x2 - u1; x[1] = f->x2 - u2; y[0] = f->y2 - v1; y[1] = f->y2 - v2; break;
+        case 3: x[0] = f->x1 + v1; x[1] = f->x1 + v2; y[0] = f->y1 + u1; y[1] = f->y1 + u2; break;
+        default: x[0] = f->x2 - v1; x[1] = f->x2 - v2; y[0] = f->y2 - u1; y[1] = f->y2 - u2; break;
+    }
+    if ( f->burnt ) { mat = HM_CHAR; }
+    hbox( f->b, fmin( x[0], x[1] ), fmin( y[0], y[1] ), f->z0 + z1, fmax( x[0], x[1] ), fmax( y[0], y[1] ), f->z0 + z2, mat, true );
+}
+
+static int fcolor( const fb_t* f, int a ) { return HM_PAINT0 + (int) floor( hr( f->b, 8100 + a, 5 ) * 6 ) % 6; }
+
+static void mdl_sofa( const fb_t* f, double W, double D, bool chair ) {
+    int fab = f->fab;
+    double arm = 1.8, bk = 2.4;
+    fbox( f, 0.2, 0.2, 0, 0.8, 0.8, 0.7, HM_CHAR ); fbox( f, W - 0.8, 0.2, 0, W - 0.2, 0.8, 0.7, HM_CHAR );
+    fbox( f, 0.2, D - 0.8, 0, 0.8, D - 0.2, 0.7, HM_CHAR ); fbox( f, W - 0.8, D - 0.8, 0, W - 0.2, D - 0.2, 0.7, HM_CHAR );
+    fbox( f, 0, 0, 0.7, W, D, 2.4, HM_WOOD );
+    fbox( f, 0, 0, 2.4, W, bk, 7.6, fab );                                                     // the back
+    fbox( f, 0, bk, 2.4, arm, D, 5.6, fab ); fbox( f, W - arm, bk, 2.4, W, D, 5.6, fab );      // the arms
+    int n = W >= 15 ? 3 : W >= 11 ? 2 : 1;
+    double cw = ( W - 2 * arm ) / n;
+    for ( int i = 0; i < n; ++i ) {
+        double a = arm + i * cw + 0.12, e = arm + ( i + 1 ) * cw - 0.12;
+        fbox( f, a, bk, 2.4, e, D - 0.2, 4.4, fab );                                           // the seat cushion
+        fbox( f, a, bk, 4.4, e, bk + 1.5, 7.0, fab );                                          // the back cushion
+    }
+    (void) chair;
+}
+
+static void mdl_bed( const fb_t* f, double W, double D ) {
+    int fab = f->fab;
+    fbox( f, 0, 0, 0, 0.8, 0.8, 1.0, HM_WOOD ); fbox( f, W - 0.8, 0, 0, W, 0.8, 1.0, HM_WOOD );
+    fbox( f, 0, D - 0.8, 0, 0.8, D, 1.0, HM_WOOD ); fbox( f, W - 0.8, D - 0.8, 0, W, D, 1.0, HM_WOOD );
+    fbox( f, 0, 0, 1.0, W, D, 2.6, HM_WOOD );                                                  // the frame
+    fbox( f, 0, 0, 2.6, W, 1.0, 8.6, HM_WOOD );                                                // the headboard
+    fbox( f, 0, D - 0.8, 2.6, W, D, 4.0, HM_WOOD );                                            // the footboard
+    fbox( f, 0.4, 1.0, 2.6, W - 0.4, D - 0.8, 3.8, HM_PAINT5 );                                // the mattress
+    fbox( f, 0.2, D * 0.38, 3.8, W - 0.2, D - 0.5, 4.5, fab );                                 // the blanket
+    fbox( f, 0.2, D * 0.38 - 0.9, 3.8, W - 0.2, D * 0.38, 4.7, HM_PAINT5 );                    // its fold
+    int np = W >= 14 ? 2 : 1;
+    for ( int i = 0; i < np; ++i ) {
+        double pw = ( W - 1.2 - 0.4 * ( np - 1 ) ) / np, a = 0.6 + i * ( pw + 0.4 );
+        fbox( f, a, 1.2, 3.8, a + pw, 4.6, 5.0, HM_PAINT5 );                                   // a pillow
+    }
+}
+
+static void mdl_table( const fb_t* f, double W, double D, double H, bool vase ) {
+    fbox( f, 0, 0, H - 0.6, W, D, H, HM_WOOD );
+    fbox( f, 0.3, 0.3, 0, 0.9, 0.9, H - 0.6, HM_WOOD ); fbox( f, W - 0.9, 0.3, 0, W - 0.3, 0.9, H - 0.6, HM_WOOD );
+    fbox( f, 0.3, D - 0.9, 0, 0.9, D - 0.3, H - 0.6, HM_WOOD ); fbox( f, W - 0.9, D - 0.9, 0, W - 0.3, D - 0.3, H - 0.6, HM_WOOD );
+    fbox( f, 0.9, 0.3, H - 1.4, W - 0.9, 0.6, H - 0.6, HM_WOOD ); fbox( f, 0.9, D - 0.6, H - 1.4, W - 0.9, D - 0.3, H - 0.6, HM_WOOD );
+    if ( vase ) {
+        fbox( f, W / 2 - 0.5, D / 2 - 0.5, H, W / 2 + 0.5, D / 2 + 0.5, H + 1.6, f->fab );
+        fbox( f, W / 2 - 0.2, D / 2 - 0.2, H + 1.6, W / 2 + 0.2, D / 2 + 0.2, H + 2.4, HM_CHAR );
+    }
+}
+
+static void mdl_chair( const fb_t* f ) {
+    fbox( f, 0, 0, 4.4, 3, 3, 4.9, HM_WOOD );
+    fbox( f, 0.1, 0.1, 0, 0.5, 0.5, 4.4, HM_WOOD ); fbox( f, 2.5, 0.1, 0, 2.9, 0.5, 4.4, HM_WOOD );
+    fbox( f, 0.1, 2.5, 0, 0.5, 2.9, 4.4, HM_WOOD ); fbox( f, 2.5, 2.5, 0, 2.9, 2.9, 4.4, HM_WOOD );
+    fbox( f, 0.1, 0, 4.9, 0.5, 0.5, 9.2, HM_WOOD ); fbox( f, 2.5, 0, 4.9, 2.9, 0.5, 9.2, HM_WOOD );
+    fbox( f, 0.1, 0, 6.4, 2.9, 0.4, 7.0, HM_WOOD ); fbox( f, 0.1, 0, 8.2, 2.9, 0.4, 9.2, HM_WOOD );
+}
+
+// a row of books on a shelf board: runs of books in one colour, from u1 to u2, the board at z
+static void books( const fb_t* f, double u1, double u2, double v1, double v2, double z, int seed ) {
+    double u = u1 + 0.3;
+    for ( int k = 0; u < u2 - 1.0; ++k ) {
+        double n = 3 + floor( hr( f->b, 8200 + seed, k ) * 4 ), w = n * 0.45;
+        double h = 2.2 + hr( f->b, 8300 + seed, k ) * 1.6;
+        if ( u + w > u2 - 0.2 ) { w = u2 - 0.2 - u; }
+        if ( w < 0.4 ) { break; }
+        fbox( f, u, v1, z, u + w, v2, z + h, HM_PAINT0 + (int) floor( hr( f->b, 8400 + seed, k ) * 6 ) % 6 );
+        u += w + ( hr( f->b, 8500 + seed, k ) < 0.3 ? 1.6 : 0.15 );
+    }
+}
+
+static void mdl_tv( const fb_t* f, double u, double v, double z, double w, double d, double h ) {
+    fbox( f, u, v, z, u + w, v + d * 0.8, z + h, HM_CONCRETE );                                // the tube's case
+    fbox( f, u + w * 0.1, v + d * 0.8, z + h * 0.12, u + w * 0.9, v + d * 0.8 + 0.15, z + h * 0.9, HM_CHAR );    // the screen
+}
+
+static void mdl_shelf( const fb_t* f, double W, double D, double H, bool tv, int seed ) {
+    fbox( f, 0, 0, 0, W, 0.4, H, HM_WOOD );                                                    // the back
+    fbox( f, 0, 0, 0, 0.5, D, H, HM_WOOD ); fbox( f, W - 0.5, 0, 0, W, D, H, HM_WOOD );        // the sides
+    int nb = 4;
+    for ( int k = 0; k <= nb; ++k ) {
+        double z = k * ( H - 0.5 ) / nb;
+        fbox( f, 0, 0, z, W, D, z + 0.5, HM_WOOD );
+        if ( k < nb && !( tv && k == 1 ) ) { books( f, 0.5, W - 0.5, 0.6, D - 0.5, z + 0.5, seed * 8 + k ); }
+    }
+    if ( tv ) {                                                                                // a TV set on the second board
+        double z = 1 * ( H - 0.5 ) / nb + 0.5;
+        mdl_tv( f, W / 2 - 3.2, 0.4, z, 6.4, D - 0.6 > 3.6 ? 3.6 : D - 0.6, 3.6 );
+    }
+}
+
+static void mdl_wardrobe( const fb_t* f, double W, double D, double H ) {
+    fbox( f, 0.3, 0.2, 0, W - 0.3, D - 0.5, 0.5, HM_CHAR );                                    // the plinth
+    fbox( f, 0, 0, 0.5, W, D - 0.25, H, HM_WOOD );                                              // the carcass
+    int n = W >= 9.5 ? 2 : 1;
+    double dw = W / n;
+    for ( int i = 0; i < n; ++i ) {
+        fbox( f, i * dw + 0.2, D - 0.3, 0.8, ( i + 1 ) * dw - 0.2, D, H - 0.4, HM_PAINT5 );     // a door
+        double hx = i == 0 && n == 2 ? dw - 1.0 : ( n == 2 ? i * dw + 0.6 : W - 1.0 );
+        fbox( f, hx, D, H * 0.45, hx + 0.3, D + 0.25, H * 0.45 + 2.2, HM_CHAR );                // its handle
+    }
+    fbox( f, 0, 0, H, W, D - 0.25, H + 0.4, HM_WOOD );
+}
+
+static void mdl_desk( const fb_t* f, double W, double D, bool computer ) {
+    fbox( f, 0, 0, 7.0, W, D, 7.7, HM_WOOD );                                                  // the top
+    fbox( f, 0, 0, 0, 3.6, D, 7.0, HM_WOOD );                                                  // the drawers
+    for ( int k = 0; k < 3; ++k ) {
+        fbox( f, 0.3, D, 0.6 + k * 2.1, 3.3, D + 0.12, 2.5 + k * 2.1, HM_PAINT5 );
+        fbox( f, 1.2, D + 0.12, 1.4 + k * 2.1, 2.4, D + 0.3, 1.7 + k * 2.1, HM_CHAR );
+    }
+    fbox( f, W - 0.6, 0, 0, W, D, 7.0, HM_WOOD );                                              // the right side
+    fbox( f, 3.6, 0, 2.5, W - 0.6, 0.4, 7.0, HM_WOOD );                                        // the back
+    if ( computer ) {                                                                          // a 1987 home computer: a CRT monitor and a keyboard
+        double m = W * 0.55;
+        fbox( f, m - 2.6, 0.8, 7.7, m + 2.6, D - 1.6, 11.8, HM_CONCRETE );
+        fbox( f, m - 2.2, D - 1.6, 8.3, m + 2.2, D - 1.45, 11.3, HM_CHAR );
+        fbox( f, m - 3.0, D - 1.3, 7.7, m + 3.0, D - 0.1, 8.1, HM_CONCRETE );
+    } else {
+        fbox( f, W * 0.4, 1.0, 7.7, W * 0.4 + 2.2, 3.4, 8.4, f->fab );                         // some books
+        fbox( f, W * 0.7, 1.0, 7.7, W * 0.7 + 0.8, 1.8, 8.0, HM_CHAR ); fbox( f, W * 0.7 + 0.2, 1.2, 8.0, W * 0.7 + 0.6, 1.6, 11.0, HM_CHAR ); fbox( f, W * 0.7 - 0.8, 0.4, 11.0, W * 0.7 + 1.6, 2.4, 11.8, HM_PAINT5 );
+    }
+}
+
+static void mdl_dresser( const fb_t* f, double W, double D ) {
+    fbox( f, 0.3, 0.3, 0, 1.0, 1.0, 0.7, HM_WOOD ); fbox( f, W - 1.0, 0.3, 0, W - 0.3, 1.0, 0.7, HM_WOOD );
+    fbox( f, 0.3, D - 1.0, 0, 1.0, D - 0.3, 0.7, HM_WOOD ); fbox( f, W - 1.0, D - 1.0, 0, W - 0.3, D - 0.3, 0.7, HM_WOOD );
+    fbox( f, 0, 0, 0.7, W, D, 8.6, HM_WOOD );
+    int nc = W >= 14 ? 3 : 2;
+    for ( int c = 0; c < nc; ++c ) {
+        double a = c * W / nc + 0.3, e = ( c + 1 ) * W / nc - 0.3;
+        for ( int k = 0; k < 3; ++k ) {
+            fbox( f, a, D, 1.0 + k * 2.5, e, D + 0.12, 3.0 + k * 2.5, HM_PAINT5 );
+            fbox( f, ( a + e ) / 2 - 0.6, D + 0.12, 1.8 + k * 2.5, ( a + e ) / 2 + 0.6, D + 0.3, 2.1 + k * 2.5, HM_CHAR );
+        }
+    }
+    fbox( f, W * 0.5 - 0.6, 1.0, 8.6, W * 0.5 + 0.6, 2.2, 9.6, f->fab );                       // a lamp
+    fbox( f, W * 0.5 - 0.15, 1.45, 9.6, W * 0.5 + 0.15, 1.75, 11.0, HM_CHAR );
+    fbox( f, W * 0.5 - 1.1, 0.9, 11.0, W * 0.5 + 1.1, 2.3, 12.4, HM_PAINT5 );
+}
+
+static void mdl_nightstand( const fb_t* f, double W, double D ) {
+    fbox( f, 0, 0, 0, W, D, 4.4, HM_WOOD );
+    fbox( f, 0.3, D, 0.5, W - 0.3, D + 0.12, 2.0, HM_PAINT5 ); fbox( f, 0.3, D, 2.2, W - 0.3, D + 0.12, 4.0, HM_PAINT5 );
+    fbox( f, W / 2 - 0.6, D + 0.12, 2.9, W / 2 + 0.6, D + 0.3, 3.2, HM_CHAR );
+    fbox( f, W / 2 - 0.6, D / 2 - 0.6, 4.4, W / 2 + 0.6, D / 2 + 0.6, 5.0, f->fab );
+    fbox( f, W / 2 - 0.15, D / 2 - 0.15, 5.0, W / 2 + 0.15, D / 2 + 0.15, 6.0, HM_CHAR );
+    fbox( f, W / 2 - 1.0, D / 2 - 1.0, 6.0, W / 2 + 1.0, D / 2 + 1.0, 7.2, HM_PAINT5 );
+}
+
+static void mdl_counter( const fb_t* f, double W, double D, int variant ) {
+    fbox( f, 0.2, 0, 0, W - 0.2, D - 0.5, 0.6, HM_CHAR );
+    fbox( f, 0, 0, 0.6, W, D - 0.1, 8.6, HM_PAINT5 );
+    int nd = (int) floor( W / 5.5 );
+    if ( nd < 1 ) { nd = 1; }
+    for ( int k = 0; k <= nd; ++k ) { fbox( f, k * W / nd - ( k == nd ? 0.12 : 0 ), D - 0.1, 0.8, k * W / nd + ( k == nd ? 0 : 0.12 ), D, 8.4, HM_CHAR ); }
+    for ( int k = 0; k < nd; ++k ) { fbox( f, ( k + 0.5 ) * W / nd - 0.15, D, 5.5, ( k + 0.5 ) * W / nd + 0.15, D + 0.25, 7.2, HM_CHAR ); }
+    fbox( f, 0, 0, 8.6, W, D + 0.3, 9.1, HM_CONCRETE );                                        // the worktop
+    if ( variant == 0 ) {                                                                      // the sink and the tap
+        fbox( f, W / 2 - 2.4, 1.2, 9.1, W / 2 + 2.4, D - 1.0, 9.2, HM_CHAR );
+        fbox( f, W / 2 - 0.2, 0.4, 9.1, W / 2 + 0.2, 0.8, 11.2, HM_CONCRETE ); fbox( f, W / 2 - 0.2, 0.4, 11.0, W / 2 + 0.2, 2.4, 11.4, HM_CONCRETE );
+    } else {                                                                                   // the cooker: plates and the oven door
+        for ( int i = 0; i < 2; ++i ) { for ( int j = 0; j < 2; ++j ) {
+            double a = W / 2 - 3.2 + i * 3.6, v = 1.0 + j * 2.4;
+            if ( v + 1.8 < D && a > 0 && a + 2.8 < W ) { fbox( f, a, v, 9.1, a + 2.8, v + 1.8, 9.3, HM_CHAR ); }
+        } }
+        fbox( f, W / 2 - 3.0, D, 1.2, W / 2 + 3.0, D + 0.15, 5.2, HM_CHAR );
+    }
+}
+
+static void mdl_fridge( const fb_t* f, double W, double D ) {
+    fbox( f, 0.2, 0.1, 0, W - 0.2, D - 0.5, 0.4, HM_CHAR );
+    fbox( f, 0, 0, 0.4, W, D - 0.1, 17.4, HM_PAINT5 );
+    fbox( f, 0, D - 0.1, 10.8, W, D, 11.1, HM_CHAR );                                          // the gap between the doors
+    fbox( f, W - 1.0, D, 12.0, W - 0.7, D + 0.3, 15.5, HM_CHAR ); fbox( f, W - 1.0, D, 5.0, W - 0.7, D + 0.3, 9.0, HM_CHAR );
+}
+
+static void mdl_toilet( const fb_t* f, double W, double D ) {
+    fbox( f, 0.3, 0, 3.2, W - 0.3, 2.2, 7.6, HM_PAINT5 );                                      // the cistern
+    fbox( f, W / 2 - 0.4, 0.8, 7.6, W / 2 + 0.4, 1.4, 7.9, HM_CHAR );
+    fbox( f, 0.9, 2.2, 0, W - 0.9, D * 0.7, 3.6, HM_PAINT5 );                                  // the pedestal
+    fbox( f, 0.3, 2.2, 3.6, W - 0.3, D - 0.2, 4.4, HM_PAINT5 );                                // the bowl
+    fbox( f, 1.0, 3.0, 4.4, W - 1.0, D - 1.0, 4.5, HM_CHAR );
+}
+
+static void mdl_basin( const fb_t* f, double W, double D ) {
+    fbox( f, W / 2 - 0.9, 0.3, 0, W / 2 + 0.9, D - 1.2, 7.0, HM_PAINT5 );                      // the pedestal
+    fbox( f, 0, 0, 7.0, W, D, 8.4, HM_PAINT5 );                                                // the basin
+    fbox( f, 0.7, 0.9, 8.4, W - 0.7, D - 0.6, 8.5, HM_CHAR );
+    fbox( f, W / 2 - 0.2, 0.2, 8.4, W / 2 + 0.2, 0.6, 10.0, HM_CONCRETE ); fbox( f, W / 2 - 0.2, 0.2, 9.8, W / 2 + 0.2, 1.8, 10.2, HM_CONCRETE );
+}
+
+static void mdl_tub( const fb_t* f, double W, double D ) {
+    fbox( f, 0, 0, 0, W, D, 1.4, HM_PAINT5 );
+    fbox( f, 0, 0, 1.4, W, 0.7, 5.6, HM_PAINT5 ); fbox( f, 0, D - 0.7, 1.4, W, D, 5.6, HM_PAINT5 );
+    fbox( f, 0, 0.7, 1.4, 0.7, D - 0.7, 5.6, HM_PAINT5 ); fbox( f, W - 0.7, 0.7, 1.4, W, D - 0.7, 5.6, HM_PAINT5 );
+    fbox( f, 0.7, 0.7, 1.4, W - 0.7, D - 0.7, 1.5, HM_CONCRETE );
+    fbox( f, W - 1.8, 0.7, 5.0, W - 1.4, 1.5, 7.0, HM_CONCRETE ); fbox( f, W - 1.8, 0.7, 6.6, W - 1.4, 2.7, 7.0, HM_CONCRETE );
+}
+
+static void mdl_bench( const fb_t* f, double W, double D ) {
+    fbox( f, 0, 0, 7.5, W, D, 8.3, HM_WOOD );
+    for ( int k = 0; k < 2; ++k ) {
+        double a = k == 0 ? 0.4 : W - 1.2;
+        fbox( f, a, 0.4, 0, a + 0.8, D - 0.4, 7.5, HM_WOOD );
+    }
+    fbox( f, 0.4, 0.5, 2.6, W - 0.4, D - 0.5, 3.0, HM_WOOD );
+    fbox( f, W * 0.2, 1.0, 8.3, W * 0.2 + 2.5, 3.0, 9.8, HM_CHAR );                            // a vice
+    fbox( f, W * 0.55, 1.5, 8.3, W * 0.55 + 4, 2.1, 8.7, HM_CHAR ); fbox( f, W * 0.7, 3.0, 8.3, W * 0.7 + 1.2, 4.2, 9.5, f->fab );
+}
+
+static void mdl_crate( const fb_t* f, double W, double D, double H ) {
+    fbox( f, 0, 0, 0, W, D, H, HM_WOOD );
+    for ( int k = 1; k < 4; ++k ) { fbox( f, 0, D, k * H / 4, W, D + 0.12, k * H / 4 + 0.25, HM_CHAR ); fbox( f, W, 0, k * H / 4, W + 0.12, D, k * H / 4 + 0.25, HM_CHAR ); }
+}
+
+static void mdl_coats( const fb_t* f, double W, double D ) {
+    fbox( f, 0, 0, 0, W, D + 0.5, 1.8, HM_WOOD );                                              // the shoe rack
+    fbox( f, 0.5, 0.3, 1.8, 1.9, 1.4, 2.5, HM_CHAR ); fbox( f, 2.6, 0.3, 1.8, 4.0, 1.4, 2.5, HM_CHAR );
+    fbox( f, 0, 0, 4.0, W, 0.5, 17.5, HM_WOOD );                                               // the coat board
+    for ( int k = 0; k < 3; ++k ) { fbox( f, 0.8 + k * ( W - 1.6 ) / 2.0, 0.5, 15.0, 1.1 + k * ( W - 1.6 ) / 2.0, 1.2, 15.4, HM_CHAR ); }
+    fbox( f, 0.4, 0.6, 7.0, 2.4, 1.6, 15.0, fcolor( f, 1 ) );                                  // a coat
+    fbox( f, 3.2, 0.6, 8.0, 5.0, 1.5, 15.0, HM_CHAR );                                         // and a jacket
+}
+
+static int furn_room( const house_t* h, int f, const hfurn_t* u );
+int house_furn_kind( const house_t* h, int f, int i ) {
+    const hfurn_t* u = &h->fu[f][i];
+    int r = furn_room( h, f, u );
+    return r < 0 ? HF_GENERIC : fkind( h->rm[f][r].type, u );
+}
+
+// the detailed model of the piece u (the box it stands for is the collision); kind and frame as in fkind()
+static void fdetail( fb_t* f, int kind, int tr, double W, double D, int idx ) {
+    switch ( kind ) {
+        case HF_SOFA: mdl_sofa( f, W, D, false ); break;
+        case HF_ARMCHAIR: mdl_sofa( f, W, D, true ); break;
+        case HF_BED: mdl_bed( f, W, D ); break;
+        case HF_TABLE: mdl_table( f, W, D, 7.0, tr != 5 ); break;
+        case HF_COFFEE: mdl_table( f, W, D, 4.2, false ); break;
+        case HF_CHAIR: mdl_chair( f ); break;
+        case HF_WARDROBE: mdl_wardrobe( f, W, D, 17.5 ); break;
+        case HF_SHELF: mdl_shelf( f, W, D, 17.5, false, idx ); break;
+        case HF_WALLUNIT: mdl_shelf( f, W, D, 17.5, true, idx ); break;
+        case HF_DESK: mdl_desk( f, W, D, tr == 6 ); break;
+        case HF_DRESSER: mdl_dresser( f, W, D ); break;
+        case HF_NIGHTSTAND: mdl_nightstand( f, W, D ); break;
+        case HF_COUNTER: mdl_counter( f, W, D, idx & 1 ); break;
+        case HF_FRIDGE: mdl_fridge( f, W, D ); break;
+        case HF_TOILET: mdl_toilet( f, W, D ); break;
+        case HF_BASIN: mdl_basin( f, W, D ); break;
+        case HF_TUB: mdl_tub( f, W, D ); break;
+        case HF_BENCH: mdl_bench( f, W, D ); break;
+        case HF_CRATE: mdl_crate( f, W, D, 6.5 ); break;
+        case HF_COATS: mdl_coats( f, W, D ); break;
+        default: fbox( f, 0, 0, 0, W, D, 7.5, HM_WOOD ); break;
+    }
+}
+
+// the room (index i of the floor f) that the piece u stands in, or -1
+static int furn_room( const house_t* h, int f, const hfurn_t* u ) {
+    double cx = ( u->x1 + u->x2 ) / 2, cy = ( u->y1 + u->y2 ) / 2;
+    for ( int i = 0; i < h->nrm[f]; ++i ) {
+        const hroom_t* r = &h->rm[f][i];
+        if ( cx >= r->x1 && cx <= r->x2 && cy >= r->y1 && cy <= r->y2 ) { return i; }
+    }
+    return -1;
+}
+
+// the detailed furniture of piece i of floor f (the frame from the walls of its room and the neighbouring pieces)
+static void furn_detail( mb_t* b, int f, int i, double z0, int mat_simple ) {
+    const house_t* h = b->h;
+    const hfurn_t* u = &h->fu[f][i];
+    int ri_ = furn_room( h, f, u );
+    if ( ri_ < 0 ) { return; }
+    const hroom_t* r = &h->rm[f][ri_];
+    int kind = fkind( r->type, u );
+    double w = u->x2 - u->x1, d = u->y2 - u->y1;
+    double gap[4] = { u->y1 - r->y1, r->y2 - u->y2, u->x1 - r->x1, r->x2 - u->x2 };
+    int wall = 0;
+    for ( int k = 1; k < 4; ++k ) { if ( gap[k] < gap[wall] - 0.001 ) { wall = k; } }
+    int dir = wall ^ 1;
+    if ( kind == HF_CHAIR || kind == HF_TABLE || kind == HF_COFFEE || kind == HF_CRATE ) {      // free standing: a chair faces the nearest table, the others are symmetric
+        dir = 1;
+        if ( kind == HF_CHAIR ) {
+            double best = 1.0e9;
+            for ( int j = 0; j < h->nfu[f]; ++j ) {
+                const hfurn_t* t = &h->fu[f][j];
+                if ( t == u || ( t->x2 - t->x1 ) < 6 || ( t->y2 - t->y1 ) < 6 || t->color != 40 ) { continue; }
+                double dx = ( t->x1 + t->x2 ) / 2 - ( u->x1 + u->x2 ) / 2, dy = ( t->y1 + t->y2 ) / 2 - ( u->y1 + u->y2 ) / 2, dd = dx * dx + dy * dy;
+                if ( dd < best ) { best = dd; dir = fabs( dx ) > fabs( dy ) ? ( dx > 0 ? 3 : 2 ) : ( dy > 0 ? 1 : 0 ); }
+            }
+        }
+    }
+    bool xw = dir < 2;                                                                         // (the piece's width runs along x when its front faces north or south)
+    double W = xw ? w : d, D = xw ? d : w;
+    fb_t f_ = { b, u->x1, u->y1, u->x2, u->y2, z0, dir, HM_PAINT0 + (int) floor( hr( b, 8100 + f * 64 + i, 5 ) * 6 ) % 6, mat_simple == HM_CHAR };
+    fdetail( &f_, kind, r->type, W, D, i );
+}
+
+// whether the piece i of the floor f is there at all, and its material (HM_CHAR when it is charred) as in the simple model: the same decisions for both
+static bool furn_present( const mb_t* b, int f, int i, int* mat ) {
+    const house_t* h = b->h;
+    const hfurn_t* u = &h->fu[f][i];
+    double d = b->d;
+    if ( f == 1 ) {
+        if ( !( d < 0.55 + 0.4 * hr( b, 1000 + (int)( ( u->x1 + u->x2 ) / 24 ), (int)( ( u->y1 + u->y2 ) / 24 ) ) ) ) { return false; }
+    }
+    if ( d > 0.4 && hr( b, 700 + f, i ) > 1.25 - d * 0.9 ) { return false; }
+    int c = u->color;
+    *mat = c == 54 ? HM_PAINT5 : ( c == 41 || c == 42 || c == 58 ) ? HM_WOOD : HM_FRAME;
+    if ( hr( b, 710 + f, i ) < d * 1.3 ) { *mat = HM_CHAR; }
+    return true;
+}
+
 // the painted window of a room layer: the frame and the glass a little in front of the layer
 static void iwindows( mb_t* b, int f ) {
     const house_t* h = b->h;
@@ -1166,8 +1545,47 @@ static void iwindows( mb_t* b, int f ) {
     }
 }
 
-bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
+// the dark opening of an outer door seen from inside (owner, 2026-11-29: "the house entrance, when viewed from inside, should read as a hole, or a dark rectangle like from the outside"):
+// the outer wall behind the doorway of a room layer is solid, so a dark rectangle covers it, as the outside has dark openings
+static void idoors( mb_t* b, int f ) {
+    const house_t* h = b->h;
+    if ( b->stage >= 3 || f != 0 ) { return; }
+    for ( int i = 0; i < h->nwin; ++i ) {
+        const hwin_t* w = &h->win[i];
+        if ( w->floor != 0 || ( w->kind != 2 && w->kind != 3 ) ) { continue; }
+        int side = w->side;
+        if ( side < 0 || side > 3 ) { continue; }
+        double plane = side == 0 || side == 2 ? HOUSE_TW : side == 1 ? h->dy - HOUSE_TW : h->lx - HOUSE_TW;
+        wface( b, side, plane, w->pos - w->w / 2, w->pos + w->w / 2, h->flz[0], h->flz[0] + 21.0, HM_CHAR, -0.3 );
+    }
+}
+
+int house_nrooms( const house_t* h ) { return h->nrm[0] + h->nrm[1] + h->nrm[2]; }
+
+// the room k (the rooms of the ground floor, then the upper floor, then the cellar): its floor 0 .. 2, or -1
+int house_room_floor( const house_t* h, int k ) {
+    if ( k < 0 ) { return -1; }
+    for ( int f = 0; f < 3; ++f ) { if ( k < h->nrm[f] ) { return f; } k -= h->nrm[f]; }
+    return -1;
+}
+
+// the distance (dm) of the point (x, y) from the footprint of room k (0 inside), or 1e9 without such a room
+double house_room_dist( const house_t* h, int k, double x, double y ) {
+    int f = house_room_floor( h, k );
+    if ( f < 0 ) { return 1.0e9; }
+    for ( int q = 0; q < f; ++q ) { k -= h->nrm[q]; }
+    const hroom_t* r = &h->rm[f][k];
+    double dx = fmax( fmax( r->x1 - x, x - r->x2 ), 0.0 ), dy = fmax( fmax( r->y1 - y, y - r->y2 ), 0.0 );
+    return hypot( dx, dy );
+}
+
+bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) { return house_mesh_inside_part( h, stage, 0, 0, m ); }
+
+// part 0: everything (the shell and the simple furniture), 1: the shell (walls, floors, ceilings, stairs, doors) without furniture, 2: all furniture as simple boxes (the collision), 3: the
+// simple furniture of room `room`, 4: the detailed furniture of room `room`
+bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hmesh_t* m ) {
     static const double dmg[5] = { 0, 0.25, 0.5, 0.75, 1.0 };
+    const bool doshell = part == 0 || part == 1, dofurn = part != 1;
     memset( m, 0, sizeof(*m) );
     if ( stage < 0 ) { stage = 0; }
     if ( stage > 4 ) { stage = 4; }
@@ -1184,7 +1602,7 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
     for ( int f = 0; f <= ( cellar ? 2 : 1 ); ++f ) {
         double z0 = h->flz[f], zc = f == 0 ? h->flz[1] - 3 : f == 2 ? h->flz[0] : h->flz[1] + ( h->flz[1] > 33 ? 27 : 26 );
         bool layers = f == 0 ? stage <= 3 : f == 2 ? true : stage <= 2;
-        for ( int i = 0; i < h->nrm[f]; ++i ) {
+        for ( int i = 0; doshell && i < h->nrm[f]; ++i ) {
             const hroom_t* r = &h->rm[f][i];
             int pc = r->color - 20;
             if ( pc < 0 ) { pc = 0; }
@@ -1203,21 +1621,22 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
             if ( floorok ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, f != 2 && hh ? hole : 0, z0, f == 2 ? HM_CONCRETE : HM_WOOD, true ); }
             if ( ceilok && layers ) { ifloor( &b, r->x1 - GROW, r->y1 - GROW, r->x2 + GROW, r->y2 + GROW, ( r->type == 1 && f == 0 ) || ( r->type == 12 && f == 2 ) ? hole : 0, f == 2 ? zc - 0.3 : zc, HM_PAINT5, false ); }
         }
-        if ( layers && f <= 1 ) { iwindows( &b, f ); }
-        for ( int i = 0; i < h->nfu[f]; ++i ) {
+        if ( doshell && layers && f <= 1 ) { iwindows( &b, f ); idoors( &b, f ); }
+        const int roombase = f == 0 ? 0 : f == 1 ? h->nrm[0] : h->nrm[0] + h->nrm[1];
+        for ( int i = 0; dofurn && i < h->nfu[f]; ++i ) {
             const hfurn_t* u = &h->fu[f][i];
-            if ( f == 1 ) {
-                if ( !( d < 0.55 + 0.4 * hr( &b, 1000 + (int)( ( u->x1 + u->x2 ) / 24 ), (int)( ( u->y1 + u->y2 ) / 24 ) ) ) ) { continue; }
+            int mat;
+            if ( !furn_present( &b, f, i, &mat ) ) { continue; }
+            if ( part >= 3 ) {
+                int ri_ = furn_room( h, f, u );
+                if ( ri_ < 0 || roombase + ri_ != room ) { continue; }
             }
-            if ( d > 0.4 && hr( &b, 700 + f, i ) > 1.25 - d * 0.9 ) { continue; }
-            int c = u->color;
-            int mat = c == 54 ? HM_PAINT5 : ( c == 41 || c == 42 || c == 58 ) ? HM_WOOD : HM_FRAME;
-            if ( hr( &b, 710 + f, i ) < d * 1.3 ) { mat = HM_CHAR; }
-            hbox( &b, u->x1, u->y1, z0, u->x2, u->y2, z0 + ifuh( u->x2 - u->x1, u->y2 - u->y1, c ), mat, true );
+            if ( part == 4 ) { furn_detail( &b, f, i, z0, mat ); continue; }
+            hbox( &b, u->x1, u->y1, z0, u->x2, u->y2, z0 + ifuh( u->x2 - u->x1, u->y2 - u->y1, u->color ), mat, true );
         }
     }
     // the stairs: 16 steps along y from the ground floor to the upper floor
-    for ( int i = 0; i < 16; ++i ) {
+    for ( int i = 0; doshell && i < 16; ++i ) {
         double y1 = h->sy1 + i * ( h->sy2 - h->sy1 ) / 16, y2 = h->sy1 + ( i + 1 ) * ( h->sy2 - h->sy1 ) / 16;
         double zt = h->flz[0] + ( i + 1 ) * ( h->flz[1] - h->flz[0] ) / 16;
         hface( &b, h->sx1, y1, h->sx2, y2, zt, HM_WOOD, true );
@@ -1226,7 +1645,7 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
         wface( &b, 3, h->sx2, y1, y2, h->flz[0], zt, HM_WOOD, 0 );
     }
     // the cellar stairs: 16 steps along y from the cellar floor up to the ground floor (the foot at sy1, the top at sy2), under the stairs up; solid sides
-    if ( cellar ) {
+    if ( cellar && doshell ) {
         double rd = ( h->flz[0] - h->flz[2] ) / 16;
         for ( int i = 0; i < 16; ++i ) {
             double y1 = h->sy1 + i * ( h->sy2 - h->sy1 ) / 16, y2 = h->sy1 + ( i + 1 ) * ( h->sy2 - h->sy1 ) / 16;
@@ -1239,7 +1658,7 @@ bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m ) {
         wface( &b, 1, h->sy2, h->sx1, h->sx2, h->flz[2], h->flz[0], HM_WOOD, 0 );       // (the cavity under the stairs is closed at the top end)
     }
     // the stoop in front of the front door: three steps down from the floor into the ground (the ground in front of the door is 3 .. 17 units below the floor), so one can walk in
-    for ( int i = 0; i < h->nwin; ++i ) {
+    for ( int i = 0; doshell && i < h->nwin; ++i ) {
         const hwin_t* w = &h->win[i];
         if ( w->floor != 0 || w->kind != 2 || w->side != 0 ) { continue; }
         for ( int k = 1; k <= 3; ++k ) {

@@ -360,6 +360,46 @@ static void test_walk( void ) {
     CHECK( nc == 250 );
 }
 
+// the inside in parts: the shell and the furniture add up to the whole, the rooms' simple furniture adds up to the collision boxes, every piece is something known, and the detailed models
+// of every room are built, stay inside the house and have more triangles than the boxes they replace
+static void test_parts( void ) {
+    int nk[24];
+    memset( nk, 0, sizeof(nk) );
+    int pieces = 0, whole_bad = 0, detail_bad = 0, more = 0, rooms = 0;
+    for ( int t = 1; t <= 5; ++t ) {
+        for ( int s = 1; s <= 30; ++s ) {
+            house_t* h = (house_t*) malloc( sizeof(house_t) );
+            house_gen( h, t, s );
+            for ( int f = 0; f < 3; ++f ) { for ( int i = 0; i < h->nfu[f]; ++i ) { int k = house_furn_kind( h, f, i ); if ( k >= 0 && k < 24 ) { ++nk[k]; } ++pieces; } }
+            hmesh_t a, b, c;
+            CHECK( house_mesh_inside( h, 0, &a ) && house_mesh_inside_part( h, 0, 1, 0, &b ) && house_mesh_inside_part( h, 0, 2, 0, &c ) );
+            if ( a.nt != b.nt + c.nt ) { ++whole_bad; }
+            int nr = house_nrooms( h ), simple = 0;
+            for ( int k = 0; k < nr; ++k ) {
+                hmesh_t sm, dm;
+                CHECK( house_mesh_inside_part( h, 0, 3, k, &sm ) && house_mesh_inside_part( h, 0, 4, k, &dm ) );
+                simple += sm.nt;
+                if ( sm.nt > 0 ) { ++rooms; if ( dm.nt > sm.nt ) { ++more; } }
+                for ( int i = 0; i < dm.nv; ++i ) {
+                    const hvert_t* v = &dm.v[i];
+                    if ( !( isfinite( v->x ) && isfinite( v->y ) && isfinite( v->z ) ) || v->x < -2 || v->x > 260 * 3.125 || v->y < -2 || v->y > 240 * 3.125 || v->z < -80 || v->z > 70 * 3.125 ) { ++detail_bad; }
+                }
+                for ( int i = 0; i < dm.nt; ++i ) { if ( dm.t[i].a >= dm.nv || dm.t[i].b >= dm.nv || dm.t[i].c >= dm.nv || dm.t[i].mat < 0 || dm.t[i].mat >= HM_NMAT ) { ++detail_bad; } }
+                house_mesh_free( &sm ); house_mesh_free( &dm );
+            }
+            if ( simple != c.nt ) { ++whole_bad; }
+            CHECK( house_room_dist( h, 0, 1.0e6, 1.0e6 ) > 1.0e5 && house_room_dist( h, nr, 0, 0 ) > 1.0e8 && house_room_floor( h, nr ) == -1 && house_room_floor( h, 0 ) == 0 );
+            house_mesh_free( &a ); house_mesh_free( &b ); house_mesh_free( &c );
+            free( h );
+        }
+    }
+    printf( "furniture: %d pieces, generic %d (%.1f %%), sofa %d bed %d table %d chair %d wardrobe %d shelf %d desk %d counter %d; detailed bigger than simple in %d of %d rooms\n", pieces, nk[0], 100.0 * nk[0] / pieces, nk[1], nk[3], nk[4], nk[6], nk[7], nk[8], nk[10], nk[13], more, rooms );
+    CHECK( whole_bad == 0 );
+    CHECK( detail_bad == 0 );
+    CHECK( nk[0] * 20 < pieces );                                                      // (at most 5 % of the pieces are plain boxes)
+    CHECK( more * 100 >= rooms * 98 );
+}
+
 static void test_inside( void ) {
     house_t h;
     int bad = 0, degenerate = 0, minn = 1 << 30, maxn = 0;
@@ -466,6 +506,7 @@ int main( void ) {
     test_mesh();
     test_walk();
     test_inside();
+    test_parts();
     printf( "housetest1: %d cases, %d failures\n", cases, failures );
     return failures;
 }

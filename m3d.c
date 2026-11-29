@@ -418,6 +418,7 @@ void m3d_free( m3d_t* m ) {
         return;
     }
     wl_close( m );
+    free( m->hcache ); m->hcache = 0;
     if ( m->wmake != 0 ) { world_close( world_make_finish( m->wmake ) ); m->wmake = 0; }
     jobs_stop( m );
     rnet_flush();
@@ -3005,19 +3006,31 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
             return true;
         }
         case GFXOP_M3DHOUSE: case GFXOP_M3DHOUSEINT: {
-            int ty, st, lv = 1, gl = -1;
+            int ty, st, lv = 1, gl = -1, part = 0, room = 0;
             bool inside = op == GFXOP_M3DHOUSEINT;
+            if ( inside && ( ( !NONE_VAL( a[4] ) && !whole( a[4], 0, 4, &part ) ) || ( !NONE_VAL( a[5] ) && !whole( a[5], 0, 99, &room ) ) ) ) { return false; }
             if ( !whole( a[0], 0, M3D_MAXOBJECTS - 1, &i1 ) || !whole( a[1], 1, 5, &ty ) || !whole( a[2], 0, 4, &st ) || !( a[3] > -4.4e9 && a[3] < 4.4e9 ) ||
                  ( !inside && !NONE_VAL( a[4] ) && !whole( a[4], 0, 1, &lv ) ) || ( !inside && !NONE_VAL( a[5] ) && ( !whole( a[5], 0, M3D_MAXOBJECTS - 1, &gl ) || gl == i1 ) ) ) {
                 return false;
             }
-            house_t* hh = (house_t*) malloc( sizeof(house_t) );
+            house_t* hh = 0;
             hmesh_t hm;
-            if ( hh == 0 ) { *err = "Out of memory"; return false; }
-            house_gen( hh, ty, (int64_t) floor( a[3] ) );
-            if ( !( inside ? house_mesh_inside( hh, st, &hm ) : house_mesh( hh, st, lv, &hm ) ) ) { free( hh ); *err = "Out of memory"; return false; }
-            free( hh );
+            if ( inside ) {                                                                    // (the inside: the generator runs once for the parts of a house)
+                int64_t sd = (int64_t) floor( a[3] );
+                if ( m->hcache == 0 ) { m->hcache = malloc( sizeof(house_t) ); m->hc_sd = 0; m->hc_ty = 0; }
+                if ( m->hcache == 0 ) { *err = "Out of memory"; return false; }
+                if ( m->hc_ty != ty || m->hc_sd != sd ) { house_gen( (house_t*) m->hcache, ty, sd ); m->hc_ty = ty; m->hc_sd = sd; }
+                if ( !house_mesh_inside_part( (const house_t*) m->hcache, st, part, room, &hm ) ) { *err = "Out of memory"; return false; }
+            } else {
+                hh = (house_t*) malloc( sizeof(house_t) );
+                if ( hh == 0 ) { *err = "Out of memory"; return false; }
+                house_gen( hh, ty, (int64_t) floor( a[3] ) );
+                if ( !house_mesh( hh, st, lv, &hm ) ) { free( hh ); *err = "Out of memory"; return false; }
+                free( hh );
+            }
             double oa[3] = { (double) i1, (double)( M3D_OF_TWOSIDED | M3D_OF_MASKED ), 235.0 };      // (masked: the panes of a window picture are see-through)
+            if ( inside && part == 2 ) { oa[1] = (double)( M3D_OF_TWOSIDED | M3D_OF_TRANS ); }         // the collision boxes: solid, drawn with the palette colour 0 (nothing)
+            if ( inside && part >= 3 ) { oa[1] = (double)( M3D_OF_TWOSIDED | M3D_OF_MASKED | M3D_OF_PASS ); }   // the furniture to look at: the boxes of part 2 are what stops a body
             if ( !m3d_op( m, GFXOP_M3DOBJECT, oa, 3, 0, 0, err ) ) { house_mesh_free( &hm ); return false; }
             obj_t* o = &m->objs[i1];
             obj_t* og = 0;
@@ -3047,7 +3060,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
                     }
                 }
                 if ( tm == HM_GLASS && og != 0 ) { ok = obj_addt( og, hm.t[k].a, hm.t[k].b, hm.t[k].c, mat[tm] ); }
-                else { ok = obj_addt( o, hm.t[k].a, hm.t[k].b, hm.t[k].c, mat[tm] ); }
+                else { ok = obj_addt( o, hm.t[k].a, hm.t[k].b, hm.t[k].c, inside && part == 2 ? 0 : mat[tm] ); }
             }
             house_mesh_free( &hm );
             if ( !ok ) { *err = "Out of memory"; return false; }
@@ -3278,6 +3291,16 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
             *r = m->gnd.quiet.on ? 1.0 - box_weight( a[0], a[1], m->gnd.quiet.cx, m->gnd.quiet.cy, m->gnd.quiet.rx, m->gnd.quiet.ry, m->gnd.quiet.margin ) : 1.0;
             return true;
         case GFXQ_M3DAMBIENT: *r = m->ambient; return true;
+        case GFXQ_M3DHOUSEROOM: {
+            int rr = (int) floor( a[0] );
+            const house_t* hc = (const house_t*) m->hcache;
+            if ( hc == 0 ) { *r = rr == -1 ? 0.0 : rr <= -100 ? -1.0 : 1.0e9; return true; }
+            if ( rr == -1 ) { *r = house_nrooms( hc ); return true; }
+            if ( rr <= -100 ) { *r = house_room_floor( hc, -100 - rr ); return true; }
+            double dd = house_room_dist( hc, rr, a[1] / 3.125, a[2] / 3.125 );
+            *r = dd > 1.0e8 ? 1.0e9 : dd * 3.125;
+            return true;
+        }
         case GFXQ_M3DHOUSESITE: {
             int k = (int) floor( a[0] );
             if ( k == 0 || k == 20 ) { *r = house_near( m, a[1], a[2], 800.0, k == 20 ) ? 1.0 : 0.0; return true; }

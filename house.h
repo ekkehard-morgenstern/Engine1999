@@ -105,5 +105,12 @@ void house_mesh_free( hmesh_t* m );
 // the inside of the house at the stage 0 .. 4: the walls of the rooms (paint, with the doorways and painted windows), floors, ceilings, the stairs, the furniture; the same house
 // coordinates as house_mesh (so the two fit); meant for a two sided object that is shown while the player is near (docs/world-subsystem.md "Every room can be entered")
 bool house_mesh_inside( const house_t* h, int stage, hmesh_t* m );
+// the inside in parts (owner, 2026-11-29: realistic furniture only in the rooms the player is near): part 0 everything (= house_mesh_inside), 1 the shell without furniture, 2 all furniture
+// as simple boxes (for the collision), 3 the simple furniture of room `room`, 4 the detailed furniture of room `room` (the rooms are counted ground floor, upper floor, cellar)
+bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hmesh_t* m );
+int house_nrooms( const house_t* h );
+int house_furn_kind( const house_t* h, int f, int i );                    // what the piece i of floor f is (0 generic box, 1 sofa, 2 armchair, 3 bed, 4 table, 5 coffee table, 6 chair, 7 wardrobe, 8 bookcase, 9 wall unit with a TV, 10 desk, 11 chest of drawers, 12 bedside table, 13 kitchen counter, 14 fridge, 15 toilet, 16 basin, 17 bathtub, 18 workbench, 19 crate, 20 coat rack)
+int house_room_floor( const house_t* h, int k );                         // 0 .. 2, or -1 without such a room
+double house_room_dist( const house_t* h, int k, double x, double y );   // dm from the footprint of room k (0 inside); 1e9 without such a room
 
 #endif
