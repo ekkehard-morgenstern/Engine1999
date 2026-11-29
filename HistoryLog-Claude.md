@@ -13,9 +13,9 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **The alarm is a constant dissonant chord (2026-11-29, owner: "like the one in Mindwalker (Amiga) when the player is targeted by drones").** `ALARM` sounds three held notes, F#5 740 Hz, C6 1047 Hz and C#6 1109 Hz (a tritone with a minor second on top; square + detuned saw, instrument 44, no vibrato, steady pitch) on the channels 7, 9 and 10 instead of one rising tone; the volume is 0.3 .. 0.5 with the meter; `SOUNDMUTE` also mutes 9 and 10. Not heard by me. Test 16's volume range, `docs/1987.md`.
+- **The alarm chord one octave lower (2026-11-29, owner after playtesting it):** `SOUNDSTART` holds F#4 370 Hz, C5 523 Hz and C#5 554 Hz (were F#5, C6, C#6) on the channels 7, 9, 10; `docs/1987.md`. Tests unchanged (volume only); not heard by me.
 
-- **Fix: the shrill alarm never sounded (2026-11-29, owner playtest: "I didn't hear the shrill sound").** `ALARM` read `BF`, which is a LOCAL of `DRONESIM` (always 0 outside it); `DRONESIM` now copies it to the global `BMO` (line 25735) and `ALARM` uses that. `state` prints `svol` and `bmo`; test 16 checks the alarm volume while the beam is on John (the earlier test missed it because it only checked the camera voice). `docs/1987.md`.
+
 
 
 
@@ -2717,3 +2717,11 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### b8af576 — 2026-11-29 08:34:38 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
 17 files, +161/-33.
 - **A roof shields from the drones, voices of the beam, the camera tumbles (2026-11-29, owner after playtesting the cellars: a house with a roof shields John and the camera drone; a shrill tone while a beam is on John; a wail, then garbled noises from the camera drone; the round camera rotates while falling and rolls a bit on the ground).** Engine: `M3D CAMERA x,y,z,yaw[,pitch[,roll]]` and `M3D("ROLL")` (`m3dpriv.h` `roll`, `m3d.c`, `gfxops.[ch]` `GFXQ_M3DROLL` 413; the picture only): `m3dsoft.c` and `m3dgl.c` turn the right and up vectors about the view direction, the sky (a cylinder picture looked up by yaw and horizon) is looked up per pixel with the roll taken away (software: a per-pixel path only while the roll is not 0; GL: `u_cy`, `u_roll` in the sky shader, not run on a GPU here); omitted roll = 0, so every old call levels the picture (not breaking). `bascomp.ebnf` + `make grammar`, `man/engine1999-basic.7`, `docs/3d-mesh-subsystem.md`; `m3dtest1` `test_roll` (+19: upside down at 180 degrees, 90 degrees, level again). Game (`demos/1987.bas`): `SHLT` from `HOUSES` (line 66215: inside the walls and stage <= 1), `DRCATCH` / `DRNEAR` / `DRFOCUS` (`DFIN`) ignore John while it is set; `PROC ALARM` (line 28110, called after `AMBIENT`): the shrill tone on channel 7 (instrument 44) while `BF`, the camera's voice on channel 8 (instrument 45; `CWS` 1 wail rising while a drone is in mode 4, 2 sinking while `CMF` 1, 3 garble while `CMF` 2), `SOUNDMUTE` mutes 1 .. 8; the camera roll `CMRL` / `CMRV` in `CAMDOWN`, `CAMFALL` (tumble, bounce, rolling on the ground with a small slide) and `CAMAGENT` (eases back to level); the variable `SHL` is reserved in this BASIC (shift left), hence `SHLT`; `state` prints `shlt`, `cmr`, `cws`. `game1987test.sh`: test 16 +3 (roll while lying, the garbled voice, level again), new test 24 (inside a house a caught John is not put out). `docs/1987.md`, `SESSION.md`. Tests: `m3dtest1` 4334/0, `game1987test.sh`, `make man-check`, `make grammar-check`.
+
+### 13669d8 — 2026-11-29 08:42:24 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+3 files, +8/-4.
+- **Fix: the shrill alarm never sounded (2026-11-29, owner playtest: "I didn't hear the shrill sound").** `ALARM` read `BF`, which is a LOCAL of `DRONESIM` (always 0 outside it); `DRONESIM` now copies it to the global `BMO` (line 25735) and `ALARM` uses that. `state` prints `svol` and `bmo`; test 16 checks the alarm volume while the beam is on John (the earlier test missed it because it only checked the camera voice). `docs/1987.md`.
+
+### 8d8cbe1 — 2026-11-29 08:48:25 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+4 files, +15/-9.
+- **The alarm is a constant dissonant chord (2026-11-29, owner: "like the one in Mindwalker (Amiga) when the player is targeted by drones").** `ALARM` sounds three held notes, F#5 740 Hz, C6 1047 Hz and C#6 1109 Hz (a tritone with a minor second on top; square + detuned saw, instrument 44, no vibrato, steady pitch) on the channels 7, 9 and 10 instead of one rising tone; the volume is 0.3 .. 0.5 with the meter; `SOUNDMUTE` also mutes 9 and 10. Not heard by me. Test 16's volume range, `docs/1987.md`.

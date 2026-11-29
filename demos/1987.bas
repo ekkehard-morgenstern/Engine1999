@@ -1371,7 +1371,7 @@
 27210   WAVE 5,42
 27220   SOUND 5,400,-1,0
 27222   INSTRUMENT 44,"NAME ALARM; OSC SQUARE 0.5 1 0 0.5; OSC SAW 0.3 1 7; ENV 0.03 0.1 1 0.15; GAIN 0.6"
-27224   WAVE 7,44:SOUND 7,740,-1,0:WAVE 9,44:SOUND 9,1047,-1,0:WAVE 10,44:SOUND 10,1109,-1,0
+27224   WAVE 7,44:SOUND 7,370,-1,0:WAVE 9,44:SOUND 9,523,-1,0:WAVE 10,44:SOUND 10,554,-1,0
 27226   INSTRUMENT 45,"NAME CAMVOICE; OSC SAW 0.5 1; OSC SQUARE 0.25 2 0 0.3; OSC NOISE 0.12 1; FILTER 6 0.3; ENV 0.02 0.1 1 0.2; GAIN 0.8"
 27228   WAVE 8,45:VIBRATO 8,6,1.2:SOUND 8,600,-1,0
 27230 END PROC
@@ -1436,7 +1436,7 @@
 28050   IF S=2 THEN CALL SND(6)
 28060   IF S=3 THEN CALL SND(7)
 28070 END PROC
-28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BMO, the BF of DRONESIM) a constant dissonant chord (F#5, C6 and C#6: a tritone with a minor second on top, channels 7, 9, 10, after the alarm of Mindwalker) sounds, louder the nearer he is to collapsing (BL), until he loses consciousness;
+28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BMO, the BF of DRONESIM) a constant dissonant chord (F#4, C5 and C#5: a tritone with a minor second on top, channels 7, 9, 10, after the alarm of Mindwalker) sounds, louder the nearer he is to collapsing (BL), until he loses consciousness;
 28102 ' the camera drone has a voice on channel 8 (CWS): 1 a beam holds on it: a wail that rises; 2 it falls: the wail sinks; 3 it lies on the ground: garbled noises (random pitches, dropouts) that die away in four seconds
 28110 PROC ALARM(DT)
 28120   LOCAL K,T,CT,S,V
