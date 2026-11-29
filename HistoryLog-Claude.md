@@ -13,7 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **House lamps stay off by day (2026-11-29, owner)**: `demos/1987.bas` `HOUSELIGHT`: lamps light only when the daylight `DAYA` is below 0.6 (off again above 0.7, flag `HLNI`); `game1987test.sh` test 26 runs at 23:00 (lit) and at 12:00 (`hlun` 0). Test run EXIT 0. `docs/1987.md` updated.
+- **The camera drone's cry when the beam hits it is an "Ouch!" (2026-11-29, owner)**: `demos/1987.bas` `ALARM`, voice state 1 on channel 8: pitch `1050*EXP(-4.5 t)` down to 300 Hz (about 0.3 s) with volume 0.4 falling to 0.1, instead of the rising wail 520 -> 1080 Hz. `docs/1987.md`. Test 16 (`cws` states) run below. Not heard.
 
 ## Log
 
@@ -2741,3 +2741,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### 3909248 — 2026-11-29 16:07:21 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
 4 files, +13/-9.
 - **Lamps only on the camera drone's floor, the drone's own light goes off (2026-11-29, owner)**: `demos/1987.bas`: `HLF(K)` (floor of lamp K, `M3D("HOUSELAMP",K,3,...)`), `HOUSELIGHT` lights a lamp only when the camera drone is on its floor (above 70 units over the base = upper floor); `CAMLIGHT` keeps the drone's own lamp (`M3D LAMP 3`) off while a house lamp is lit (`HLUN>0`). Tests: `game1987test.sh` (see below).
+
+### d50dd28 — 2026-11-29 16:43:29 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+5 files, +15/-5.
+- **House lamps stay off by day (2026-11-29, owner)**: `demos/1987.bas` `HOUSELIGHT`: lamps light only when the daylight `DAYA` is below 0.6 (off again above 0.7, flag `HLNI`); `game1987test.sh` test 26 runs at 23:00 (lit) and at 12:00 (`hlun` 0). Test run EXIT 0. `docs/1987.md` updated.

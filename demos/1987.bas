@@ -1484,7 +1484,7 @@
 28060   IF S=3 THEN CALL SND(7)
 28070 END PROC
 28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BMO, the BF of DRONESIM) a constant dissonant chord (F#4, C5 and C#5: a tritone with a minor second on top, channels 7, 9, 10, after the alarm of Mindwalker) sounds, louder the nearer he is to collapsing (BL), until he loses consciousness;
-28102 ' the camera drone has a voice on channel 8 (CWS): 1 a beam holds on it: a wail that rises; 2 it falls: the wail sinks; 3 it lies on the ground: garbled noises (random pitches, dropouts) that die away in four seconds
+28102 ' the camera drone has a voice on channel 8 (CWS): 1 a beam hits it: an "Ouch!", a sharp tone that drops from 1050 to 300 Hz in about 0.3 s and stays low and quieter; 2 it falls: the wail sinks; 3 it lies on the ground: garbled noises (random pitches, dropouts) that die away in four seconds
 28110 PROC ALARM(DT)
 28120   LOCAL K,T,CT,S,V
 28130   T=0:IF BMO AND MODE<>5 THEN T=0.3+0.2*BL
@@ -1503,7 +1503,7 @@
 28260   END IF
 28270   CWT=CWT+DT
 28280   IF CWS=0 THEN VOLUME 8,0
-28290   IF CWS=1 THEN VOLUME 8,0.3*MIN(1,CWT*4):PITCH 8,520+560*MIN(1,CWT/1.5)
+28290   IF CWS=1 THEN VOLUME 8,0.1+0.3*MAX(0,1-CWT*2.5):PITCH 8,MAX(300,1050*EXP(-CWT*4.5))
 28300   IF CWS=2 THEN VOLUME 8,0.34:PITCH 8,MAX(220,1100*EXP(-CWT*1.3))
 28310   IF CWS=3 THEN
 28320     GBT=GBT-DT
