@@ -984,13 +984,13 @@
 21500 ' builds John into object 520: the body is in coordinates of the object (x forward, y left, z up; the origin on the ground below the hips when standing)
 21510 ' pose 0: standing / walking (PH = the walk phase, AM = the stride 0 .. 1), pose 1: riding (in the coordinates of the bicycle; CA = the cranks, BS = the steering)
 21600 PROC BUILDJOHN(POSE,PH,AM)
-21610   LOCAL Q,SG,FX,FZ,HX,HZ,PX,PZ,A,HY,GX,GY,LN,HIPX,HIPZ,SHX,SHZ,GXL,GYL,HH,SWY,STY,BRS,FSY,SHY,FB,FLS,FLC
+21610   LOCAL Q,SG,FX,FZ,HX,HZ,PX,PZ,A,HY,GX,GY,LN,HIPX,HIPZ,SHX,SHZ,GXL,GYL,HH,SWY,STY,BRS,FSY,SHY,FB,FLS,FLC,AHX,AHY,AHZ
 21620   CC1=FN CC(5,6):CC2=FN CC(8,5):CC3=FN CC(14,11):CC4=FN CC(0,12):CC5=FN CC(0,14)
 21630   ' the mesh cache: the body (object 520, without the head) depends on nothing but the pose, the walk phase, the stride, the speed (the sway), the pedals, the steering and the breath
 21640   ' (rounded: the breath to a quarter of its range, the crank angle to 0.025 radians, the steering angle to 0.2 degrees), so when all of these are as at the last build the mesh is still right and is not built again (the object keeps its triangles)
 21650   BRS=INT(SIN(BRP)*4+0.5)/4
-21660   IF POSE=BJ1 AND PH=BJ2 AND AM=BJ3 AND INT(ABS(JV))=BJ4 AND INT(CA*40)=BJ5 AND INT(BSA*5)=BJ6 AND BRS=BJ7 AND INT(FD*100)*FDS=BJ8 AND TCV=BJ9 THEN EXIT PROC
-21670   BJ1=POSE:BJ2=PH:BJ3=AM:BJ4=INT(ABS(JV)):BJ5=INT(CA*40):BJ6=INT(BSA*5):BJ7=BRS:BJ8=INT(FD*100)*FDS:BJ9=TCV:CNJ=CNJ+1
+21660   IF POSE=BJ1 AND PH=BJ2 AND AM=BJ3 AND INT(ABS(JV))=BJ4 AND INT(CA*40)=BJ5 AND INT(BSA*5)=BJ6 AND BRS=BJ7 AND INT(FD*100)*FDS=BJ8 AND TCV=BJ9 AND WVQ=BJ10 THEN EXIT PROC
+21670   BJ1=POSE:BJ2=PH:BJ3=AM:BJ4=INT(ABS(JV)):BJ5=INT(CA*40):BJ6=INT(BSA*5):BJ7=BRS:BJ8=INT(FD*100)*FDS:BJ9=TCV:BJ10=WVQ:CNJ=CNJ+1
 21680   M3D OBJECT 520,28,235
 21685   IF POSE=2 THEN CALL BUILDLYING:EXIT PROC
 21690   IF POSE=0 THEN
@@ -1039,10 +1039,11 @@
 22058         CALL FLLENS
 22059       ELSE
 22060       PLX0=-1:PLY0=SG*0.35:PLZ0=-0.1:LH=2.3:TBT=CC1:TBU=CC3
-22070       CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,HX,SG*9.5+STY,19+2.8,11)
+22065       AHX=HX:AHY=SG*9.5+STY:AHZ=22.8:IF WVQ>0 AND SG=-1 THEN FZ=INT(WVQ/10)/3:HY=WVQ-INT(WVQ/10)*10:AHX=HX+(4-HX)*FZ:AHY=AHY+(-17-HY-AHY)*FZ:AHZ=22.8+(SHZ+8-22.8)*FZ:PLX0=-1+FZ:PLY0=-FZ:PLZ0=-0.1-0.2*FZ
+22070       CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,AHX,AHY,AHZ-3,11)
 22080       ' the sleeve ends at the elbow with a cuff (a lighter green band)
 22090       TBT=FN CC(5,10):CALL TUBE(520,KX+(0-KX)*0.22,KY+(SG*8.5+STY-KY)*0.22,KZ+(SHZ-1.2-KZ)*0.22,KX,KY,KZ,2.9)
-22100       CALL HAND(520,HX,SG*9.5+STY,21.8,SG)
+22100       CALL HAND(520,AHX,AHY,AHZ-1,SG)
 22105       END IF
 22110     NEXT Q
 22120   ELSE
@@ -1611,7 +1612,7 @@
 31720   IF ST<=0.02 THEN EXH=-1
 31730   IF ST>=0.25 THEN EXH=0
 31740   BRP=BRP+DT*2*PI*(0.25+0.45*(1-ST)+0.25*MIN(1,ABS(JV)/WFAST)):IF BRP>1000 THEN BRP=BRP-1000*PI
-31750   CALL DRONESIM(DT):CALL HEADLOOK(DT):CALL UNCON(DT)
+31750   CALL DRONESIM(DT):CALL AWARE(DT):CALL HEADLOOK(DT):CALL UNCON(DT)
 31760   IF MSGT>0 THEN MSGT=MSGT-DT
 31770 END PROC
 32000 ' ------------------------------------------------------------------------------------------------ messages, input, the picture
@@ -1784,6 +1785,7 @@
 34490     IF FL$<>"" THEN CALL FLPH(2)
 34500     CALL AMBIENT:CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(DT0):CALL ITEMS(DT0):CALL HOUSES(DT0)
 34510     IF FL$<>"" THEN CALL FLPH(3)
+34515     IF ENV$("G1987_WAVE")<>"" AND NFR=3 THEN DAYH=22
 34520     CALL DRAWFRAME
 34521     IF ENV$("G1987_CATCHTEST")<>"" AND NFR=VAL(ENV$("G1987_CATCHTEST")) THEN PROT=0:DRX(0)=JX+60:DRY(0)=JY:DRM(0)=3:DRI(0)=0:DRL(0)=0:DSX(0)=JX:DSY(0)=JY:DRBM(0)=1:DRZ(0)=FN HT(JX,JY)+190
 34522     IF VT$<>"" AND NFR=SHF THEN SCREENSHOT VT$:IN_QUIT=1
@@ -1927,7 +1929,7 @@
 36780     IF C$="chunks" THEN CALL CHUNKSTAT(JX,JY)
 36790     IF C$="sweep" THEN CALL SWEEPCAM(VAL(W$(1)),VAL(W$(2)))
 36800     IF C$="state" THEN
-36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS
+36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS
 36820     END IF
 36821     IF C$="catch" THEN TQ=VAL(W$(1)):PROT=0:DRX(TQ)=JX+VAL(W$(2)):DRY(TQ)=JY:DRM(TQ)=3:DRI(TQ)=0:DRL(TQ)=0:DSX(TQ)=JX:DSY(TQ)=JY:DRBM(TQ)=1:DRZ(TQ)=FN HT(JX,JY)+190
 36822     IF C$="scanat" THEN PROT=0:DRM(0)=1:DRBM(0)=1:DRTM(0)=60:DRX(0)=JX-300*COS(GT*0.5):DRY(0)=JY-300*SIN(GT*0.7)
@@ -2008,6 +2010,7 @@
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
 38218 HEN=0:HET=0:HEON=156:HEOFF=203:HETY=0:HEST=0:HESD=0:HELX=0:HELY=0:HEDD=0:HEOX=0:HEOY=0:HEOZ=0:HEH=0:HEW=0:HED=0:HEDX=0:HEDY=0:HDO=0:HEDW=0:HEDLX=0:HEPS=24:TCV=0:FLX=30:FLY=-9.5:FLZ=40:BJ9=0:NIP=0:PRL=0:PLL=0:FD=0:FDS=-1:FDT=0:FDL=0:PFQ=0:HZO=0:BJ8=0
+38219 CLIT=0:CLON=0:AWG=0:AWT=4:WVS=0:WVQ=0:WVH0=0:WVT=0:WVDUR=3:IDL=0:WVNEXT=12:BJ10=0:IF ENV$("G1987_WAVE")<>"" THEN WVNEXT=VAL(ENV$("G1987_WAVE"))
 38220 CALL SETGROUND
 38230 ' the sun: terrain cells get pictures shaded by their slope (M3D SUN: steps 301.. + 100, 200, 300; needs the palette's color map first)
 38240 IF NOT HL THEN M3D COLORMAP
@@ -2193,7 +2196,7 @@
 41500 ' the head looks at things: at the nearest drone (within 1400 units and not behind John) with the pitch up to it, else at the bicycle when it is near, else it leads into a turn; the yaw
 41510 ' (HLY, degrees to the left, at most 80) and the pitch (HLP, at most 40 up, 15 down) follow the target smoothly
 41600 PROC HEADLOOK(DT)
-41610   LOCAL I,D,DX,DY,DZ,AG,TY,TP,BD,BI
+41610   LOCAL I,D,DX,DY,DZ,AG,TY,TP,BD,BI,CX,CY,CZ
 41620   TY=KT*22:TP=0:BD=1000000
 41630   FOR I=0 TO NDR-1
 41640     DX=DRX(I)-JX:DY=DRY(I)-JY:D=SQR(DX*DX+DY*DY)
@@ -2207,6 +2210,7 @@
 41720     AG=FN ADIFF(ATAN2(DY,DX)*180/PI,JH)
 41730     IF D<260 AND ABS(AG)<110 THEN TY=MAX(-80,MIN(80,AG)):TP=-15
 41740   END IF
+41742   IF CLIT AND AWG>0 AND MODE=0 THEN CX=M3D("X"):CY=M3D("Y"):CZ=M3D("Z")+46:DX=CX-JX:DY=CY-JY:D=SQR(DX*DX+DY*DY):AG=FN ADIFF(ATAN2(DY,DX)*180/PI,JH):TY=MAX(-80,MIN(80,AG)):TP=MAX(0,MIN(40,ATAN2(CZ-(JZ+54),MAX(1,D))*180/PI))
 41745   IF MODE=5 THEN TY=0:TP=88
 41750   HLY=HLY+(TY-HLY)*MIN(1,5*DT):HLP=HLP+(TP-HLP)*MIN(1,5*DT)
 41760 END PROC
@@ -2296,7 +2300,7 @@
 43160   IF ZOI=0 THEN ZOS=ZT:ZOI=-1
 43170   ZOS=ZOS+(ZT-ZOS)*MIN(1,5*DT)
 43180   TX=JX:TY=JY:TZ=CZS+ZOS
-43190   IF MODE=1 THEN TG=BH ELSE TG=JH
+43190   IF MODE=1 THEN TG=BH ELSE TG=JH:IF WVS>0 THEN TG=WVH0
 43200   K=3.4:IF MODE=1 THEN K=2.4
 43210   CYW=CYW+FN ADIFF(TG,CYW)*MIN(1,K*DT)
 43220   ' ---- what the player does, and what the camera does about it
@@ -3256,6 +3260,7 @@
 60460     IF LENSON THEN LENSON=0:M3D OBJSHOW 515,0:M3D OBJSHOW 516,0
 60470     IF LAMPON THEN M3D LAMP 0,0,0,0,1,0:M3D LAMP 1,0,0,0,1,0:LAMPON=0
 60480   END IF
+60485   CALL CAMLIGHT(DT)
 60490 END PROC
 60500 ' the lenses of the lamps: octagons (the head lens in the front's coordinates, 4.4 in front of the steering axis, the tail lens in the frame's coordinates behind the carrier)
 60510 PROC BUILDLENS
@@ -3725,3 +3730,48 @@
 67110 PROC HOUSEBODY(W)
 67120   M3D THING 0,JX,JY,JZ,299,W,56
 67130 END PROC
+68000 ' ------------------------------------------------------------------------------------------------ the camera drone's light, John's awareness
+68010 ' The viewer is a drone too (the owner's idea, 2026-11-28): when the ambient light drops below DAYA 0.38 (switched off again above 0.46) it switches on a light above its eye, a cone along
+68020 ' its view (M3D LAMP 3). That gives it away, and John cannot do anything about it, but he knows: now and then (every 6 .. 14 s) he looks at it for a second or two (HEADLOOK, AWG), and when the
+68030 ' player has done nothing for 12 .. 30 s and he stands, he turns to face it, waves with the right hand (WVQ: the arm pose, part of the body cache key) and turns back to his old heading (WVH0);
+68040 ' the camera keeps its place behind that heading meanwhile (CAMAGENT: TG), any input ends it at once.
+68100 PROC CAMLIGHT(DT)
+68110   LOCAL CX,CY,CZ,YW,PT,DX,DY,DZ
+68120   IF DAYA<0.38 THEN CLIT=-1
+68130   IF DAYA>0.46 THEN CLIT=0
+68140   IF CLIT AND CMF=0 THEN
+68150     CX=M3D("X"):CY=M3D("Y"):CZ=M3D("Z")+46:YW=M3D("YAW")*PI/180:PT=M3D("PITCH")*PI/180
+68160     DX=COS(PT)*COS(YW):DY=COS(PT)*SIN(YW):DZ=SIN(PT)
+68170     M3D LAMP 3,CX,CY,CZ+9,2600,170,DX,DY,DZ,34
+68180     CLON=-1
+68190   ELSE
+68200     IF CLON THEN M3D LAMP 3,0,0,0,1,0:CLON=0
+68210   END IF
+68220 END PROC
+68300 PROC AWARE(DT)
+68310   LOCAL PM,CX,CY,E,S,TG
+68320   PM=0:IF KFA<>0 OR KFD<>0 OR KT<>0 OR KLT>0 OR KSH<>0 OR KB<>0 OR KU<>0 OR ABS(JV)>1 OR MODE<>0 OR UT>0 OR CMF>0 THEN PM=-1
+68330   IF PM THEN
+68340     IDL=0:IF WVS<>0 THEN WVS=0:WVQ=0
+68350   ELSE
+68360     IDL=IDL+DT
+68370   END IF
+68375   IF CLIT=0 THEN AWG=0:IF WVS=1 OR WVS=2 THEN WVS=3:WVQ=0
+68380   IF CLIT=0 AND WVS=0 THEN EXIT PROC
+68400   AWT=AWT-DT
+68410   IF CLIT AND AWT<=0 AND AWG<=0 THEN AWG=1.5+RND*1.5:AWT=6+RND*8
+68420   IF AWG>0 THEN AWG=AWG-DT
+68430   IF CLIT AND WVS=0 AND IDL>WVNEXT THEN WVS=1:WVH0=JH:WVT=0
+68440   IF WVS=0 THEN EXIT PROC
+68450   CX=M3D("X"):CY=M3D("Y")
+68460   TG=ATAN2(CY-JY,CX-JX)*180/PI:IF WVS=3 THEN TG=WVH0
+68470   E=FN ADIFF(TG,JH):S=170*DT
+68480   IF WVS=2 THEN JH=JH+E*MIN(1,4*DT) ELSE JH=JH+MAX(-S,MIN(S,E))
+68490   IF WVS=1 AND ABS(E)<4 THEN WVS=2:WVT=0:WVDUR=2.5+RND*1.5
+68500   IF WVS=2 THEN
+68510     WVT=WVT+DT:AWG=1
+68520     WVQ=INT(MIN(1,WVT/0.5)*3)*10+INT(SIN(WVT*9)*2.4+2.5)+1
+68530     IF WVT>WVDUR THEN WVS=3:WVQ=0
+68540   END IF
+68550   IF WVS=3 AND ABS(E)<3 THEN WVS=0:JH=WVH0:IDL=0:WVNEXT=12+RND*18
+68560 END PROC

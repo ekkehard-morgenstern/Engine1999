@@ -797,6 +797,20 @@ expect "collision: the back wall stops him (he does not leave the house)" "$(val
 expect "collision: he stands on the floor of the house (about 9 units over the base)" "$(val hwalk 3 dz)" 5 14
 expect "collision: the floor under him is the inside of the house (object 560)" "$(val hwalk 3 fo)" 560 560
 if grep -q '^Error' $T/out; then echo "FAILED: the collision run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 22. the camera drone's light and John's awareness (owner, 2026-11-28): in the dusk / dark the viewer switches on a light above its eye (CLIT), John glances at it, and when the player does nothing
+# he turns to face it, waves and turns back to his old heading
+printf 'time 12\nwait 5\nstate\ntime 22\nwait 5\nstate\nquit\n' > $T/play2
+runplay
+expect "camera light: off by day" "$(val state 1 clit)" 0 0
+expect "camera light: on in the dark" "$(val state 2 clit)" -1 -1
+P='time 22\nwait 5\nstate\n'; i=0; while [ $i -lt 40 ]; do P="${P}wait 30\nstate\n"; i=$((i+1)); done
+printf "${P}quit\n" > $T/play2
+HOME=$T G1987_WORLD=$W G1987_WORLDSIZE=16 G1987_HEADLESS=1 G1987_DRONES=0 G1987_WAVE=1 G1987_PLAY=$T/play2 timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1
+nw=$(grep -c '^state .* wvs=[123] ' $T/out)
+expect "awareness: John waves at the camera when the player does nothing (samples in the wave)" "$nw" 1 100
+h0=$(val state 1 jh); h1=$(awk '$1=="state"{ for (i=2;i<=NF;i++) { split($i,a,"="); if (a[1]=="jh") v=a[2]; if (a[1]=="wvs") w=a[2] } } END { print v }' $T/out)
+expect "awareness: and he turns back to his old heading" "$(awk -v a="$h0" -v b="$h1" 'BEGIN { d=(a-b)%360; if (d<0) d=-d; if (d>180) d=360-d; print d }')" 0 3
+if grep -q '^Error' $T/out; then echo "FAILED: the awareness run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail
