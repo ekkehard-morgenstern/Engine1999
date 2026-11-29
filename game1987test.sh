@@ -529,6 +529,7 @@ PLAY
 HOME=$T G1987_HEADLESS=1 G1987_PLAY=$T/play timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1
 expect "blackout: John rides the bicycle first" "$(val state 1 mode)" 1 1
 expect "blackout: the meter fills while he is in the beam (1 s)" "$(val state 2 bl)" 20 65
+expect "blackout: the shrill alarm sounds while the beam is on him (volume 0.22 .. 0.42)" "$(val state 2 svol)" 20 45
 expect "blackout: the drone focuses on him and the beam grows" "$(val drone 1 ri)" 45 95
 expect "blackout: the drone is in the focus mode" "$(val drone 1 m)" 3 3
 expect "blackout: John lies unconscious after about 2 seconds" "$(val state 3 mode)" 5 5

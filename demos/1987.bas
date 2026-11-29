@@ -1289,6 +1289,7 @@
 25710   CALL DRSEP(DT)
 25720   DCT=DCT-DT:IF DCT<=0 THEN DCT=0.25:DPN=FN DMAXCELL():IF DPN>DPK THEN DPK=DPN
 25730   ' the meter of the black-out: it fills while a drone's beam is on John (faster with two), and empties again when he is out of it
+25735   BMO=BF
 25740   IF MODE<>5 THEN
 25750     IF BF THEN BL=MIN(1,BL+(0.2+0.6*BI)*DT) ELSE BL=MAX(0,BL-0.3*DT)
 25760     IF BL>=1 AND (MODE=0 OR MODE=1) THEN CALL BLACKOUT
@@ -1434,11 +1435,11 @@
 28050   IF S=2 THEN CALL SND(6)
 28060   IF S=3 THEN CALL SND(7)
 28070 END PROC
-28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BF) a shrill, unnerving tone sounds on channel 7, louder and higher the nearer he is to collapsing (BL), until he loses consciousness;
+28100 ' the voices of the beam (owner, 2026-11-29): while a beam is on John (BMO, the BF of DRONESIM) a shrill, unnerving tone sounds on channel 7, louder and higher the nearer he is to collapsing (BL), until he loses consciousness;
 28102 ' the camera drone has a voice on channel 8 (CWS): 1 a beam holds on it: a wail that rises; 2 it falls: the wail sinks; 3 it lies on the ground: garbled noises (random pitches, dropouts) that die away in four seconds
 28110 PROC ALARM(DT)
 28120   LOCAL K,T,CT,S,V
-28130   T=0:IF BF AND MODE<>5 THEN T=0.22+0.2*BL
+28130   T=0:IF BMO AND MODE<>5 THEN T=0.22+0.2*BL
 28140   SVOL=SVOL+(T-SVOL)*MIN(1,10*DT):IF SVOL<0.005 THEN SVOL=0
 28150   VOLUME 7,SVOL:PITCH 7,2300+1500*BL
 28160   CT=0
@@ -1964,7 +1965,7 @@
 36780     IF C$="chunks" THEN CALL CHUNKSTAT(JX,JY)
 36790     IF C$="sweep" THEN CALL SWEEPCAM(VAL(W$(1)),VAL(W$(2)))
 36800     IF C$="state" THEN
-36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS;" shlt=";SHLT;" cmr=";INT(CMRL);" cws=";CWS
+36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS;" shlt=";SHLT;" cmr=";INT(CMRL);" cws=";CWS;" svol=";INT(SVOL*100);" bmo=";BMO
 36820     END IF
 36821     IF C$="catch" THEN TQ=VAL(W$(1)):PROT=0:DRX(TQ)=JX+VAL(W$(2)):DRY(TQ)=JY:DRM(TQ)=3:DRI(TQ)=0:DRL(TQ)=0:DSX(TQ)=JX:DSY(TQ)=JY:DRBM(TQ)=1:DRZ(TQ)=FN HT(JX,JY)+190
 36822     IF C$="scanat" THEN PROT=0:DRM(0)=1:DRBM(0)=1:DRTM(0)=60:DRX(0)=JX-300*COS(GT*0.5):DRY(0)=JY-300*SIN(GT*0.7)
@@ -2040,7 +2041,7 @@
 38180 ' the limit John and the bicycle are kept inside (far away: the world is made of chunks as you go, see CHUNKS); TYW = -1: a tree gets a random yaw
 38190 WLIM=50000:TYW=-1:WZ=-12:MTLIM=120:SLLIM=22:WSTAND=45
 38200 ' the bicycle without a rider: it rolls on upright for WFALL seconds, then falls over and slides on its side (deceleration WSLIDE units a second squared); XON / XFR: tilt on
-38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
+38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
