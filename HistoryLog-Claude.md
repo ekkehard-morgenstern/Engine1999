@@ -13,7 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **Lamps only on the camera drone's floor, the drone's own light goes off (2026-11-29, owner)**: `demos/1987.bas`: `HLF(K)` (floor of lamp K, `M3D("HOUSELAMP",K,3,...)`), `HOUSELIGHT` lights a lamp only when the camera drone is on its floor (above 70 units over the base = upper floor); `CAMLIGHT` keeps the drone's own lamp (`M3D LAMP 3`) off while a house lamp is lit (`HLUN>0`). Tests: `game1987test.sh` (see below).
+- **House lamps stay off by day (2026-11-29, owner)**: `demos/1987.bas` `HOUSELIGHT`: lamps light only when the daylight `DAYA` is below 0.6 (off again above 0.7, flag `HLNI`); `game1987test.sh` test 26 runs at 23:00 (lit) and at 12:00 (`hlun` 0). Test run EXIT 0. `docs/1987.md` updated.
 
 ## Log
 
@@ -2737,3 +2737,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### a26ebdf — 2026-11-29 15:57:17 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
 16 files, +177/-28.
 - **The camera drone powers the lamps near it (2026-11-29, owner: "the camera drone could provide electricity to the lamps in its vicinity (radius perhaps 5 meters), so they would light up automatically")**: `house.c` / `house.h`: `house_lamps()` (lamps of the dresser, the bedside table and the desk without computer, recorded by `flamp()` while the detailed model is built into a scratch mesh; `fmap()` split out of `fbox()`; none for charred / missing pieces); `m3d.c` / `gfxops.[ch]`: `M3D("HOUSELAMP", n, k, stage)` (`GFXQ_M3DHOUSELAMP` 415); `bascomp.ebnf` + `make grammar`; `demos/1987.bas`: `HOUSELAMPS` (world places when a house is built), `HOUSELIGHT` (every house step: up to four lamps within 156 units of the camera drone get `M3D LAMP 4 .. 7` and a glowing shade, objects 524 .. 527 built in `BUILDLENS`; none while the camera drone lies), `HOUSEOFF`, play command `hlamp`, `house` prints `hln` / `hlun`; `game1987test.sh` test 26. Tests: `housetest1` 7465 / 0, `m3dtest1` 4346 / 0, `game1987test.sh` EXIT 0. Not seen in a window. Docs: `docs/1987.md`, `docs/world-subsystem.md`, `SESSION.md`.
+
+### 3909248 — 2026-11-29 16:07:21 +0100 — "Enterable houses (step 4, tweaks), implemented by Claude Code"
+4 files, +13/-9.
+- **Lamps only on the camera drone's floor, the drone's own light goes off (2026-11-29, owner)**: `demos/1987.bas`: `HLF(K)` (floor of lamp K, `M3D("HOUSELAMP",K,3,...)`), `HOUSELIGHT` lights a lamp only when the camera drone is on its floor (above 70 units over the base = upper floor); `CAMLIGHT` keeps the drone's own lamp (`M3D LAMP 3`) off while a house lamp is lit (`HLUN>0`). Tests: `game1987test.sh` (see below).

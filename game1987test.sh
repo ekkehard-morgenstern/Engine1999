@@ -864,7 +864,7 @@ fi
 if grep -q '^Error' $T/out; then echo "FAILED: the drone / house run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 # 26. the camera drone powers the lamps (owner, 2026-11-29): a lamp of the furniture lights up (M3D LAMP 4 .. 7 and its glowing shade) while the camera drone is within 5 m of it and goes out
 # when John (and the camera behind him) leaves; the lamps are read from the house's furniture (M3D("HOUSELAMP"))
-printf 'time 12\nfindhouse\nwait 1\nhlamp\nwait 2\nhouse\ngoto 0 -172 90\nwait 2\nhouse\nquit\n' > $T/play2
+printf 'time 23\nfindhouse\nwait 1\nhlamp\nwait 2\nhouse\ngoto 0 -172 90\nwait 2\nhouse\nquit\n' > $T/play2
 runplay
 ln=$(val hlamp 1 n)
 if [ -n "$ln" ]; then
@@ -874,6 +874,10 @@ if [ -n "$ln" ]; then
 else
     echo "FAILED: the lamp test printed nothing"; fail=$((fail+1))
 fi
+# by day the lamps stay off (they would not show)
+printf 'time 12\nfindhouse\nwait 1\nhlamp\nwait 2\nhouse\nquit\n' > $T/play2
+runplay
+expect "lamps: by day they stay off" "$(val house 1 hlun)" 0 0
 if grep -q '^Error' $T/out; then echo "FAILED: the lamp run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
