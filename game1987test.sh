@@ -904,6 +904,13 @@ runplay
 expect "finds: the house has places for finds" "$(val hfind 1 n)" 2 6
 expect "finds: one is picked up with E" "$(val inv 1 pk)" 1 3
 if grep -q '^Error' $T/out; then echo "FAILED: the door / find run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+# 29. stuck between two walls (owner, 2026-11-29): John in the open front doorway, 8 units into the thickness of the wall, walks sideways: the jambs stop him at the edge of the doorway (before, he slid
+# past it into the strip between the wall's faces and stuck there), and he can still go on into the house
+printf 'time 12\nfindhouse\nwait 1\nhwalk 90 4 6\nuse\nwait 0.3\nhdoor\nhwalk 90 12 6\nhwalk 90 3 4\nhwalk 0 30 3\nhwalk 90 10 6\nquit\n' > $T/play2
+runplay
+u0=$(val hdoor 1 u0)
+expect "jambs: John cannot slide sideways out of the doorway" "$(awk -v a="$(val hwalk 4 lx)" -v u="$u0" 'BEGIN { print a - u }')" -40 12
+expect "jambs: from the doorway he can still walk into the house" "$(val hwalk 5 ly)" 30 2000
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

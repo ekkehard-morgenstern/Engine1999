@@ -2404,6 +2404,11 @@ typedef struct { double x, y, z, lift, radius, height, step; int hit; } body_t;
 static bool in_passbox( const m3d_t* m, v3_t q ) {
     for ( int i=0; i < 4; ++i ) {
         const double* p = m->pbox[i];
+        if ( p[6] != 0.0 ) {                                   // turned box: the point goes into the box's own frame (about the middle of x and y)
+            double cx = ( p[0] + p[3] ) / 2, cy = ( p[1] + p[4] ) / 2, ca = cos( p[6] * 0.017453292519943295 ), sa = sin( p[6] * 0.017453292519943295 );
+            double dx = q.x - cx, dy = q.y - cy;
+            q.x = cx + dx * ca + dy * sa; q.y = cy - dx * sa + dy * ca;
+        }
         if ( p[3] > p[0] && q.x >= p[0] && q.x <= p[3] && q.y >= p[1] && q.y <= p[4] && q.z >= p[2] - 0.01 && q.z <= p[5] ) {
             return true;
         }
@@ -3191,6 +3196,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
                 return false;
             }
             for ( int k=0; k < 6; ++k ) { m->pbox[i1][k] = a[1+k]; }
+            m->pbox[i1][6] = NONE_VAL( a[7] ) ? 0.0 : a[7];
             return true;
         }
         case GFXOP_M3DZONE: {

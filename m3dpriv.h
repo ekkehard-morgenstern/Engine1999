@@ -154,7 +154,7 @@ struct _m3d_t {
     thing_t* things;
     lamp_t   lamps[M3D_MAXLAMPS];
     zone_t*  zones;    int nzones;
-    double   pbox[4][6];                    // M3D PASSBOX: boxes (x1, y1, z1, x2, y2, z2) in which solid surfaces do not push a body (x2 <= x1: off)
+    double   pbox[4][7];                    // M3D PASSBOX: boxes (x1, y1, z1, x2, y2, z2, angle) in which solid surfaces do not push a body (x2 <= x1: off); the box is turned by the angle (degrees) about its middle
     uint32_t pal[256];
     bool     havepal;
     int      vx, vy, vw, vh, scale, bw, bh;

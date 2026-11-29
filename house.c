@@ -753,6 +753,25 @@ static void column( const mb_t* b, int pw, int k, double full, double fl1, col_t
     if ( rr2 < d * 1.0 ) { c->mat = HM_CHAR; } else if ( rr3 < d * 0.6 ) { c->mat = HM_BRICK; }
 }
 
+// a wall face with the hole of the door to the garage or the extension (owner, 2026-11-29: the annex showed a wall when its door was open): the outer wall of the main house is the wall of the
+// annex inside, so the doorway is cut out of it (sides 1 and 3 only, the door's own picture and the closed door are the game's; the hole is hidden by the annex from outside)
+static void wfacecut( mb_t* b, int ds, int side, double plane, double a1, double a2, double z1, double z2, int mat, double off ) {
+    const house_t* h = b->h;
+    for ( int i = 0; ( ds == 1 || ds == 3 ) && i < h->nwin; ++i ) {
+        const hwin_t* w = &h->win[i];
+        if ( w->floor != 0 || w->kind != 3 || w->side != ds ) { continue; }
+        double c1 = w->pos - w->w / 2, c2 = w->pos + w->w / 2, zl = h->flz[0] + w->sill, zh = h->flz[0] + w->head;
+        if ( c2 <= a1 || c1 >= a2 || zh <= z1 || zl >= z2 ) { continue; }
+        double lo = fmax( c1, a1 ), hi = fmin( c2, a2 );
+        if ( lo > a1 ) { wface( b, side, plane, a1, lo, z1, z2, mat, off ); }
+        if ( hi < a2 ) { wface( b, side, plane, hi, a2, z1, z2, mat, off ); }
+        if ( zl > z1 ) { wface( b, side, plane, lo, hi, z1, zl, mat, off ); }
+        if ( zh < z2 ) { wface( b, side, plane, lo, hi, zh, z2, mat, off ); }
+        return;
+    }
+    wface( b, side, plane, a1, a2, z1, z2, mat, off );
+}
+
 // one outer wall (side 0 .. 3) of a box from lo to hi along the wall, to the height full, seen from outside; pw numbers the wall for the hash; the thickness 3.5 dm
 static void wall_run( mb_t* b, int side, double plane, double lo, double hi, double full, double fl1, int pw ) {
     double d = b->d;
@@ -771,14 +790,14 @@ static void wall_run( mb_t* b, int side, double plane, double lo, double hi, dou
         while ( j + 1 < nc && c[j + 1].top == c[k].top && c[j + 1].mat == c[k].mat ) { ++j; }
         double a1 = single ? lo : lo + k * 10.0, a2 = single ? hi : fmin( hi, lo + ( j + 1 ) * 10.0 ), zt = c[k].top;
         int mat = c[k].mat;
-        wface( b, side, plane, a1, a2, -HOUSE_SKIRT, zt, mat, 0 );          // (down into the ground: the base z is the door front's highest point - 2, the site slopes by at most 60 units)
+        wfacecut( b, side, side, plane, a1, a2, -HOUSE_SKIRT, zt, mat, 0 );          // (down into the ground: the base z is the door front's highest point - 2, the site slopes by at most 60 units)
         if ( d > 0.3 ) {                                                       // seen from above and from inside once the roof is open
             double p[4][3];
             double t0 = plane, t1 = plane + ( side == 0 || side == 2 ? 3.5 : -3.5 );
             if ( side < 2 ) { double q[4][3] = { { a1, t0, zt }, { a2, t0, zt }, { a2, t1, zt }, { a1, t1, zt } }; memcpy( p, q, sizeof(p) ); }
             else            { double q[4][3] = { { t0, a1, zt }, { t0, a2, zt }, { t1, a2, zt }, { t1, a1, zt } }; memcpy( p, q, sizeof(p) ); }
             quad( b, p, 0, 0, 1, mat );
-            wface( b, side ^ 1, plane + ( side == 0 || side == 2 ? 3.5 : -3.5 ), a1, a2, 0, zt, mat, 0 );
+            wfacecut( b, side, side ^ 1, plane + ( side == 0 || side == 2 ? 3.5 : -3.5 ), a1, a2, 0, zt, mat, 0 );
         }
         // the ends: only where the neighbour is lower
         if ( k > 0 && c[k - 1].top < zt ) {
