@@ -78,13 +78,23 @@ typedef struct {
     GLint apos;
 } skyprog_t;
 
+typedef struct {                                // the sky's discs (sun, moon, stars): the sky's uniforms for the cover test, and per vertex the place, the disc's own coordinates and colours
+    GLint yaw, f, cx, cy, roll, horizon, rep, shift, size, tex, cov;
+    GLint apos, aloc, acol, adark, alit;
+} bodyprog_t;
+#define BFLOATS 15                              // x y (clip), lx ly (in radii), r g b halo, r g b a (dark), lx ly lz (the light)
+
 typedef struct {
     SDL_Window*   win;
     SDL_GLContext ctx;
     glapi_t       gl;
-    GLuint        prog, skyprog;
+    GLuint        prog, skyprog, bodyprog;
     prog_t        pu;
     skyprog_t     su;
+    bodyprog_t    bu;
+    GLuint        bodyvbo;
+    skyspr_t*     spr;                          // the sky's discs of a frame
+    float*        bvb;                          // their vertices
     GLuint        fbo, colortex, depthrb;
     GLuint        msfbo, mscolor, msdepth;      // full-scene antialiasing: the frame is drawn into multisampled buffers and resolved into fbo
     int           want;                         // the samples asked for (M3D MSAA) when the buffers were made
@@ -182,6 +192,38 @@ static const char* const fs_sky =
     "    float row = u_size.y - 1.0 - r;\n"
     "    float i = floor( texture2D( u_tex, vec2( ( tu + 0.5 ) / u_size.x, ( row + 0.5 ) / u_size.y ) ).r * 255.0 + 0.5 );\n"
     "    gl_FragColor = vec4( texture2D( u_pal, vec2( ( i + 0.5 ) / 256.0, 0.5 ) ).rgb * u_amb, i < 0.5 ? 0.0 : 1.0 );\n"
+    "}\n";
+
+static const char* const vs_body =
+    "#version 120\n"
+    "attribute vec2 a_pos, a_loc; attribute vec4 a_col, a_dark; attribute vec3 a_lit;\n"
+    "varying vec2 v_loc; varying vec4 v_col, v_dark; varying vec3 v_lit;\n"
+    "void main() { gl_Position = vec4( a_pos, 0.0, 1.0 ); v_loc = a_loc; v_col = a_col; v_dark = a_dark; v_lit = a_lit; }\n";
+
+// a disc lit on the side of its light (the moon's phases), a halo mixed half and half; the sky picture's cover colours (clouds) hide it (looked up as in fs_sky)
+static const char* const fs_body =
+    "#version 120\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform float u_yaw, u_f, u_cx, u_cy, u_roll, u_horizon, u_rep, u_shift;\n"
+    "uniform vec2 u_size, u_cov;\n"
+    "varying vec2 v_loc; varying vec4 v_col, v_dark; varying vec3 v_lit;\n"
+    "void main() {\n"
+    "    float r2 = dot( v_loc, v_loc ), a = 1.0;\n"
+    "    vec3 c;\n"
+    "    if ( r2 <= 1.0 ) {\n"
+    "        if ( dot( vec3( v_loc, sqrt( 1.0 - r2 ) ), v_lit ) > 0.0 ) c = v_col.rgb; else { if ( v_dark.a < 0.5 ) discard; c = v_dark.rgb; }\n"
+    "    } else if ( v_col.a > 1.0 && r2 < v_col.a * v_col.a ) { c = v_col.rgb; float t = ( sqrt( r2 ) - 1.0 ) / ( v_col.a - 1.0 ); a = 0.5 * ( 1.0 - t * t ); } else discard;\n"
+    "    if ( u_cov.x >= 0.0 ) {\n"
+    "        float dx = gl_FragCoord.x - u_cx, dy = u_cy - gl_FragCoord.y;\n"
+    "        float dx0 = dx * cos( u_roll ) + dy * sin( u_roll ), dy0 = -dx * sin( u_roll ) + dy * cos( u_roll );\n"
+    "        float ang = ( u_yaw - degrees( atan( dx0 / u_f ) ) ) / 360.0;\n"
+    "        ang -= floor( ang );\n"
+    "        float tu = floor( mod( ang * u_size.x * u_rep, u_size.x ) );\n"
+    "        float r = clamp( float( int( u_horizon - ( u_cy - dy0 ) + u_shift ) ), 0.0, u_size.y - 1.0 );\n"
+    "        float i = floor( texture2D( u_tex, vec2( ( tu + 0.5 ) / u_size.x, ( u_size.y - 1.0 - r + 0.5 ) / u_size.y ) ).r * 255.0 + 0.5 );\n"
+    "        if ( i >= u_cov.x && i <= u_cov.y ) discard;\n"
+    "    }\n"
+    "    gl_FragColor = vec4( c, a );\n"
     "}\n";
 
 static GLuint make_shader( gl_t* g, GLenum type, const char* src ) {
@@ -350,7 +392,8 @@ static void* gl_create( m3d_t* m ) {
     }
     g->prog = make_program( g, vs_obj, fs_obj );
     g->skyprog = make_program( g, vs_sky, fs_sky );
-    if ( g->prog == 0 || g->skyprog == 0 ) {
+    g->bodyprog = make_program( g, vs_body, fs_body );
+    if ( g->prog == 0 || g->skyprog == 0 || g->bodyprog == 0 ) {
         gl_destroy( m, g );
         return 0;
     }
@@ -393,6 +436,16 @@ static void* gl_create( m3d_t* m ) {
     s->tex = gl->GetUniformLocation( g->skyprog, "u_tex" );
     s->pal = gl->GetUniformLocation( g->skyprog, "u_pal" );
     s->apos = gl->GetAttribLocation( g->skyprog, "a_pos" );
+    {
+        bodyprog_t* b = &g->bu;
+        GLuint bp = g->bodyprog;
+        b->yaw = gl->GetUniformLocation( bp, "u_yaw" ); b->f = gl->GetUniformLocation( bp, "u_f" ); b->cx = gl->GetUniformLocation( bp, "u_cx" );
+        b->cy = gl->GetUniformLocation( bp, "u_cy" ); b->roll = gl->GetUniformLocation( bp, "u_roll" ); b->horizon = gl->GetUniformLocation( bp, "u_horizon" );
+        b->rep = gl->GetUniformLocation( bp, "u_rep" ); b->shift = gl->GetUniformLocation( bp, "u_shift" ); b->size = gl->GetUniformLocation( bp, "u_size" );
+        b->tex = gl->GetUniformLocation( bp, "u_tex" ); b->cov = gl->GetUniformLocation( bp, "u_cov" );
+        b->apos = gl->GetAttribLocation( bp, "a_pos" ); b->aloc = gl->GetAttribLocation( bp, "a_loc" ); b->acol = gl->GetAttribLocation( bp, "a_col" );
+        b->adark = gl->GetAttribLocation( bp, "a_dark" ); b->alit = gl->GetAttribLocation( bp, "a_lit" );
+    }
     if ( p->apos < 0 || p->auv < 0 || s->apos < 0 ) {
         gl_destroy( m, g );
         return 0;
@@ -418,6 +471,7 @@ static void* gl_create( m3d_t* m ) {
     gl->TexImage2D( GL_TEXTURE_2D, 0, GL_LUMINANCE, 256, 1, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, ident );
     gl->GenBuffers( 1, &g->vbo );
     gl->GenBuffers( 1, &g->skyvbo );
+    gl->GenBuffers( 1, &g->bodyvbo );
     static const GLfloat tri[6] = { -1, -1, 3, -1, -1, 3 };
     gl->BindBuffer( GL_ARRAY_BUFFER, g->skyvbo );
     gl->BufferData( GL_ARRAY_BUFFER, sizeof(tri), tri, GL_STATIC_DRAW );
@@ -455,6 +509,8 @@ static void gl_destroy( m3d_t* m, void* rd ) {
             if ( g->skyvbo != 0 ) { gl->DeleteBuffers( 1, &g->skyvbo ); }
             if ( g->prog != 0 ) { gl->DeleteProgram( g->prog ); }
             if ( g->skyprog != 0 ) { gl->DeleteProgram( g->skyprog ); }
+            if ( g->bodyprog != 0 ) { gl->DeleteProgram( g->bodyprog ); }
+            if ( g->bodyvbo != 0 ) { gl->DeleteBuffers( 1, &g->bodyvbo ); }
         }
         SDL_GL_MakeCurrent( g->win, 0 );
     }
@@ -466,7 +522,7 @@ static void gl_destroy( m3d_t* m, void* rd ) {
         }
     }
     free( g->gobjs );
-    free( g->tris ); free( g->vb ); free( g->rgba ); free( g->out );
+    free( g->tris ); free( g->vb ); free( g->rgba ); free( g->out ); free( g->spr ); free( g->bvb );
     free( g );
 }
 
@@ -906,6 +962,65 @@ static double gl_now_ms( void ) {
     return (double) ts.tv_sec * 1000.0 + (double) ts.tv_nsec * 1.0e-6;
 }
 
+
+// the sun, the moon and the stars (m3d_sky_sprites(), as the software renderer draws them): a quad per disc, the disc's own coordinates in radii; drawn over the sky and under the world
+static void draw_sky_sprites( gl_t* g, const m3d_t* m, const cam_t* c, int W, int H, double horizon ) {
+    glapi_t* gl = &g->gl;
+    bool any = m->slevel > 0.0;
+    for ( int k = 0; k < M3D_MAXBODIES; ++k ) { if ( m->body[k].on ) { any = true; } }
+    if ( !any || g->bodyprog == 0 ) { return; }
+    int cap = M3D_MAXSTARS + M3D_MAXBODIES;
+    if ( g->spr == 0 ) { g->spr = (skyspr_t*) calloc( (size_t) cap, sizeof(skyspr_t) ); }
+    if ( g->bvb == 0 ) { g->bvb = (float*) calloc( (size_t) cap * 6U * BFLOATS, sizeof(float) ); }
+    if ( g->spr == 0 || g->bvb == 0 ) { return; }
+    int n = m3d_sky_sprites( m, c->f, c->cx, c->cy, c->r, c->up, c->fw, W, H, g->spr, cap );
+    if ( n == 0 ) { return; }
+    float* v = g->bvb;
+    for ( int i = 0; i < n; ++i ) {
+        const skyspr_t* p = &g->spr[i];
+        double ext = p->rpx * ( p->halo > 1.0 ? p->halo : 1.0 ), le = ext / p->rpx;
+        uint32_t lc = m->pal[ (uint8_t) p->col ], dc = p->dark >= 0 ? m->pal[ (uint8_t) p->dark ] : 0;
+        static const int cx[6] = { -1, 1, 1, -1, 1, -1 }, cy[6] = { -1, -1, 1, -1, 1, 1 };
+        for ( int k = 0; k < 6; ++k ) {
+            double px = p->sx + cx[k] * ext, py = p->sy + cy[k] * ext;      // (pixels, y down; the picture is drawn upside down, so y down is the clip space's y up)
+            *v++ = (float)( px / W * 2.0 - 1.0 ); *v++ = (float)( py / H * 2.0 - 1.0 );
+            *v++ = (float)( cx[k] * le ); *v++ = (float)( -cy[k] * le );
+            *v++ = (float)( ( lc >> 16 ) & 255U ) / 255.0f; *v++ = (float)( ( lc >> 8 ) & 255U ) / 255.0f; *v++ = (float)( lc & 255U ) / 255.0f; *v++ = (float) p->halo;
+            *v++ = (float)( ( dc >> 16 ) & 255U ) / 255.0f; *v++ = (float)( ( dc >> 8 ) & 255U ) / 255.0f; *v++ = (float)( dc & 255U ) / 255.0f; *v++ = p->dark >= 0 ? 1.0f : 0.0f;
+            *v++ = (float) p->lx; *v++ = (float) p->ly; *v++ = (float) p->lz;
+        }
+    }
+    const bodyprog_t* b = &g->bu;
+    const tex_t* sky = tex_get( m, m->skytex );
+    gl->UseProgram( g->bodyprog );
+    bool cover = sky != 0 && m->scov1 >= 0;
+    if ( cover ) {
+        gl->ActiveTexture( GL_TEXTURE0 );
+        bind_texture( g, m, m->skytex );
+        gl->Uniform1i( b->tex, 0 );
+        gl->Uniform2f( b->size, (GLfloat) sky->w, (GLfloat) sky->h );
+    }
+    gl->Uniform2f( b->cov, cover ? (GLfloat) m->scov1 : -1.0f, cover ? (GLfloat) m->scov2 : -1.0f );
+    gl->Uniform1f( b->yaw, (GLfloat)( m->yaw - m->skyturn ) ); gl->Uniform1f( b->f, (GLfloat) c->f ); gl->Uniform1f( b->cx, (GLfloat) c->cx ); gl->Uniform1f( b->cy, (GLfloat) c->cy );
+    gl->Uniform1f( b->roll, (GLfloat)( m->roll * DEG2RAD ) ); gl->Uniform1f( b->horizon, (GLfloat) horizon ); gl->Uniform1f( b->rep, (GLfloat) m->skyrep ); gl->Uniform1f( b->shift, (GLfloat) m->skyshift );
+    gl->Enable( GL_BLEND );
+    gl->BlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+    gl->BindBuffer( GL_ARRAY_BUFFER, g->bodyvbo );
+    gl->BufferData( GL_ARRAY_BUFFER, (GLsizeiptr)( (size_t) n * 6U * BFLOATS * sizeof(float) ), g->bvb, GL_STREAM_DRAW );
+    GLsizei st = BFLOATS * (GLsizei) sizeof(float);
+    const GLint at[5] = { b->apos, b->aloc, b->acol, b->adark, b->alit };
+    const int asz[5] = { 2, 2, 4, 4, 3 }, aof[5] = { 0, 2, 4, 8, 12 };
+    for ( int k = 0; k < 5; ++k ) {
+        if ( at[k] < 0 ) { continue; }
+        gl->EnableVertexAttribArray( (GLuint) at[k] );
+        gl->VertexAttribPointer( (GLuint) at[k], asz[k], GL_FLOAT, GL_FALSE, st, (const void*)( (size_t) aof[k] * sizeof(float) ) );
+    }
+    gl->DrawArrays( GL_TRIANGLES, 0, n * 6 );
+    for ( int k = 0; k < 5; ++k ) { if ( at[k] >= 0 ) { gl->DisableVertexAttribArray( (GLuint) at[k] ); } }
+    gl->BindBuffer( GL_ARRAY_BUFFER, 0 );
+    gl->Disable( GL_BLEND );
+}
+
 static const void* gl_render( m3d_t* m, void* rd ) {
     gl_t* g = (gl_t*) rd;
     glapi_t* gl = &g->gl;
@@ -976,7 +1091,7 @@ static const void* gl_render( m3d_t* m, void* rd ) {
         bind_texture( g, m, m->skytex );
         gl->Uniform1i( s->tex, 0 );
         gl->Uniform1i( s->pal, 1 );
-        gl->Uniform1f( s->yaw, (GLfloat) m->yaw );
+        gl->Uniform1f( s->yaw, (GLfloat)( m->yaw - m->skyturn ) );
         gl->Uniform1f( s->f, (GLfloat) c.f );
         gl->Uniform1f( s->cx, (GLfloat) c.cx );
         gl->Uniform1f( s->horizon, (GLfloat) horizon );
@@ -993,6 +1108,8 @@ static const void* gl_render( m3d_t* m, void* rd ) {
         gl->DisableVertexAttribArray( (GLuint) s->apos );
         gl->BindBuffer( GL_ARRAY_BUFFER, 0 );
     }
+
+    draw_sky_sprites( g, m, &c, W, H, horizon );
 
     // the world
     double zfar = m->far > 0 ? m->far * 1.01 + 10.0 : 40000.0;

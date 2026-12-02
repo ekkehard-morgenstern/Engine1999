@@ -152,7 +152,7 @@ static const gfxcmd_t cmds[] = {
     { "M3D", "VIEW", GFXOP_M3DVIEW, "nnnnoo", 0, false },
     { "M3D", "FOG", GFXOP_M3DFOG, "noo", 0, false },
     { "M3D", "FAR", GFXOP_M3DFAR, "n", 0, false },
-    { "M3D", "SKY", GFXOP_M3DSKY, "noo", 0, false },
+    { "M3D", "SKY", GFXOP_M3DSKY, "nooo", 0, false },
     { "M3D", "COLORMAP", GFXOP_M3DCOLORMAP, "", 0, false },
     { "M3D", "RENDER", GFXOP_M3DRENDER, "", 0, false },
     { "M3D", "OBJECT", GFXOP_M3DOBJECT, "noo", 0, false },
@@ -185,6 +185,9 @@ static const gfxcmd_t cmds[] = {
     { "M3D", "HOUSEPIC", GFXOP_M3DHOUSEPIC, "nn", 0, false },
     { "M3D", "HOUSEINT", GFXOP_M3DHOUSEINT, "nnnnoo", 0, false },
     { "M3D", "PASSBOX", GFXOP_M3DPASSBOX, "nnnnnnno", 0, false },
+    { "M3D", "SKYBODY", GFXOP_M3DSKYBODY, "nnnnnoooooo", 0, false },
+    { "M3D", "STAR", GFXOP_M3DSTAR, "nnnn", 0, false },
+    { "M3D", "STARS", GFXOP_M3DSTARS, "nnnooo", 0, false },
     { "M3D", "AMBIENT", GFXOP_M3DAMBIENT, "n", 0, false },
     { "M3D", "SUN", GFXOP_M3DSUN, "nnnooo", 0, false },
     { "M3D", "TEXLOAD", GFXOP_M3DTEXLOAD, "nsW", "PALETTE", false },       // (written M3D TEXTURE LOAD: the compiler turns the two words into this one)

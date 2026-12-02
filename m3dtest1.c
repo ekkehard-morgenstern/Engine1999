@@ -408,6 +408,53 @@ static void test_roll( void ) {
     CHECK( PX( fb, 80, 89 ) == below && PX( fb, 80, 10 ) == above );
 }
 
+static void test_sky( void ) {
+    fresh();
+    CHECK( op( GFXOP_M3DCAMERA, 4, 0.0, 0.0, 20.0, 0.0 ) );                          // looking east: north is on the left, south on the right
+    const uint8_t* fb = shot();
+    uint8_t sky = PX( fb, 80, 26 );
+    // a disc 3 degrees wide, 16.7 degrees up in the east: lit from the south (the right), dark on the left (a half moon)
+    CHECK( op( GFXOP_M3DSKYBODY, 10, 0.0, 1.0, 0.0, 0.3, 3.0, 200.0, 100.0, 0.0, -1.0, 0.0 ) );
+    fb = shot();
+    CHECK( PX( fb, 82, 26 ) == 200 && PX( fb, 77, 26 ) == 100 );
+    CHECK( op( GFXOP_M3DSKYBODY, 7, 0.0, 1.0, 0.0, 0.3, 3.0, 200.0, -1.0 ) );              // no light given: lit all over
+    fb = shot();
+    CHECK( PX( fb, 82, 26 ) == 200 && PX( fb, 77, 26 ) == 200 );
+    CHECK( op( GFXOP_M3DSKYBODY, 10, 0.0, 1.0, 0.0, 0.3, 3.0, 200.0, -1.0, 0.0, -1.0, 0.0 ) );   // the dark side not drawn: the sky shows through
+    fb = shot();
+    CHECK( PX( fb, 82, 26 ) == 200 && PX( fb, 77, 26 ) == sky );
+    CHECK( op( GFXOP_M3DSKYBODY, 5, 0.0, 0.0, 0.0, 0.0, 1.0 ) );                         // off
+    fb = shot();
+    CHECK( PX( fb, 82, 26 ) == sky );
+    CHECK( !op( GFXOP_M3DSKYBODY, 5, 8.0, 1.0, 0.0, 0.0, 1.0 ) && !op( GFXOP_M3DSKYBODY, 5, 0.0, 1.0, 0.0, 0.0, 0.0 ) );
+    // a star of magnitude -1 at right ascension 90 and declination 20, seen from the north pole at sidereal time 0: 20 degrees up in the east
+    CHECK( op( GFXOP_M3DSTAR, 4, 0.0, 90.0, 20.0, -1.0 ) );
+    CHECK( op( GFXOP_M3DSTARS, 4, 90.0, 0.0, 1.0, 16.0 ) );
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == 31 );                                                     // the brightest of the 16 shades from 16
+    CHECK( op( GFXOP_M3DSTARS, 3, 90.0, 180.0, 1.0 ) );                                   // twelve hours later it is in the west, behind the camera
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == sky );
+    CHECK( op( GFXOP_M3DSTARS, 4, 90.0, 0.0, 0.0, 16.0 ) );                              // level 0: no stars
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == sky );
+    CHECK( op( GFXOP_M3DSTAR, 4, 0.0, 90.0, 20.0, 99.0 ) && op( GFXOP_M3DSTARS, 4, 90.0, 0.0, 1.0, 16.0 ) );   // removed
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == sky );
+    // clouds: the sky picture's colour 50 covers the stars and bodies
+    CHECK( op( GFXOP_M3DSTAR, 4, 0.0, 90.0, 20.0, -1.0 ) && op( GFXOP_M3DSKY, 1, 3.0 ) && op( GFXOP_M3DSTARS, 3, 90.0, 0.0, 0.0 ) );
+    fb = shot();
+    uint8_t cl = PX( fb, 80, 20 );
+    CHECK( op( GFXOP_M3DSTARS, 6, 90.0, 0.0, 1.0, 16.0, 50.0, 50.0 ) );
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == cl );
+    CHECK( op( GFXOP_M3DSTARS, 4, 90.0, 0.0, 1.0, 16.0 ) );
+    fb = shot();
+    CHECK( PX( fb, 80, 20 ) == 31 );
+    CHECK( op( GFXOP_M3DSKY, 4, 3.0, 1.0, 0.0, 45.0 ) );                                 // the sky picture turned
+    CHECK( !op( GFXOP_M3DSTAR, 4, 0.0, 0.0, 91.0, 1.0 ) && !op( GFXOP_M3DSTARS, 3, 91.0, 0.0, 1.0 ) && !op( GFXOP_M3DSTARS, 3, 0.0, 0.0, 1.5 ) );
+}
+
 static void test_switch( void ) {
     fresh();
     memset( &fk, 0, sizeof(fk) );
@@ -476,6 +523,7 @@ int main( void ) {
         return 1;
     }
     test_roll();
+    test_sky();
     // -- a wall in front: the picture, the sky, the floor --------------------------------------------------------------------------
     fresh();
     CHECK( op( GFXOP_M3DOBJECT, 1, 2.0 ) );

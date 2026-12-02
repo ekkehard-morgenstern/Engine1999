@@ -49,6 +49,7 @@ typedef struct {
     uint8_t  haze[16][256];     // the fog of a haze color: haze[k][i] = the palette color nearest to color i mixed with the haze color by k / 15 (made when first needed)
     int      haze_for;          // the palette index of the haze color the table was made for (-1: none)
     uint8_t* blend;
+    skyspr_t* spr;              // the sky's discs of a frame (made at the first one)
     uint8_t* ablend[32];        // translucency tables for palette entries with an alpha of their own (index = alpha / 8, made when first needed)
     uint8_t* fb;
     float*   zb;
@@ -282,7 +283,7 @@ static void draw_sky_bg( rc_t* c ) {
             for ( int x=0; x < c->W; ++x ) {
                 double dx = x + 0.5 - c->cx, dy = c->cy - ( y + 0.5 );
                 double dx0 = dx * cr + dy * sr, dy0 = -dx * sr + dy * cr;
-                double ang = ( m->yaw - atan( dx0 / c->f ) / DEG2RAD ) / 360.0;
+                double ang = ( m->yaw - m->skyturn - atan( dx0 / c->f ) / DEG2RAD ) / 360.0;
                 ang -= floor( ang );
                 int tu = (int) fmod( ang * tx->w * m->skyrep, (double) tx->w );
                 int row = tx->h - 1 - iclamp( (int)( c->horizon - ( c->cy - dy0 ) + m->skyshift ), 0, tx->h - 1 );
@@ -292,13 +293,75 @@ static void draw_sky_bg( rc_t* c ) {
         return;
     }
     for ( int x=0; x < c->W; ++x ) {
-        double ang = ( m->yaw - atan( ( x + 0.5 - c->cx ) / c->f ) / DEG2RAD ) / 360.0;
+        double ang = ( m->yaw - m->skyturn - atan( ( x + 0.5 - c->cx ) / c->f ) / DEG2RAD ) / 360.0;
         ang -= floor( ang );
         int tu = (int) fmod( ang * tx->w * m->skyrep, (double) tx->w );
         const uint8_t* colp = tx->col + (size_t) tu * (size_t) tx->h;
         for ( int y=0; y < c->H; ++y ) {
             int row = tx->h - 1 - iclamp( (int)( c->horizon - ( y + 0.5 ) + m->skyshift ), 0, tx->h - 1 );
             c->fb[ (size_t) y * (size_t) c->W + (size_t) x ] = cm[ colp[row] ];
+        }
+    }
+}
+
+// the palette index of the sky picture at a pixel (as draw_sky_bg finds it), -1 without a picture
+static int sky_texel( const rc_t* c, double px, double py ) {
+    const m3d_t* m = c->m;
+    const tex_t* tx = tex_get( m, m->skytex );
+    if ( tx == 0 ) { return -1; }
+    double cr = cos( m->roll * DEG2RAD ), sr = sin( m->roll * DEG2RAD );
+    double dx = px - c->cx, dy = c->cy - py;
+    double dx0 = dx * cr + dy * sr, dy0 = -dx * sr + dy * cr;
+    double ang = ( m->yaw - m->skyturn - atan( dx0 / c->f ) / DEG2RAD ) / 360.0;
+    ang -= floor( ang );
+    int tu = (int) fmod( ang * tx->w * m->skyrep, (double) tx->w );
+    int row = tx->h - 1 - iclamp( (int)( c->horizon - ( c->cy - dy0 ) + m->skyshift ), 0, tx->h - 1 );
+    return tx->col[ (size_t) tu * (size_t) tx->h + (size_t) row ];
+}
+
+// the sun, the moon and the stars (m3d_sky_sprites()): discs drawn over the sky picture, lit on the side of their light; a halo is mixed half and half, fading outward by an ordered dither; the sky picture's
+// cover colours (clouds) hide them
+static void draw_sky_sprites( rc_t* c ) {
+    m3d_t* m = c->m;
+    soft_t* s = c->s;
+    if ( m->slevel <= 0.0 ) {
+        bool any = false;
+        for ( int k = 0; k < M3D_MAXBODIES; ++k ) { if ( m->body[k].on ) { any = true; } }
+        if ( !any ) { return; }
+    }
+    if ( s->spr == 0 ) {
+        s->spr = (skyspr_t*) calloc( M3D_MAXSTARS + M3D_MAXBODIES, sizeof(skyspr_t) );
+        if ( s->spr == 0 ) { return; }
+    }
+    int n = m3d_sky_sprites( m, c->f, c->cx, c->cy, c->r, c->up, c->fw, c->W, c->H, s->spr, M3D_MAXSTARS + M3D_MAXBODIES );
+    bool cover = m->scov1 >= 0 && tex_get( m, m->skytex ) != 0;
+    for ( int i = 0; i < n; ++i ) {
+        const skyspr_t* p = &s->spr[i];
+        if ( p->halo > 1.0 ) { make_blend( m, s ); }
+        double ext = p->rpx * ( p->halo > 1.0 ? p->halo : 1.0 );
+        int x1 = (int) floor( p->sx - ext ), x2 = (int) ceil( p->sx + ext ), y1 = (int) floor( p->sy - ext ), y2 = (int) ceil( p->sy + ext );
+        if ( x1 < 0 ) { x1 = 0; }
+        if ( y1 < 0 ) { y1 = 0; }
+        if ( x2 > c->W - 1 ) { x2 = c->W - 1; }
+        if ( y2 > c->H - 1 ) { y2 = c->H - 1; }
+        for ( int y = y1; y <= y2; ++y ) {
+            for ( int x = x1; x <= x2; ++x ) {
+                double lx = ( x + 0.5 - p->sx ) / p->rpx, ly = ( p->sy - ( y + 0.5 ) ) / p->rpx, r2 = lx * lx + ly * ly;
+                uint8_t* fp = &c->fb[ (size_t) y * (size_t) c->W + (size_t) x ];
+                if ( r2 <= 1.0 ) {
+                    double z = sqrt( 1.0 - r2 );
+                    int col = lx * p->lx + ly * p->ly + z * p->lz > 0.0 ? p->col : p->dark;
+                    if ( col < 0 ) { continue; }
+                    if ( cover ) { int t = sky_texel( c, x + 0.5, y + 0.5 ); if ( t >= m->scov1 && t <= m->scov2 ) { continue; } }
+                    *fp = (uint8_t) col;
+                } else if ( p->halo > 1.0 && r2 < p->halo * p->halo && s->blend != 0 ) {
+                    static const uint8_t bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+                    double fade = ( sqrt( r2 ) - 1.0 ) / ( p->halo - 1.0 ); fade = 1.0 - fade * fade;                 // the halo fades outward: mixed half and half on that part of the pixels (ordered dither)
+                    if ( ( bayer[ ( y & 3 ) * 4 + ( x & 3 ) ] + 0.5 ) / 16.0 >= fade ) { continue; }
+                    if ( cover ) { int t = sky_texel( c, x + 0.5, y + 0.5 ); if ( t >= m->scov1 && t <= m->scov2 ) { continue; } }
+                    *fp = s->blend[ (size_t) *fp * 256U + (size_t) p->col ];
+                }
+            }
         }
     }
 }
@@ -851,6 +914,7 @@ static const void* soft_render( m3d_t* m, void* rd ) {
     m->drawn = 0;
     memset( m->cull, 0, sizeof(m->cull) );
     draw_sky_bg( &c );
+    draw_sky_sprites( &c );
     size_t np = (size_t) m->bw * (size_t) m->bh;
     for ( size_t i=0; i < np; ++i ) {
         s->zb[i] = 1.0e30f;
@@ -927,7 +991,7 @@ static void soft_destroy( m3d_t* m, void* rd ) {
     (void) m;
     soft_t* s = (soft_t*) rd;
     if ( s != 0 ) {
-        free( s->fb ); free( s->zb ); free( s->blend ); free( s->tz ); free( s->td );
+        free( s->fb ); free( s->zb ); free( s->blend ); free( s->spr ); free( s->tz ); free( s->td );
         free( s );
     }
 }

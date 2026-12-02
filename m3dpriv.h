@@ -148,6 +148,23 @@ typedef struct {
 
 struct _tjobs;                              // the asynchronous ground jobs and their worker thread (m3d.c)
 
+// the sky's bodies and stars (M3D SKYBODY, M3D STAR, M3D STARS; drawn after the sky picture and before the world, not darkened by the daylight)
+#define M3D_MAXBODIES   8
+#define M3D_MAXSTARS    1024
+typedef struct {
+    bool   on, lit;                         // lit: a light direction was given (the side away from it is the dark colour, or not drawn)
+    double x, y, z;                         // the direction from the eye (unit; the world's x east, y north, z up)
+    double rad, halo;                       // the radius in degrees; the halo's radius in radii (0 or > 1: a ring mixed half and half with the colour)
+    double lx, ly, lz;                      // the direction toward the light (unit)
+    int    col, dark;                       // palette indices of the lit and the dark side (dark -1: not drawn)
+} skybody_t;
+// one thing to draw on the sky: a disc at a place of the picture (shared by both renderers, m3d_sky_sprites())
+typedef struct {
+    double sx, sy, rpx, halo;               // the middle in pixels (x right, y down), the radius in pixels, the halo in radii (0: none)
+    double lx, ly, lz;                      // the light in the disc's own frame (x right, y up, z toward the eye); (0, 0, 1) fully lit
+    int    col, dark;
+} skyspr_t;
+
 struct _m3d_t {
     tex_t*   texs;
     obj_t*   objs;     int nobjs;
@@ -168,7 +185,12 @@ struct _m3d_t {
     int      hazecol;                       // M3D FOG d, haze: the palette index the fog fades to (-1: the fog darkens)
     const m3drend_t* hw;                       // the hardware renderer the host offered, or 0
     const m3drend_t* rend;  void* rdata;       // the renderer in use (m3dsoft.c: the software one)
-    int      skytex;  double skyrep, skyshift;
+    int      skytex;  double skyrep, skyshift, skyturn;     // skyturn: M3D SKY's 4th number, the picture turned by that many degrees
+    skybody_t body[M3D_MAXBODIES];
+    float    star[M3D_MAXSTARS][4];         // M3D STAR: the unit vector in the frame of the celestial equator (x to right ascension 0 h, z to the north pole), the magnitude (>= 90: none)
+    int      nstar;                         // one above the highest star set
+    double   slat, slst, slevel;            // M3D STARS: the latitude and the local sidereal time (degrees) that turn the stars, their brightness 0 .. 1 (0: none)
+    int      sramp, scov1, scov2;           // the palette index of the darkest of 16 star shades; the sky picture's indices scov1 .. scov2 cover the stars and bodies (clouds; -1: none)
     // the player
     double   x, y, z, yaw, pitch, roll, lift;
     double   radius, height, eye, step;
@@ -195,6 +217,9 @@ struct _m3d_t {
     int      top;                           // one above the highest object number in use (the loops stop there)
     unsigned presepoch;                     // counts the times a picture number got or lost its picture (the renderer's kept meshes group the triangles by that)
 };
+
+// the discs of the sky bodies and stars for a camera (eye frame r, up, fw; f, cx, cy in pixels of a W x H picture); the count (at most max)
+int m3d_sky_sprites( const m3d_t* m, double f, double cx, double cy, v3_t r, v3_t up, v3_t fw, int W, int H, skyspr_t* out, int max );
 
 // the palette index nearest to color i of the palette darkened to 'scale' (0 .. 1); used by the software color map and by the shaded terrain pictures
 int m3d_shade_index( const uint32_t* argb, int i, double scale );

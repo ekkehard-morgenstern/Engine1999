@@ -633,10 +633,10 @@ quit
 PLAY
 HOME=$T G1987_DAYLEN=60 G1987_HEADLESS=1 G1987_PLAY=$T/play timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1
 expect "day: noon is full daylight" "$(val state 1 amb)" 100 100
-expect "night: midnight is dark" "$(val state 2 amb)" 10 20
+expect "night: midnight is dark (the moon may add a little: 2026-12-02)" "$(val state 2 amb)" 10 25
 expect "dawn: 6 o'clock is in between" "$(val state 3 amb)" 25 80
 expect "dusk: 18 o'clock is in between" "$(val state 4 amb)" 25 80
-expect "night: 21 o'clock is dark" "$(val state 5 amb)" 10 20
+expect "night: 21 o'clock is dark" "$(val state 5 amb)" 10 25
 expect "lamp: off while John walks" "$(val state 5 lamp)" 0 0
 expect "lamp: off while John stands still on the bicycle (the dynamo gives nothing)" "$(val state 6 lamp)" 0 0
 expect "lamp: on while John rides in the dark" "$(val state 7 lamp)" -1 -1
@@ -812,7 +812,7 @@ printf "${P}quit\n" > $T/play2
 HOME=$T G1987_WORLD=$W G1987_WORLDSIZE=16 G1987_HEADLESS=1 G1987_DRONES=0 G1987_WAVE=1 G1987_PLAY=$T/play2 timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1
 nw=$(grep -c '^state .* wvs=[123] ' $T/out)
 expect "awareness: John waves at the camera when the player does nothing (samples in the wave)" "$nw" 1 100
-h0=$(val state 1 jh); h1=$(awk '$1=="state"{ for (i=2;i<=NF;i++) { split($i,a,"="); if (a[1]=="jh") v=a[2]; if (a[1]=="wvs") w=a[2] } } END { print v }' $T/out)
+h0=$(val state 1 jh); h1=$(awk '$1=="state"{ u=""; w=""; for (i=2;i<=NF;i++) { split($i,a,"="); if (a[1]=="jh") u=a[2]; if (a[1]=="wvs") w=a[2] } if (w=="0") v=u } END { print v }' $T/out)   # (the last sample in which he is not waving: since the real sun, 18 o'clock of the next day is already dusk, the camera light comes on and he may wave again)
 expect "awareness: and he turns back to his old heading" "$(awk -v a="$h0" -v b="$h1" 'BEGIN { d=(a-b)%360; if (d<0) d=-d; if (d>180) d=360-d; print d }')" 0 3
 if grep -q '^Error' $T/out; then echo "FAILED: the awareness run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
 # 23. the cellar (owner, 2026-11-29, step 4 part A): every house has one; the stairs down start in the hall under the stairs up (from the strip next to the landing), John walks down to the
@@ -909,8 +909,23 @@ if grep -q '^Error' $T/out; then echo "FAILED: the door / find run stopped with:
 printf 'time 12\nfindhouse\nwait 1\nhwalk 90 4 6\nuse\nwait 0.3\nhdoor\nhwalk 90 12 6\nhwalk 90 3 4\nhwalk 0 30 3\nhwalk 90 10 6\nquit\n' > $T/play2
 runplay
 u0=$(val hdoor 1 u0)
-expect "jambs: John cannot slide sideways out of the doorway" "$(awk -v a="$(val hwalk 4 lx)" -v u="$u0" 'BEGIN { print a - u }')" -40 12
+# (he is not in the wall's strip (0 < ly < 13) beside the doorway (more than 16 units from its middle): the jamb stops him there or pushes him into the room)
+expect "jambs: John cannot slide sideways into the wall beside the doorway" "$(awk -v a="$(val hwalk 4 lx)" -v b="$(val hwalk 4 ly)" -v u="$u0" 'BEGIN { d = a - u; if (d < 0) d = -d; print ( d > 16 && b > 0 && b < 13 ) ? 1 : 0 }')" 0 0
 expect "jambs: from the doorway he can still walk into the house" "$(val hwalk 5 ly)" 30 2000
+if [ -n "$G1987_TESTDEBUG" ]; then grep -E '^(hwalk|hdoor|findhouse)' $T/out; fi
+# 30. the sky (owner, 2026-12-02): the sun rises in the east, stands in the south at noon (about 37 degrees high on 4 October at 50 degrees north) and sets in the west; at night the
+# stars are out and the daylight is low; the moon has its phases (first quarter on 30 September 1987, nearly full on 6 October); the day count goes on at midnight
+printf 'date 276\ntime 6.1\nsky\ntime 12\nsky\ntime 17.9\nsky\ntime 23\nsky\ndate 272\ntime 19\nsky\ndate 279\ntime 22\nsky\nquit\n' > $T/play2
+runplay
+expect "sky: the sun rises in the east" "$(val sky 1 az)" 80 105
+expect "sky: at noon the sun is in the south" "$(val sky 2 az)" 178 182
+expect "sky: ... about 37 degrees high" "$(val sky 2 alt)" 34 40
+expect "sky: it sets in the west" "$(val sky 3 az)" 255 280
+expect "sky: at night the stars are out" "$(val sky 4 stars)" 100 100
+expect "sky: at night the daylight is low" "$(val sky 4 amb)" 15 25
+expect "sky: by day it is full" "$(val sky 2 amb)" 100 100
+expect "sky: the first quarter moon is half lit" "$(val sky 5 phase)" 40 65
+expect "sky: nearly full on 6 October" "$(val sky 6 phase)" 95 100
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

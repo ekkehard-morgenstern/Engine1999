@@ -375,7 +375,8 @@ void m3d_set_hardware( m3d_t* m, const m3drend_t* r ) {
 }
 
 static void reset_state( m3d_t* m ) {
-    m->ambient = 1.0; m->fog = 0; m->far = 0; m->hazecol = -1; m->fogstart = 0; m->skytex = -1; m->skyrep = 1; m->skyshift = 0;
+    m->ambient = 1.0; m->fog = 0; m->far = 0; m->hazecol = -1; m->fogstart = 0; m->skytex = -1; m->skyrep = 1; m->skyshift = 0; m->skyturn = 0;
+    memset( m->body, 0, sizeof(m->body) ); m->nstar = 0; m->slat = m->slst = m->slevel = 0; m->sramp = 16; m->scov1 = m->scov2 = -1;
     m->x = m->y = m->z = 0; m->yaw = 0; m->pitch = 0; m->roll = 0; m->lift = 0;
     m->radius = 14; m->height = 56; m->eye = 46; m->step = 24;
     m->hit = 0; m->shotkind = 0; m->shotobj = -1; m->shotdist = 0; m->shotx = m->shoty = m->shotz = 0;
@@ -438,6 +439,62 @@ void m3d_free( m3d_t* m ) {
     free( m->zones );
     free( m->texs ); free( m->objs ); free( m->ul ); free( m->things ); free( m->order ); free( m->odist );
     free( m );
+}
+
+// -- the sky's bodies and stars ---------------------------------------------------------------------------------------------------
+// a direction (the world's x east, y north, z up) on the picture: false when it is behind the eye or off the picture by more than pad pixels
+static bool sky_project( double f, double cx, double cy, v3_t r, v3_t up, v3_t fw, int W, int H, double x, double y, double z, double pad, double* sx, double* sy, double* vz ) {
+    double fz = x * fw.x + y * fw.y + z * fw.z;
+    if ( fz < 0.05 ) { return false; }
+    *sx = cx + f * ( x * r.x + y * r.y + z * r.z ) / fz;
+    *sy = cy - f * ( x * up.x + y * up.y + z * up.z ) / fz;
+    *vz = fz;
+    return *sx > -pad && *sx < W + pad && *sy > -pad && *sy < H + pad;
+}
+
+int m3d_sky_sprites( const m3d_t* m, double f, double cx, double cy, v3_t r, v3_t up, v3_t fw, int W, int H, skyspr_t* out, int max ) {
+    int n = 0;
+    if ( m->slevel > 0.0 && m->nstar > 0 ) {             // the stars: the frame of the equator turned to the observer's horizon (east, north, up) by the hour angle (lst - ra) and the latitude
+        double sp = sin( m->slat * DEG2RAD ), cp = cos( m->slat * DEG2RAD ), sl = sin( m->slst * DEG2RAD ), cl = cos( m->slst * DEG2RAD ), pk = sqrt( W > 320 ? W / 320.0 : 1.0 );
+        for ( int i = 0; i < m->nstar && n < max; ++i ) {
+            const float* s = m->star[i];
+            if ( s[3] >= 90.0f ) { continue; }
+            double b = m->slevel * ( 7.0 - s[3] ) / 6.0;
+            int shade = (int)( 15.0 * b + 0.5 );
+            if ( shade < 2 ) { continue; }
+            if ( shade > 15 ) { shade = 15; }
+            double ch = cl * s[0] + sl * s[1], sh = sl * s[0] - cl * s[1];       // cos dec cos H, cos dec sin H
+            double e = -sh, no = s[2] * cp - ch * sp, u = s[2] * sp + ch * cp;
+            if ( u < -0.01 ) { continue; }
+            double sx, sy, vz;
+            if ( !sky_project( f, cx, cy, r, up, fw, W, H, e, no, u, 3.0, &sx, &sy, &vz ) ) { continue; }
+            skyspr_t* o = &out[n++];
+            o->sx = sx; o->sy = sy; o->rpx = ( 0.45 + shade / 24.0 ) * pk;          // (brighter ones a little bigger; on a wider picture bigger too) o->halo = s[3] < 0.6f ? 1.9 : 0.0;
+            o->lx = 0; o->ly = 0; o->lz = 1; o->col = m->sramp + shade; o->dark = -1;
+        }
+    }
+    for ( int k = 0; k < M3D_MAXBODIES && n < max; ++k ) {
+        const skybody_t* b = &m->body[k];
+        if ( !b->on ) { continue; }
+        double sx, sy, vz, rr = tan( b->rad * DEG2RAD );
+        if ( !sky_project( f, cx, cy, r, up, fw, W, H, b->x, b->y, b->z, f * rr * ( b->halo > 1.0 ? b->halo : 1.0 ) * 3.0 + 2.0, &sx, &sy, &vz ) ) { continue; }
+        skyspr_t* o = &out[n++];
+        o->sx = sx; o->sy = sy; o->rpx = f * rr / vz; o->halo = b->halo; o->col = b->col; o->dark = b->dark;
+        o->lx = 0; o->ly = 0; o->lz = 1;
+        if ( b->lit ) {                                    // the light in the disc's frame: e1 the picture's right, e2 its up (both made square to the direction), e3 toward the eye
+            v3_t d = { b->x, b->y, b->z };
+            double rd = r.x * d.x + r.y * d.y + r.z * d.z;
+            v3_t e1 = { r.x - rd * d.x, r.y - rd * d.y, r.z - rd * d.z };
+            double l1 = sqrt( e1.x * e1.x + e1.y * e1.y + e1.z * e1.z );
+            if ( l1 > 1.0e-9 ) { e1.x /= l1; e1.y /= l1; e1.z /= l1; }
+            v3_t e2 = { d.y * e1.z - d.z * e1.y, d.z * e1.x - d.x * e1.z, d.x * e1.y - d.y * e1.x };   // d x e1: up when e1 is right and d looks away
+            if ( e2.x * up.x + e2.y * up.y + e2.z * up.z < 0 ) { e2.x = -e2.x; e2.y = -e2.y; e2.z = -e2.z; }
+            o->lx = b->lx * e1.x + b->ly * e1.y + b->lz * e1.z;
+            o->ly = b->lx * e2.x + b->ly * e2.y + b->lz * e2.z;
+            o->lz = -( b->lx * d.x + b->ly * d.y + b->lz * d.z );
+        }
+    }
+    return n;
 }
 
 int m3d_nverts( const m3d_t* m, int o ) {
@@ -2651,7 +2708,50 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
             m->skytex = i1;
             m->skyrep = NONE_VAL( a[1] ) ? 1.0 : a[1];
             m->skyshift = NONE_VAL( a[2] ) ? 0.0 : a[2];
-            return m->skyrep >= 0.1 && m->skyrep <= 64.0;
+            m->skyturn = NONE_VAL( a[3] ) ? 0.0 : a[3];
+            return m->skyrep >= 0.1 && m->skyrep <= 64.0 && fabs( m->skyturn ) <= 1.0e6;
+        case GFXOP_M3DSKYBODY: {
+            int col = 255, dark = -1;
+            if ( !whole( a[0], 0, M3D_MAXBODIES - 1, &i1 ) || !( fabs( a[1] ) < 1.0e9 && fabs( a[2] ) < 1.0e9 && fabs( a[3] ) < 1.0e9 ) || !( a[4] > 0.0 && a[4] <= 45.0 ) ||
+                 ( !NONE_VAL( a[5] ) && !whole( a[5], 0, 255, &col ) ) || ( !NONE_VAL( a[6] ) && !whole( a[6], -1, 255, &dark ) ) ||
+                 ( !NONE_VAL( a[10] ) && !( a[10] == 0.0 || ( a[10] > 1.0 && a[10] <= 20.0 ) ) ) ) {
+                return false;
+            }
+            skybody_t* b = &m->body[i1];
+            double len = sqrt( a[1] * a[1] + a[2] * a[2] + a[3] * a[3] );
+            if ( len < 1.0e-9 ) { b->on = false; return true; }
+            b->on = true; b->x = a[1] / len; b->y = a[2] / len; b->z = a[3] / len; b->rad = a[4]; b->col = col; b->dark = dark;
+            b->halo = NONE_VAL( a[10] ) ? 0.0 : a[10];
+            b->lit = false; b->lx = b->x; b->ly = b->y; b->lz = b->z;
+            if ( !NONE_VAL( a[7] ) || !NONE_VAL( a[8] ) || !NONE_VAL( a[9] ) ) {
+                if ( NONE_VAL( a[7] ) || NONE_VAL( a[8] ) || NONE_VAL( a[9] ) || !( fabs( a[7] ) < 1.0e9 && fabs( a[8] ) < 1.0e9 && fabs( a[9] ) < 1.0e9 ) ) { return false; }
+                double ll = sqrt( a[7] * a[7] + a[8] * a[8] + a[9] * a[9] );
+                if ( ll > 1.0e-9 ) { b->lit = true; b->lx = a[7] / ll; b->ly = a[8] / ll; b->lz = a[9] / ll; }
+            }
+            return true;
+        }
+        case GFXOP_M3DSTAR: {
+            if ( !whole( a[0], 0, M3D_MAXSTARS - 1, &i1 ) || !( fabs( a[1] ) <= 1.0e6 && a[2] >= -90.0 && a[2] <= 90.0 && fabs( a[3] ) <= 1.0e6 ) ) {
+                return false;
+            }
+            double ra = a[1] * DEG2RAD, de = a[2] * DEG2RAD;
+            float* s = m->star[i1];
+            s[0] = (float)( cos( de ) * cos( ra ) ); s[1] = (float)( cos( de ) * sin( ra ) ); s[2] = (float) sin( de ); s[3] = (float) a[3];
+            if ( a[3] >= 90.0 ) { s[3] = 99.0f; }
+            for ( int k = m->nstar; k < i1; ++k ) { m->star[k][3] = 99.0f; }          // (the ones in between, left from before an M3D RESET, are none)
+            if ( i1 >= m->nstar ) { m->nstar = i1 + 1; }
+            while ( m->nstar > 0 && m->star[m->nstar - 1][3] >= 90.0f ) { --m->nstar; }
+            return true;
+        }
+        case GFXOP_M3DSTARS: {
+            int ramp = 16, c1 = -1, c2 = -1;
+            if ( !( a[0] >= -90.0 && a[0] <= 90.0 && fabs( a[1] ) <= 1.0e6 && a[2] >= 0.0 && a[2] <= 1.0 ) || ( !NONE_VAL( a[3] ) && !whole( a[3], 0, 240, &ramp ) ) ||
+                 ( !NONE_VAL( a[4] ) && !whole( a[4], -1, 255, &c1 ) ) || ( !NONE_VAL( a[5] ) && !whole( a[5], -1, 255, &c2 ) ) ) {
+                return false;
+            }
+            m->slat = a[0]; m->slst = a[1]; m->slevel = a[2]; m->sramp = ramp; m->scov1 = c1; m->scov2 = NONE_VAL( a[5] ) ? c1 : c2;
+            return true;
+        }
         case GFXOP_M3DOBJECT: {
             int fl = 0, li = 255;
             if ( !whole( a[0], 0, M3D_MAXOBJECTS - 1, &i1 ) || ( !NONE_VAL( a[1] ) && !whole( a[1], 0, 255, &fl ) ) || ( !NONE_VAL( a[2] ) && !whole( a[2], 0, 255, &li ) ) ) {

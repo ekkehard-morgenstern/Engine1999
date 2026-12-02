@@ -409,8 +409,11 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXOP_M3DHOUSEPIC 366           // M3D HOUSEPIC slot, pic   (the picture of a material of M3D HOUSE: slots 0 .. 5 the plaster colours, 6 .. 8 the roofs, 9 char, 10 brick, 11 glass, 12 door, 13 wood, 14 concrete, 15 rim, 16 garage door, 17 window frame; -1 = the plain palette colour)
 #define GFXOP_M3DAMBIENT 367            // M3D AMBIENT a   (the daylight: a factor 0 .. 1 on the light of every object (not those with the glow flag 32), the things and the sky, before the lamps add theirs; 1 = day, the default)
 #define GFXOP_M3DHOUSEINT 368           // M3D HOUSEINT o, type, stage, seed [, part [, room]] (part 0 everything, 1 shell, 2 collision boxes (invisible), 3 simple furniture of a room, 4 detailed furniture of a room)   (object o = the inside of that family house, same coordinates as M3D HOUSE: rooms, floors, ceilings, stairs, furniture; two sided)
-#define GFXOP_M3DPASSBOX 369            // M3D PASSBOX n, x1, y1, z1, x2, y2, z2   (n 0 .. 3: a box in which solid surfaces do not stop a body: an open door; x2 <= x1 switches it off)
-#define GFXOP_M3DLAST   GFXOP_M3DPASSBOX
+#define GFXOP_M3DPASSBOX 369            // M3D PASSBOX n, x1, y1, z1, x2, y2, z2 [, angle]   (n 0 .. 3: a box in which solid surfaces do not stop a body: an open door; x2 <= x1 switches it off; the box turned by angle degrees about its middle)
+#define GFXOP_M3DSKYBODY 370            // M3D SKYBODY n, dx, dy, dz, radius [, colour [, dark [, lx, ly, lz [, halo]]]]   (n 0 .. 7, drawn in that order: a disc on the sky in the direction dx, dy, dz (z up), radius in degrees; lit toward lx, ly, lz, the rest dark (-1: not drawn); halo in radii; dx = dy = dz = 0: off)
+#define GFXOP_M3DSTAR   371             // M3D STAR i, ra, dec, magnitude   (i 0 .. 1023: a star at right ascension ra and declination dec in degrees; a magnitude of 90 or more removes it)
+#define GFXOP_M3DSTARS  372             // M3D STARS latitude, lst, level [, ramp [, cover1, cover2]]   (the stars turned for the latitude and the local sidereal time in degrees, brightness 0 .. 1 (0 off); ramp: the darkest of 16 palette shades; the sky picture's indices cover1 .. cover2 hide stars and bodies)
+#define GFXOP_M3DLAST   GFXOP_M3DSTARS
 #define GFXOP_IS_M3D(op) ( (op) >= GFXOP_M3DFIRST && (op) <= GFXOP_M3DLAST )
 #define GFXQ_M3DX       350             // M3D("X"), ("Y"), ("Z" = the feet), ("EYE"), ("YAW"), ("PITCH"), ("LIFT"), ("HIT"), ("FLOORZ")
 #define GFXQ_M3DY       351

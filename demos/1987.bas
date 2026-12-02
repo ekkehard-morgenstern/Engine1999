@@ -231,6 +231,7 @@
 5630   CALL MKPLASTER(361,13,12):CALL MKPLASTER(362,3,13):CALL MKPLASTER(363,8,12):CALL MKPLASTER(364,14,12):CALL MKPLASTER(365,5,12):CALL MKPLASTER(366,0,13)
 5635   CALL INDOORTEX
 5640   M3D SKY 311
+5645   CALL STARLOAD
 5650 END PROC
 5700 ' the plaster of the settlements' walls: the colour of the house with a speckle and a few streaks (picture 361 + slot)
 5800 PROC MKPLASTER(N,H,S)
@@ -1876,6 +1877,7 @@
 34523     IF ENV$("G1987_ATX")<>"" AND NFR=3 THEN JX=VAL(ENV$("G1987_ATX")):JY=VAL(ENV$("G1987_ATY")):JH=VAL(ENV$("G1987_ATH")):CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):JV=0:M3D THINGPOS 0,JX,JY,JZ:CYW=JH:CMINIT=0:IF ENV$("G1987_TURN")<>"" THEN JH=JH+VAL(ENV$("G1987_TURN"))
 34524     IF ENV$("G1987_INVOPEN")<>"" AND NFR=VAL(ENV$("G1987_INVOPEN")) THEN TCH=-1:TCN=-1:TCQ=700:INV(2)=2:INV(3)=1:INV(5)=3:CALL NBADD(NOTE$(0)):CALL NBADD(NOTE$(3)):CALL NBADD(NOTE$(6)):CALL INVENTORY
 34525     IF ENV$("G1987_CELLAR")<>"" AND NFR=VAL(ENV$("G1987_CELLAR")) THEN CALL CELLARJUMP
+34526     IF ENV$("G1987_CLP")<>"" THEN CLP=VAL(ENV$("G1987_CLP"))
 34530     IF FN IN_SERVICE() THEN
 34540       CALL SOUNDMUTE
 34550       CALL PAUSEMENU
@@ -2047,6 +2049,7 @@
 36930       NEXT PK
 36940       PRINT "pole n=";NPL;" hit=";PH
 36950     END IF
+36955     IF C$="sky" OR C$="date" THEN CALL SKYCMD(C$)
 36960     IF C$="bench" AND NOT HL THEN
 36970       N=INT(VAL(W$(1))):T0=TI
 36980       FOR I=1 TO N
@@ -2091,6 +2094,8 @@
 38190 WLIM=50000:TYW=-1:WZ=-12:MTLIM=120:SLLIM=22:WSTAND=45
 38200 ' the bicycle without a rider: it rolls on upright for WFALL seconds, then falls over and slides on its side (deceleration WSLIDE units a second squared); XON / XFR: tilt on
 38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:NHB=0:HBN=0:DHQ=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
+38213 SKYT=1:SKHU=8:DAYHU=-1:SKLAT=50:SUX=0:SUY=0:SUZ=1:MOX=0:MOY=0:MOZ=-1:MOF=0:SUA=0:SKLST=0:SKE=0:SKN=0:SKU=0
+38214 DAYN=276:IF ENV$("G1987_DATE")<>"" THEN DAYN=VAL(ENV$("G1987_DATE"))
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
@@ -2486,6 +2491,7 @@
 44150   CMPT=CMPT+CMWP*DT
 44155   CMRL=CMRL-360*FLOOR(CMRL/360+0.5):CMRL=CMRL*(1-MIN(1,3*DT)):IF ABS(CMRL)<0.05 THEN CMRL=0
 44160   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT,CMRL
+44161   IF ENV$("G1987_SKYCAM")<>"" THEN M3D CAMERA CMX,CMY,CMZ-46,VAL(ENV$("G1987_SKYCAM")),VAL(MID$(ENV$("G1987_SKYCAM"),INSTR(ENV$("G1987_SKYCAM"),",")+1))
 44170   DSV=SQR((CMX-TX)^2+(CMY-TY)^2+(CMZ-TZ)^2)
 44180 END PROC
 44200 ' the camera decides to do something on its own: watch a point of interest (the bicycle when John is on foot and near it, the nearest drone, the house, the scarecrow, the gate: the next
@@ -2880,7 +2886,7 @@
 51560 END PROC
 51600 PROC WSAVE
 51610   OPEN WDIR$+"/player.dat" FOR OUTPUT AS #6
-51620   PRINT #6,JX:PRINT #6,JY:PRINT #6,JH:PRINT #6,BX:PRINT #6,BY:PRINT #6,SXY:PRINT #6,DAYH
+51620   PRINT #6,JX:PRINT #6,JY:PRINT #6,JH:PRINT #6,BX:PRINT #6,BY:PRINT #6,SXY:PRINT #6,DAYH:PRINT #6,DAYN
 51630   CLOSE #6
 51635   CALL ITEMSAVE
 51640 END PROC
@@ -2899,6 +2905,9 @@
 52030       OPEN WDIR$+"/player.dat" FOR INPUT AS #6
 52040       INPUT #6,JX:INPUT #6,JY:INPUT #6,JH:INPUT #6,BX:INPUT #6,BY:IF NOT EOF(6) THEN INPUT #6,SXY
 52045       IF NOT EOF(6) THEN INPUT #6,DAYH
+52046       IF NOT EOF(6) THEN INPUT #6,DAYN
+52047       IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
+52048       IF ENV$("G1987_DATE")<>"" THEN DAYN=VAL(ENV$("G1987_DATE"))
 52050       CLOSE #6
 52060       IF NOT FN SAFESPOT(JX,JY) THEN JX=0:JY=-172:JH=270
 52070       IF NOT FN SAFESPOT(BX,BY) THEN BX=130:BY=-214
@@ -3309,24 +3318,18 @@
 59850   M3D QUAD 720,0,1,2,3,1+L
 59860 END PROC
 60000 ' ------------------------------------------------------------------------------------------------ day and night
-60010 ' (owner, 2026-11-26) A day lasts DAYSEC seconds (24 minutes; G1987_DAYLEN), the game starts at 10 o'clock (G1987_TIME). DAYH is the hour 0 .. 24 (kept in player.dat). The daylight DAYAMB(h) is the sun's height
-60020 ' as a factor (0.16 at night, 1 by day, a short dusk and dawn round 6 and 18 o'clock): M3D AMBIENT darkens every object, the things and the sky (not the objects with the glow flag 32: the drones' beams, the
+60010 ' (owner, 2026-11-26) A day lasts DAYSEC seconds (24 minutes; G1987_DAYLEN), the game starts at 10 o'clock (G1987_TIME). DAYH is the hour 0 .. 24 (kept in player.dat). The daylight DAYA follows the sun's height
+60020 ' as a factor (0.16 at night, 1 by day; section 69000 finds the sun for the date DAYN and the hour): M3D AMBIENT darkens every object, the things and the sky (not the objects with the glow flag 32: the drones' beams, the
 60030 ' shadows, the veil) before the lamps add theirs; the haze of the fog (M3D FOG) gets a darker color of the same hue (DAYLV). The bicycle has a headlamp (M3D LAMP 0: a cone of 24 degrees, 3000 units
 60040 ' long, tilted down a little) that glows as the daylight gets low (below 85 %) while John rides. Pickups (a flashlight) come later.
-60100 FUNC DAYAMB(H)
-60110   LOCAL S,X
-60120   S=SIN((H-6)*PI/12)
-60130   X=(S+0.25)/0.6:IF X<0 THEN X=0
-60140   IF X>1 THEN X=1
-60150   RETURN 0.16+0.84*X*X*(3-2*X)
-60160 END FUNC
 60300 PROC DAYNIGHT(DT)
 60310   LOCAL A,LV,DX,DY,LA,T,C,S,L
-60320   DAYH=DAYH+DT*24/DAYSEC:IF DAYH>=24 THEN DAYH=DAYH-24
-60330   A=FN DAYAMB(DAYH):DAYA=A
+60320   DAYH=DAYH+DT*24/DAYSEC:IF DAYH>=24 THEN DAYH=DAYH-24:DAYN=DAYN+1
+60330   SKYT=SKYT+DT:IF SKYT>=0.2 OR DT=0 THEN SKYT=0:CALL SKYCALC:CALL SKYSHOW
+60335   A=DAYA
 60340   M3D AMBIENT A
 60350   LV=INT(2+12*(A-0.16)/0.84+0.5)
-60360   IF LV<>DAYLV THEN DAYLV=LV:M3D FOG 156000,FN CC(8,LV),100000
+60360   IF LV<>DAYLV OR SKHU<>DAYHU THEN DAYLV=LV:DAYHU=SKHU:M3D FOG 156000,FN CC(SKHU,LV),100000
 60400   ' the bicycle's lights: a dynamo on the wheel makes the current, so they glow brighter the faster John rides (DYN 0 .. 1) and go out when he stops; the white headlamp
 60402   ' throws a cone, the red tail lamp is a point light (the lenses are the glowing objects 515 and 516); lights are on in the dusk and the dark, while John rides
 60410   LA=(0.85-A)/0.3:IF LA>1 THEN LA=1
@@ -4103,6 +4106,108 @@
 68540   END IF
 68550   IF WVS=3 AND ABS(E)<3 THEN WVS=0:JH=WVH0:IDL=0:WVNEXT=12+RND*18
 68560 END PROC
+69000 ' ------------------------------------------------------------------------------------------------ the sky: the sun, the moon and the stars (owner, 2026-12-02)
+69010 ' The sky is that of a place at 50 degrees north (SKLAT). The date is DAYN, the days since 1 January 1987 (a new game starts on 4 October, a waxing moon in the evening; saved in player.dat), the clock DAYH is the local
+69020 ' solar time (at 12 o'clock the sun stands in the south). SKYCALC finds the sun and the moon with the low precision formulas of the astronomical almanac (good to a few tenths of a degree):
+69030 ' the sun rises in the east, stands in the south at noon and sets in the west, higher in summer, lower in winter; the moon goes round in 29.5 days, rises about 50 minutes later every
+69040 ' day, and its phase is what the sun lights of it (the engine draws the disc lit on the sun's side: M3D SKYBODY). The stars (M3D STAR, the bright stars of the real sky and faint ones
+69050 ' made up) turn with the sidereal time (M3D STARS). The daylight DAYA follows the sun's height (full above 6 degrees, night below -9) and the full moon adds a little; in the dusk and
+69060 ' the dawn the sky glows round the sun (two big translucent discs about it, orange and pink, M3D SKYBODY 0 and 1) and the haze of the fog turns pink. The sun and the moon are drawn
+69070 ' 4 to 6 times as big as in reality, so that one sees the moon's phase. Bodies: 0 / 1 the glow, 6 the moon, 7 the sun; the clouds of the sky picture (colours 29 .. 31) cover them.
+69100 PROC SKYDIR(RA,DE)
+69110   LOCAL H,CD,SD
+69120   H=(SKLST-RA)*PI/180:CD=COS(DE*PI/180):SD=SIN(DE*PI/180)
+69130   SKE=-CD*SIN(H):SKN=SD*COS(SKLAT*PI/180)-CD*COS(H)*SIN(SKLAT*PI/180):SKU=SD*SIN(SKLAT*PI/180)+CD*COS(H)*COS(SKLAT*PI/180)
+69140 END PROC
+69200 PROC SKYCALC
+69210   LOCAL N,L,G,LA,EP,X,Y,Z,RA,LM,MM,F,BM
+69220   N=2446796.5+DAYN+DAYH/24-2451545:EP=23.439*PI/180:L=280.46+0.9856474*N:G=(357.528+0.9856003*N)*PI/180
+69230   LA=(L+1.915*SIN(G)+0.02*SIN(2*G))*PI/180:RA=ATAN2(COS(EP)*SIN(LA),COS(LA))*180/PI
+69240   SKLST=RA+15*(DAYH-12):CALL SKYDIR(RA,ASN(SIN(EP)*SIN(LA))*180/PI):SUX=SKE:SUY=SKN:SUZ=SKU
+69250   LM=(218.316+13.176396*N)*PI/180:MM=(134.963+13.064993*N)*PI/180:F=(93.272+13.22935*N)*PI/180
+69260   LM=LM+6.289*PI/180*SIN(MM):BM=5.128*PI/180*SIN(F)
+69270   X=COS(BM)*COS(LM):Y=COS(BM)*SIN(LM)*COS(EP)-SIN(BM)*SIN(EP):Z=COS(BM)*SIN(LM)*SIN(EP)+SIN(BM)*COS(EP)
+69280   CALL SKYDIR(ATAN2(Y,X)*180/PI,ASN(Z)*180/PI):MOX=SKE:MOY=SKN:MOZ=SKU
+69290   MOF=(1-(SUX*MOX+SUY*MOY+SUZ*MOZ))/2:SUA=ASN(SUZ)*180/PI
+69295 END PROC
+69300 ' the sky in the engine: the sun (white, yellow when low, orange at the horizon, with a halo), the glow of the dusk and the dawn, the moon, the stars; the daylight and the haze's hue
+69310 PROC SKYSHOW
+69320   LOCAL A,X,C,M
+69330   A=SUA:IF SUZ>-0.03 THEN
+69332     C=FN CC(0,15):IF A<8 THEN C=FN CC(3,15)
+69334     IF A<3 THEN C=FN CC(2,15)
+69336     M3D SKYBODY 7,SUX,SUY,SUZ,1.1,C,-1,0,0,0,2.4
+69338   ELSE
+69340     M3D SKYBODY 7,0,0,0,1
+69342   END IF
+69350   X=(A+9)/15:IF X<0 THEN X=0
+69352   IF X>1 THEN X=1
+69354   DAYA=0.16+0.84*X*X*(3-2*X):M=MOZ*4:IF M<0 THEN M=0
+69356   IF M>1 THEN M=1
+69358   DAYA=DAYA+0.06*MOF*M*(1-X)
+69360   IF A>-12 AND A<10 THEN
+69362     C=INT(6+9*DAYA):IF C>15 THEN C=15
+69364     IF A>6 THEN M3D SKYBODY 0,SUX,SUY,SUZ,1.1,FN CC(13,C),-1,0,0,0,16:M3D SKYBODY 1,0,0,0,1
+69366     IF A<=6 AND A>-6 THEN M3D SKYBODY 0,SUX,SUY,SUZ,1.1,FN CC(2,C),-1,0,0,0,16:M3D SKYBODY 1,SUX,SUY,SUZ,2.2,FN CC(14,C),-1,0,0,0,18
+69368     IF A<=-6 THEN M3D SKYBODY 0,SUX,SUY,SUZ,1.1,FN CC(10,C),-1,0,0,0,16:M3D SKYBODY 1,0,0,0,1
+69370   ELSE
+69372     M3D SKYBODY 0,0,0,0,1:M3D SKYBODY 1,0,0,0,1
+69374   END IF
+69380   IF MOZ>-0.03 THEN M3D SKYBODY 6,MOX,MOY,MOZ,1.5,FN CC(13,14),-1,SUX,SUY,SUZ ELSE M3D SKYBODY 6,0,0,0,1
+69390   X=(-A-3)/9:IF X<0 THEN X=0
+69392   IF X>1 THEN X=1
+69394   M3D STARS SKLAT,SKLST,X,16,29,31
+69396   SKHU=8:IF A>-6 AND A<6 THEN SKHU=14
+69398 END PROC
+69400 ' the stars: the bright ones of the real sky (right ascension in hours, declination and magnitude; DATA from 69610) and 600 faint ones scattered by HASH; M3D STAR keeps them
+69410 PROC STARLOAD
+69420   LOCAL N,I,RA,DE,MG,Z
+69430   RESTORE STARDATA:READ N
+69440   FOR I=0 TO N-1:READ RA,DE,MG:M3D STAR I,RA*15,DE,MG:NEXT I
+69450   FOR I=0 TO 599
+69460     Z=HASH(I,1,701)*2-1:MG=4.2+2*SQR(HASH(I,2,701))
+69470     M3D STAR N+I,HASH(I,3,701)*360,ASN(Z)*180/PI,MG
+69480   NEXT I
+69490 END PROC
+69500 ' play commands: "sky" prints the sun's height and compass bearing, the moon's, the lit part of the moon, the stars' brightness, the daylight; "date n" sets the day (days since 1 January 1987)
+69510 FUNC SKYAZ(E,N)
+69520   LOCAL A
+69530   A=ATAN2(E,N)*180/PI:IF A<0 THEN A=A+360
+69540   RETURN A
+69550 END FUNC
+69560 PROC SKYCMD(C$)
+69570   IF C$="date" THEN DAYN=VAL(W$(1)):CALL DAYNIGHT(0):EXIT PROC
+69580   PRINT "sky alt=";INT(SUA+0.5);" az=";INT(FN SKYAZ(SUX,SUY)+0.5);" malt=";INT(ASN(MOZ)*180/PI+0.5);" maz=";INT(FN SKYAZ(MOX,MOY)+0.5);" phase=";INT(MOF*100+0.5);
+69590   PRINT " stars=";INT(MAX(0,MIN(1,(-SUA-3)/9))*100+0.5);" amb=";INT(DAYA*100+0.5);" hue=";SKHU;" day=";DAYN;" h=";INT(DAYH*100)/100
+69595 END PROC
+69600 LABEL STARDATA
+69605 DATA 200
+69610 DATA 6.752,-16.72,-1.46, 6.399,-52.70,-0.74, 14.261,19.18,-0.05, 18.616,38.78,0.03, 5.278,46.00,0.08, 5.242,-8.20,0.13, 7.655,5.22,0.34, 5.919,7.41,0.50
+69620 DATA 19.846,8.87,0.76, 4.599,16.51,0.86, 16.490,-26.43,0.96, 13.420,-11.16,0.97, 7.755,28.03,1.14, 22.961,-29.62,1.16, 20.690,45.28,1.25, 10.140,11.97,1.35
+69630 DATA 7.577,31.89,1.58, 5.419,6.35,1.64, 5.438,28.61,1.65, 5.604,-1.20,1.69, 5.679,-1.94,1.77, 5.533,-0.30,2.23, 5.796,-9.67,2.06, 5.585,9.93,3.39
+69640 DATA 12.900,55.96,1.77, 11.062,61.75,1.79, 13.792,49.31,1.86, 13.399,54.93,2.23, 11.031,56.38,2.37, 11.897,53.69,2.44, 12.257,57.03,3.31, 2.530,89.26,1.98
+69650 DATA 14.845,74.16,2.08, 15.345,71.83,3.05, 17.537,86.59,4.4, 16.766,82.04,4.2, 15.734,77.79,4.3, 16.292,75.76,4.9, 3.405,49.86,1.79, 3.136,40.96,2.1
+69660 DATA 0.140,29.09,2.06, 1.162,35.62,2.06, 2.065,42.33,2.1, 23.063,28.08,2.42, 23.079,15.21,2.49, 0.220,15.18,2.83, 0.153,59.15,2.27, 0.675,56.54,2.24
+69670 DATA 0.945,60.72,2.47, 1.430,60.24,2.68, 1.907,63.67,3.37, 2.120,23.46,2.0, 1.911,20.81,2.64, 3.038,4.09,2.54, 3.791,24.11,2.87, 3.819,24.05,3.6
+69680 DATA 3.748,24.11,3.7, 3.763,24.37,3.9, 3.772,23.95,4.1, 3.753,24.47,4.3, 4.477,19.18,3.5, 4.478,15.87,3.4, 4.330,15.63,3.65, 4.382,17.54,3.76
+69690 DATA 6.629,16.40,1.93, 6.383,22.51,2.87, 6.977,-28.97,1.5, 7.140,-26.39,1.83, 6.378,-17.96,1.98, 7.401,-29.30,2.45, 11.818,14.57,2.14, 10.333,19.84,2.0
+69700 DATA 11.235,20.52,2.56, 10.122,16.76,3.5, 10.278,23.42,3.4, 9.879,26.01,3.9, 11.237,15.43,3.3, 14.750,27.07,2.37, 13.911,18.40,2.68, 14.535,38.31,3.0
+69710 DATA 15.032,40.39,3.5, 15.258,33.31,3.5, 15.578,26.71,2.22, 16.504,21.49,2.77, 16.688,31.60,2.81, 16.715,38.92,3.5, 17.251,36.81,3.16, 17.005,30.93,3.9
+69720 DATA 18.835,33.36,3.5, 18.982,32.69,3.25, 20.370,40.26,2.23, 20.770,33.97,2.48, 19.750,45.13,2.87, 19.512,27.96,3.05, 19.771,10.61,2.72, 19.922,6.41,3.7
+69730 DATA 17.560,-37.10,1.62, 17.622,-43.00,1.86, 16.006,-22.62,2.29, 16.091,-19.81,2.62, 15.981,-26.11,2.89, 16.598,-28.22,2.82, 16.836,-34.29,2.29, 18.403,-34.38,1.85
+69740 DATA 18.921,-26.30,2.05, 19.043,-29.88,2.6, 18.350,-29.83,2.7, 18.466,-25.42,2.8, 18.761,-26.99,3.2, 19.116,-27.67,3.3, 18.097,-30.42,2.98, 12.694,-1.45,2.74
+69750 DATA 13.036,10.96,2.85, 12.263,-17.54,2.58, 12.573,-23.40,2.65, 12.498,-16.52,2.95, 5.992,44.95,1.9, 5.995,37.21,2.65, 4.950,33.17,2.69, 3.080,53.51,2.9
+69760 DATA 3.715,47.79,3.0, 3.964,40.01,2.9, 3.902,31.88,2.85, 0.727,-17.99,2.04, 17.943,51.49,2.23, 17.507,52.30,2.79, 14.073,64.38,3.65, 17.146,65.71,3.17
+69770 DATA 16.400,61.51,2.73, 19.209,67.66,3.07, 17.892,56.87,3.75, 17.582,12.56,2.08, 17.173,-15.72,2.43, 9.460,-8.66,1.98, 14.848,-16.04,2.75, 15.283,-9.38,2.61
+69780 DATA 5.546,-17.82,2.58, 21.310,62.59,2.45, 23.656,77.63,3.2, 21.478,70.56,3.2, 7.453,8.29,2.89, 1.629,-57.24,0.46, 14.660,-60.83,-0.27, 14.064,-60.37,0.61
+69790 DATA 12.443,-63.10,0.77, 12.795,-59.69,1.25, 20.427,-56.74,1.94, 22.137,-46.96,1.74, 8.159,-47.34,1.83, 9.220,-69.72,1.68, 8.375,-59.51,1.86, 0.438,-42.31,2.40
+69800 DATA 21.526,-5.57,2.91, 22.096,-0.32,2.95, 21.736,9.88,2.38, 21.784,-16.13,2.85, 20.294,-14.78,3.08, 20.350,-12.51,3.58, 22.877,-15.82,3.27, 23.157,-21.17,3.68
+69810 DATA 0.656,30.86,3.27, 1.633,48.63,3.6, 2.904,52.76,3.95, 4.011,12.49,3.4, 4.198,-6.84,3.9, 5.108,-5.09,2.78, 5.661,-34.07,2.65
+69820 DATA 6.248,22.51,3.3, 6.732,25.13,3.0, 7.335,21.98,3.5, 7.068,20.57,3.8, 8.275,9.19,3.52, 8.778,6.42,3.38, 8.745,18.15,3.94, 8.721,21.47,4.03
+69830 DATA 9.764,23.77,2.98, 10.545,-16.84,3.11, 11.161,-22.83,3.54, 9.858,-14.85,3.6, 13.578,-0.60,3.38, 12.332,-0.67,3.89, 14.718,-5.66,3.88, 13.166,-5.54,4.38
+69840 DATA 15.592,-14.79,3.91, 16.239,-3.69,2.73, 16.305,-4.69,3.24, 16.961,9.38,3.19, 17.725,4.57,2.76, 18.355,-2.90,3.23, 19.090,13.86,2.99, 19.425,3.11,3.36
+69850 DATA 20.188,-0.82,3.24, 21.244,-22.41,3.74, 20.661,15.91,3.77, 20.554,11.30,3.63, 2.833,27.26,3.61, 1.525,15.35,3.62, 23.287,3.28,3.69, 0.811,7.59,4.27
+69860 DATA 5.627,21.14,3.0
 70000 ' ------------------------------------------------------------------------------------------------ indoor pictures (owner's generated designs, 2026-11-29)
 70001 ' 8 wallpapers (32 x 32, pictures 700 .. 707) and 10 paintings (48 x 48, 710 .. 719) for the walls of the rooms (M3D HOUSEPIC slots 18 .. 35). Every picture is quantized to the game's palette (15 hues x 16
 70002 ' shades) and to its 32 most used entries: a header (kind, size, colours, the colours as two letters hue / shade) and one string of letters (colour number + 48) for each row. Made from the files of
