@@ -499,12 +499,19 @@ static void win_ray( const house_t* h, const hwin_t* w, double a, double b, doub
 
 static void test_glass( void ) {
     house_t h;
-    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0;
+    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0, papered = 0, paper_blocked = 0;
+    hmesh_t dec[2][HOUSE_MAXROOMS];
     for ( int t = 1; t <= 5; ++t ) {
         for ( int s = 1; s <= 30; ++s ) {
             house_gen( &h, t, s );
             hmesh_t m, f, in;
             CHECK( house_mesh( &h, 0, 1, &m ) && house_mesh( &h, 0, 0, &f ) && house_mesh_inside_part( &h, 0, 1, 0, &in ) );
+            for ( int fl = 0; fl < 2; ++fl ) {                                 // the detailed rooms (part 4: wallpaper, curtains, pictures)
+                for ( int r = 0; r < h.nrm[fl]; ++r ) {
+                    CHECK( house_mesh_inside_part( &h, 0, 4, ( fl ? h.nrm[0] : 0 ) + r, &dec[fl][r] ) );
+                    for ( int k = 0; k < dec[fl][r].nt; ++k ) { if ( dec[fl][r].t[k].mat >= HM_WALL0 && dec[fl][r].t[k].mat < HM_WALL0 + HM_NWALL ) { ++papered; break; } }
+                }
+            }
             for ( int i = 0; i < h.nwin; ++i ) {
                 const hwin_t* w = &h.win[i];
                 if ( !see_win( &h, w ) ) { continue; }
@@ -523,6 +530,15 @@ static void test_glass( void ) {
                     const htri_t* tr = &in.t[k];
                     if ( seg_tri( p0, p1, &in.v[tr->a], &in.v[tr->b], &in.v[tr->c] ) && tr->mat != HM_GLASS ) { ++in_blocked; }
                 }
+                for ( int fl = 0; fl < 2; ++fl ) {                             // the wallpaper has the same holes
+                    for ( int r = 0; r < h.nrm[fl]; ++r ) {
+                        const hmesh_t* dm = &dec[fl][r];
+                        for ( int k = 0; k < dm->nt; ++k ) {
+                            const htri_t* tr = &dm->t[k];
+                            if ( tr->mat >= HM_WALL0 && tr->mat < HM_WALL0 + HM_NWALL && seg_tri( p0, p1, &dm->v[tr->a], &dm->v[tr->b], &dm->v[tr->c] ) ) { ++paper_blocked; }
+                        }
+                    }
+                }
                 ++in_holes;
             }
             for ( int k = 0; k < f.nt; ++k ) {
@@ -530,6 +546,7 @@ static void test_glass( void ) {
                 if ( f.t[k].mat == HM_GLASSB ) { ++far_backed; }
             }
             house_mesh_free( &m ); house_mesh_free( &f ); house_mesh_free( &in );
+            for ( int fl = 0; fl < 2; ++fl ) { for ( int r = 0; r < h.nrm[fl]; ++r ) { house_mesh_free( &dec[fl][r] ); } }
             for ( int stage = 3; stage <= 4; ++stage ) {
                 CHECK( house_mesh( &h, stage, 1, &m ) );
                 for ( int k = 0; k < m.nt; ++k ) { if ( m.t[k].mat == HM_PANE ) { ++ruin_panes; } }
@@ -537,6 +554,8 @@ static void test_glass( void ) {
             }
         }
     }
+    printf( "windows: %d papered rooms, %d wallpaper hits in a window\n", papered, paper_blocked );
+    CHECK( papered > 100 && paper_blocked == 0 );
     printf( "windows: %d holes, %d with a pane, %d blocked outside, %d blocked inside; far level: %d panes, %d dark glass triangles; ruins: %d panes\n", holes, panes_ok, blocked, in_blocked,
             far_panes, far_backed, ruin_panes );
     CHECK( holes > 500 && panes_ok == holes && blocked == 0 && in_holes == holes && in_blocked == 0 );

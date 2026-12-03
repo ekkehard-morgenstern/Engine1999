@@ -1218,16 +1218,14 @@ static int iholes( const house_t* h, int f, int axis, double pl, double a1, doub
 // the window of floor f that is a hole in the room layer (axis, plane), when there is one at i (win_hole; the layers 4 dm inside the south, north and west walls)
 static bool iwinhole( const house_t* h, const hwin_t* w, int f, int axis, double pl ) {
     if ( w->floor != f || !win_hole( h, w ) ) { return false; }
-    if ( w->side == 0 ) { return axis == 1 && fabs( pl - HOUSE_TW ) < 0.01; }
-    if ( w->side == 1 ) { return axis == 1 && fabs( pl - ( h->dy - HOUSE_TW ) ) < 0.01; }
-    return axis == 0 && fabs( pl - HOUSE_TW ) < 0.01;
+    if ( w->side == 0 ) { return axis == 1 && fabs( pl - HOUSE_TW ) < 1.3; }                    // (1.3: the wallpaper lies on the room's edge, as win_in_room)
+    if ( w->side == 1 ) { return axis == 1 && fabs( pl - ( h->dy - HOUSE_TW ) ) < 1.3; }
+    return axis == 0 && fabs( pl - HOUSE_TW ) < 1.3;
 }
 
-// a wall layer with doorways of the height 21 dm and (owner, 2026-12-03) the holes of the windows one looks through
-static void ilayer( mb_t* b, int f, int axis, double pl, double a1, double a2, double z1, double z2, int mat ) {
-    const house_t* h = b->h;
+// the holes of a wall layer: the doorways (z1 - 1 .. z1 + 21) and the windows one looks through; the count (at most 24)
+static int ilayer_holes( const house_t* h, int f, int axis, double pl, double a1, double a2, double z1, hrect_t* hl ) {
     ihole_t dh[12];
-    hrect_t hl[24], rc[96];
     int nd = iholes( h, f, axis, pl, a1, a2, dh, 12 ), nh = 0;
     for ( int i = 0; i < nd; ++i ) { hl[nh].c1 = dh[i].c1; hl[nh].c2 = dh[i].c2; hl[nh].z1 = z1 - 1.0; hl[nh].z2 = z1 + 21.0; ++nh; }
     for ( int i = 0; i < h->nwin && nh < 24; ++i ) {
@@ -1235,6 +1233,13 @@ static void ilayer( mb_t* b, int f, int axis, double pl, double a1, double a2, d
         if ( !iwinhole( h, w, f, axis, pl ) ) { continue; }
         hl[nh].c1 = w->pos - w->w / 2; hl[nh].c2 = w->pos + w->w / 2; hl[nh].z1 = h->flz[f] + w->sill; hl[nh].z2 = h->flz[f] + w->head; ++nh;
     }
+    return nh;
+}
+
+// a wall layer with doorways of the height 21 dm and (owner, 2026-12-03) the holes of the windows one looks through
+static void ilayer( mb_t* b, int f, int axis, double pl, double a1, double a2, double z1, double z2, int mat ) {
+    hrect_t hl[24], rc[96];
+    int nh = ilayer_holes( b->h, f, axis, pl, a1, a2, z1, hl );
     int n = rect_cut( a1, a2, z1, z2, hl, nh, rc, 96 );
     for ( int i = 0; i < n; ++i ) { irect( b, axis, pl, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat ); }
 }
@@ -1828,16 +1833,14 @@ static void irect_uv( mb_t* b, int axis, double pl, double c1, double c2, double
     if ( axis == 0 ) { quadu( b, p, uv, 1, 0, 0, mat ); } else { quadu( b, p, uv, 0, 1, 0, mat ); }
 }
 
-// wallpaper over a wall of room: the plane pl (the layer's plane, the paper lies a hair in front), doorways left out (the strip above them gets paper), the picture repeats every T dm
+// wallpaper over a wall of room: the plane pl (the layer's plane, the paper lies a hair in front), doorways and (owner, 2026-12-03) the windows one looks through left out, the picture
+// repeats every T dm
 static void iwallpaper( mb_t* b, int f, int axis, double pl, double off, double a1, double a2, double z1, double z2, int mat, double T ) {
-    ihole_t hl[12];
-    int n = iholes( b->h, f, axis, pl, a1, a2, hl, 12 );
-    for ( int i = 0; i < n; ++i ) { for ( int j = i + 1; j < n; ++j ) { if ( hl[j].c1 < hl[i].c1 ) { ihole_t t = hl[i]; hl[i] = hl[j]; hl[j] = t; } } }
-    double q = pl + off, cur = a1;
-    for ( int i = 0; i <= n; ++i ) {
-        double c1 = i < n ? fmax( hl[i].c1, cur ) : a2, c2 = i < n ? fmin( hl[i].c2, a2 ) : a2;
-        irect_uv( b, axis, q, cur, c1, z1, z2, mat, ( cur - a1 ) / T, ( c1 - a1 ) / T, ( z2 - z1 ) / T, 0.0 );
-        if ( i < n && c2 > c1 ) { irect_uv( b, axis, q, c1, c2, z1 + 21.0, z2, mat, ( c1 - a1 ) / T, ( c2 - a1 ) / T, ( z2 - z1 - 21.0 ) / T, 0.0 ); cur = c2; }
+    hrect_t hl[24], rc[96];
+    int nh = ilayer_holes( b->h, f, axis, pl, a1, a2, z1, hl );
+    int n = rect_cut( a1, a2, z1, z2, hl, nh, rc, 96 );
+    for ( int i = 0; i < n; ++i ) {
+        irect_uv( b, axis, pl + off, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat, ( rc[i].c1 - a1 ) / T, ( rc[i].c2 - a1 ) / T, ( z2 - rc[i].z1 ) / T, ( z2 - rc[i].z2 ) / T );
     }
 }
 
