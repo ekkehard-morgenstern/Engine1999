@@ -13,7 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **"Illegal argument in line 60340" in the morning after full moon (2026-12-03, owner's playtest: `M3D AMBIENT A` failed)**: the moonlight term of the daylight (`DAYA=DAYA+0.06*MOF*M*(1-X)`, line 69358) shrinks linearly toward sun height 6 degrees while the missing daylight of the smoothstep shrinks quadratically, so with the moon up the sum went slightly above 1 (up to 1.0003, e.g. 8 October 7:06) and `M3D AMBIENT` refused it. `demos/1987.bas` line 69359 clamps `DAYA` to 1. Reproduced headless with `date 281` / `time 7.1` (old code: the error; new: amb=100); test 30 of `game1987test.sh` got that step (amb 90 .. 100, no error). `game1987test.sh` EXIT 0.
+(none)
 
 ## Log
 
@@ -2765,3 +2765,12 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### 86ce752 — 2026-12-03 00:46:16 +0100 — "Sun, moon and stars created by Claude Code"
 19 files, +573/-42.
 - **The sky: sun, moon and stars, dawn and dusk (2026-12-02, owner: "night sky with stars and the moon (no lit windows) ... at daytime the sun should be visible ... wander like in reality ... dawn and dusk identifiable from the light ... the moon should have phases")**: engine: `M3D SKYBODY n,dx,dy,dz,radius[,colour[,dark[,lx,ly,lz[,halo]]]]` (8 discs, lit from a direction: phases; halo fading outward, dithered in software), `M3D STAR i,ra,dec,mag` (1024 stars), `M3D STARS lat,lst,level[,ramp[,cover1,cover2]]` (turned by latitude and sidereal time, clouds of the sky picture cover them), `M3D SKY` 4th number (turn); shared geometry `m3d_sky_sprites()` (`m3d.c`), `draw_sky_sprites()` in `m3dsoft.c`, a shader program `vs_body` / `fs_body` in `m3dgl.c`; `gfxops.[ch]`, `m3dpriv.h`, `bascomp.ebnf` + grammar, `man/engine1999-basic.7`, `docs/3d-mesh-subsystem.md`. `demos/1987.bas` section 69000: `SKYCALC` (sun and moon by the almanac's low precision formulas for 50 degrees north, date `DAYN` since 1 January 1987, start 4 October, saved in `player.dat`), `SKYSHOW` (sun, moon, glow, stars, daylight from the sun's height plus moonlight, pink haze at dusk), `STARLOAD` (200 real stars as DATA + 600 by `HASH`), play commands `sky` / `date`, hooks `G1987_DATE`, `G1987_CLP`, `G1987_SKYCAM` (`G1987_TIME` / `G1987_DATE` now also override a saved game); `FN DAYAMB` removed. Tests: `m3dtest1` `test_sky` (4383 cases), `game1987test.sh` test 30 (sun east / south / west, height at noon, stars, daylight, moon phases), tests 17 / 22 adjusted (moonlight at night; the last sample of test 22 is now in the dusk), test 29 checks what matters (John never stands in the wall beside the doorway; the old check of his distance from the door failed for another house, where the jamb correctly pushed him into the room); `G1987_TESTDEBUG` prints its path. Also: `gfxtest1`, `vmtest1`, `repltest1`, `w3dtest1`, `housetest1`, `make man-check`, `make grammar-check`. Seen in Xvfb windows: the moon (nearly full and a first quarter lit on the sun's side), stars, the dusk glow in the west, the sun in the south at noon, in both renderers.
+
+### e424852 — 2026-12-03 00:56:39 +0100 — "Claude historylog / session file update"
+2 files, +6/-2.
+- Bookkeeping only: the sky entry of `86ce752` moved into the Log, `SESSION.md` commit mark.
+
+### 3dbe80b — 2026-12-03 01:46:14 +0100 — "Sun, moon and stars created by Claude Code"
+4 files, +7/-3.
+- **"Illegal argument in line 60340" in the morning after full moon (2026-12-03, owner's playtest: `M3D AMBIENT A` failed)**: the moonlight term of the daylight (`DAYA=DAYA+0.06*MOF*M*(1-X)`, line 69358) shrinks linearly toward sun height 6 degrees while the missing daylight of the smoothstep shrinks quadratically, so with the moon up the sum went slightly above 1 (up to 1.0003, e.g. 8 October 7:06) and `M3D AMBIENT` refused it. `demos/1987.bas` line 69359 clamps `DAYA` to 1. Reproduced headless with `date 281` / `time 7.1` (old code: the error; new: amb=100); test 30 of `game1987test.sh` got that step (amb 90 .. 100, no error). `game1987test.sh` EXIT 0.
+- The owner playtested after the commit: no recurrence; saw the sunset and the night sky ("Very well done!!").
