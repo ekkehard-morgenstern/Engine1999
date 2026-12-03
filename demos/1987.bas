@@ -26,7 +26,7 @@
 220 ON ERROR GOTO FAILED
 230 HL=0:IF ENV$("G1987_HEADLESS")<>"" THEN HL=-1
 240 SXY=0:LDS=0:LDON=0:LDLAST=0:NOLOAD=0:WLD=0:IF ENV$("G1987_WORLD")<>"" OR ( ENV$("G1987_DYNAMIC")="" AND NOT HL ) THEN WLD=-1
-250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10),HRD(100),HBX(16),HBY(16),HBZ(16),HBC(16),HBS(16),HBW(16),HBD(16),HLX(48),HLY(48),HLZ(48),HLF(48),HLQ(48),IXP(32),HDS(4),HDU(4),HDW(4),HDK(4),HDOP(4),HDCX(4),HDCY(4),HFX(8),HFY(8),HFZ(8),HFT(8),HFE(8),HFQ(8),ITZ(10)
+250 DIM PV(60),SGL(300),SGH(300),SGX(300),SGY(300),SGU(300),SGV(300),SGK(300),SGD(300),SGE(300),SGI(300),RGX(6),RGY(6),RGP(6),RGQ(6),CKN(400),CHB(400),CKRX(9),CKRY(9),CKRT(9),CTX(24),CTY(24),GNS(8),GGX(160),FLJ$(81),TIH(33),RPX(300),RPY(300),RPF(300),CPX(40),CPY(40),SMX(120),SMY(120),PLX(40),PLY(40),TRX(520),TRY(520),LRR(8),LRZ(8),LRV(8),W$(8),GPX(2),GPZ(2),GPS(2),DWX(40),DWY(40),DRX(10),DRY(10),DRZ(10),DRH(10),DRT(10),DRA(10),DRM(10),DRTM(10),DRTX(10),DRTY(10),DRBM(10),DRV(10),DDD(10),DRP(10),DSX(10),DSY(10),DRI(10),DRW(10),DRL(10),DRSC(10),HRD(100),HBX(16),HBY(16),HBZ(16),HBC(16),HBS(16),HBW(16),HBD(16),HLX(48),HLY(48),HLZ(48),HLF(48),HLQ(48),IXP(32),HDS(4),HDU(4),HDW(4),HDK(4),HDOP(4),GDA(4),HDCX(4),HDCY(4),HFX(8),HFY(8),HFZ(8),HFT(8),HFE(8),HFQ(8),ITZ(10)
 260 DIM QX1(14),QY1(14),QX2(14),QY2(14)
 265 DIM ITN$(10),ITD$(10),INV(10),NB$(31),PKK(401),ITK(10),ITX(10),ITY(10),ITE(10),ITQ(10),ITQ2(10),NOTE$(8)
 270 DIM FPS(9),FPX(9),FPC(9),FPB(9)
@@ -1868,7 +1868,7 @@
 34470       CALL SIM(FTD)
 34480     NEXT FTI
 34490     IF FL$<>"" THEN CALL FLPH(2)
-34500     CALL AMBIENT:CALL ALARM(DT0):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(DT0):CALL ITEMS(DT0):CALL HOUSES(DT0)
+34500     CALL AMBIENT:CALL ALARM(DT0):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(DT0):CALL ITEMS(DT0):CALL HOUSES(DT0):CALL GARAGEANIM(DT0)
 34510     IF FL$<>"" THEN CALL FLPH(3)
 34515     IF ENV$("G1987_WAVE")<>"" AND NFR=3 THEN DAYH=22
 34520     CALL DRAWFRAME
@@ -2003,7 +2003,7 @@
 36650         KR=0:IF KRA>0 THEN KR=-1
 36660         KB=PB
 36670         CMIN=0:IF PCO<>0 THEN CO=CO+PCO*80/60:CMIN=-1
-36680         CALL SIM(1/60):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(1/60):CALL ITEMS(1/60):CALL HOUSES(1/60):CALL ALARM(1/60)
+36680         CALL SIM(1/60):CALL TERRAINUPDATE(JX,JY):CALL DAYNIGHT(1/60):CALL ITEMS(1/60):CALL HOUSES(1/60):CALL GARAGEANIM(1/60):CALL ALARM(1/60)
 36690         IF PRG<>0 THEN CALL RIGS
 36700         KU=0
 36710         DTF=1/60
@@ -2040,7 +2040,7 @@
 36876       ZC=0:FOR ZA=-4 TO 4:FOR ZB=-4 TO 4:IF ZC=0 THEN CALL ITCELL(ZA,ZB):IF IFK>0 THEN ZC=IFK:JX=IFX:JY=IFY
 36877       NEXT ZB:NEXT ZA:CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):M3D THINGPOS 0,JX,JY,JZ:ITT=0:PRINT "finditem k=";ZC
 36878     END IF
-36879     IF C$="dhouse" OR C$="dloc" THEN CALL DRDEBUG(C$) ELSE IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" OR C$="hlamp" OR C$="hfind" OR C$="hdoor" OR C$="findhouse2" THEN CALL HOUSECMD(C$)
+36879     IF C$="dhouse" OR C$="dloc" THEN CALL DRDEBUG(C$) ELSE IF C$="house" OR C$="findhouse" OR C$="hwalk" OR C$="hgo" OR C$="hlamp" OR C$="hfind" OR C$="hdoor" OR C$="findhouse2" OR C$="findhouse3" THEN CALL HOUSECMD(C$)
 36880     IF C$="poles" THEN
 36890       PH=0:PU=0
 36900       FOR PK=0 TO NPL-1
@@ -2862,7 +2862,8 @@
 51210   LOCAL P,T0
 51220   RANDOMIZE TI
 51230   IF EXISTS(WDIR$+"/player.dat") THEN KILL WDIR$+"/player.dat"
-51240   M3D WORLDMAKE WDIR$,WSZ,INT(RND(1)*1000000)+1
+51240   WSEED=INT(RND(1)*1000000)+1:IF ENV$("G1987_WORLDSEED")<>"" THEN WSEED=VAL(ENV$("G1987_WORLDSEED"))
+51242   M3D WORLDMAKE WDIR$,WSZ,WSEED
 51250   T0=TI
 51260   REPEAT
 51270     P=M3D("WORLDINFO",5)
@@ -3771,11 +3772,12 @@
 66445   ' the outside of this house (owner, 2026-12-03): drawn by the game in the middle level, whose windows are holes with panes (object 563, the translucent panes 564), its copy in the world's cells hidden
 66446   M3D HOUSE 563,HETY,HEST,HESD,1,564:M3D OBJPOS 563,HEOX,HEOY,HEOZ,HEH:M3D OBJPOS 564,HEOX,HEOY,HEOZ,HEH:M3D OBJSHOW 563,1:M3D OBJSHOW 564,1:M3D HOUSETAKE HESD
 66452   CALL HOUSEDOORBUILD:IF ENV$("G1987_DOOR")<>"" THEN CALL HOUSEDOOR(-1)
+66453   IF ENV$("G1987_GARAGE")<>"" THEN CALL GARAGEHOOK
 66470   HEN=-1:CALL HOUSEBODY(20)
 66480 END PROC
-66500 ' play commands: house = what the inside is doing, findhouse = jump to the front door of the nearest house on a grid round John (needs a world with houses)
+66500 ' play commands: house = what the inside is doing, findhouse = jump to the front door of the nearest house on a grid round John (needs a world with houses; findhouse t: only houses of type t, findhouse2: types 2 and 5, findhouse3: type 2)
 66510 PROC HOUSECMD(C$)
-66520   LOCAL A,B,F,X0,Y0,BD,BX0,BY0,D,N,CA,SA,LX,LY:IF C$="hgo" THEN CALL HOUSEGO:EXIT PROC
+66520   LOCAL A,B,F,X0,Y0,BD,BX0,BY0,D,N,CA,SA,LX,LY,R:IF C$="hgo" THEN CALL HOUSEGO:EXIT PROC
 66521   IF C$="hwalk" THEN
 66522     ' hwalk a n s: n steps of s units along the angle a (degrees) of the house's own frame (0 = along the road, 90 = into the house), the way John walks (M3D THINGMOVE)
 66523     CA=(VAL(W$(1))+HEH)*PI/180
@@ -3792,10 +3794,14 @@
 66540     PRINT "house take=";M3D("HOUSETAKE");" out=";M3D("OBJON",563);" glass=";M3D("OBJON",564);" hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" nr=";HNR;" det=";DETN;" hln=";HLN;" hlun=";HLUN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
 66550   ELSE
 66560     X0=JX:Y0=JY:BD=1000000000:BX0=0:BY0=0
-66570     FOR A=-30 TO 30
-66580       FOR B=-30 TO 30
+66565     ' (a search for a type looks through the whole world: the grid of 2000 units over 128 steps each way; the plain one round John)
+66567     R=30:IF C$<>"findhouse" OR W$(1)<>"" THEN R=128
+66570     FOR A=-R TO R
+66580       FOR B=-R TO R
 66590         F=M3D("HOUSESITE",0,X0+A*2000,Y0+B*2000)
 66595         IF F<>0 AND C$="findhouse2" THEN IF M3D("HOUSESITE",1,0,0)<>2 AND M3D("HOUSESITE",1,0,0)<>5 THEN F=0
+66596         IF F<>0 AND C$="findhouse3" THEN IF M3D("HOUSESITE",1,0,0)<>2 THEN F=0
+66597         IF F<>0 AND C$="findhouse" AND W$(1)<>"" THEN IF M3D("HOUSESITE",1,0,0)<>VAL(W$(1)) THEN F=0
 66600         IF F<>0 THEN
 66610           D=(M3D("HOUSESITE",8,0,0)-X0)^2+(M3D("HOUSESITE",9,0,0)-Y0)^2
 66620           IF D<BD THEN BD=D:BX0=M3D("HOUSESITE",8,0,0):BY0=M3D("HOUSESITE",9,0,0):HEH=M3D("HOUSESITE",7,0,0)
@@ -3866,12 +3872,14 @@
 66860     HDOP(N)=0:M3D PASSBOX N,0,0,0,0,0,0
 66861     CALL DRJAMB(N,S,U,W)
 66862     IF HEST<3 THEN M3D OBJSHOW 570+N,1
+66863     IF HDK(N)=4 THEN GDA(N)=0:CALL GARAGEPANEL(N)
 66864   NEXT N
 66866 END PROC
 66900 ' open (F=-1) or close (F=0) the door N; HOUSEDOOR(0) closes all, HOUSEDOOR(-1) opens the front door
 66902 PROC HOUSEDOORSET(N,F)
 66904   LOCAL C,S,I,X,Y,LX,LY,X1,Y1,X2,Y2
 66906   IF N<0 OR N>=HDN THEN EXIT PROC
+66907   IF HDK(N)=4 THEN HDOP(N)=F:EXIT PROC
 66908   IF F=0 THEN
 66910     IF HDOP(N)<>0 THEN M3D PASSBOX N,0,0,0,0,0,0:M3D OBJSHOW 574+N,0:IF HEST<3 THEN M3D OBJSHOW 570+N,1
 66912     HDOP(N)=0
@@ -3895,8 +3903,8 @@
 66966   IF HEST>=3 THEN EXIT PROC
 66968   FOR N=0 TO HDN-1
 66970     D=SQR((JX-HDCX(N))^2+(JY-HDCY(N))^2)
-66972     IF HDOP(N)=0 AND D<55 AND HEPS=8 THEN CALL HOUSEDOORSET(N,-1)
-66974     IF HDOP(N)<>0 AND D>140 THEN CALL HOUSEDOORSET(N,0)
+66972     IF HDOP(N)=0 AND D<55 AND HEPS=8 AND HDK(N)<>4 THEN CALL HOUSEDOORSET(N,-1)
+66974     IF HDOP(N)<>0 AND D>140 AND HDK(N)<>4 THEN CALL HOUSEDOORSET(N,0)
 66976   NEXT N
 66978 END PROC
 66980 ' the jambs of door N (object 578 + N): two invisible walls across the thickness of the wall just outside the doorway, always solid, so that John in the open doorway cannot slide sideways into the
@@ -3924,10 +3932,55 @@
 67020     KU=0
 67022   END IF
 67024 END PROC
+67026 ' the garage door (owner, 2026-12-03: "the garage door should open"): an up-and-over door of the canopy kind, as most garages of the 1980s had: one steel panel with ribs; its top runs
+67027 ' back along a track under the lintel, a point two thirds down the panel rides straight up the frame (the springs), so the bottom swings out and up; open, the panel lies flat just under
+67028 ' the lintel and juts out a third of its height as a canopy. GDA(N): 0 closed .. 1 open, HDOP(N) where it goes; the panel (object 570 + N, the house's frame) is made again while it
+67029 ' moves (3 s), solid only when it is closed. E near the door opens or closes it (HOUSEUSE), it does not move by itself
+67030 PROC GARAGEPANEL(N)
+67032   LOCAL O,F,A,C,S,L,TT,I0,U1,U2,IT,IB,ZB,K,UA,UB,VB,VT
+67034   O=570+N:F=GDA(N):F=F*F*(3-2*F):A=F*PI/2:C=COS(A):S=SIN(A)
+67036   ' the opening is 22 dm high (house.c): 68.75 units over the floor at 9.4; the track 1 unit under the lintel, the panel 1.5 units inside the wall's outer face
+67038   TT=77.1:L=TT-9.4:I0=1.5:U1=HDU(N)-HDW(N)/2+0.5:U2=HDU(N)+HDW(N)/2-0.5
+67040   IT=I0+L*2/3*S:IB=I0-L/3*S:ZB=TT-L*C
+67042   M3D OBJECT O,16-4*(GDA(N)>0),235
+67044   CALL DRVTX(O,0,U1,-IB,ZB):CALL DRVTX(O,0,U2,-IB,ZB):CALL DRVTX(O,0,U2,-IT,TT):CALL DRVTX(O,0,U1,-IT,TT)
+67046   M3D FACE O,0,1,2,FN CC(0,8):M3D FACE O,0,2,3,FN CC(0,8)
+67048   ' the ribs, 0.4 units in front of the outer face (which faces outward when closed and up when open)
+67050   VB=-IB+0.4*C:VT=-IT+0.4*C
+67052   FOR K=0 TO 6
+67054     UA=U1+(U2-U1)*(K+1)/8-0.6:UB=UA+1.2
+67056     CALL DRVTX(O,0,UA,VB,ZB+0.4*S):CALL DRVTX(O,0,UB,VB,ZB+0.4*S):CALL DRVTX(O,0,UB,VT,TT+0.4*S):CALL DRVTX(O,0,UA,VT,TT+0.4*S)
+67058     M3D FACE O,4+K*4,5+K*4,6+K*4,FN CC(0,6):M3D FACE O,4+K*4,6+K*4,7+K*4,FN CC(0,6)
+67060   NEXT K
+67062   M3D OBJPOS O,HEOX,HEOY,HEOZ,HEH:M3D OBJSHOW O,-(HEST<3)
+67064 END PROC
+67066 ' every frame: a garage door on its way moves; it does not shut on John standing in the doorway (it waits)
+67068 PROC GARAGEANIM(DT)
+67070   LOCAL N,T,LY,LX
+67072   IF NOT HEN OR GDFZ THEN EXIT PROC
+67074   FOR N=0 TO HDN-1
+67076     IF HDK(N)=4 THEN
+67078       T=ABS(HDOP(N)<>0)
+67080       IF GDA(N)<>T THEN
+67082         IF T>GDA(N) THEN GDA(N)=MIN(T,GDA(N)+DT/3) ELSE GDA(N)=MAX(T,GDA(N)-DT/3)
+67084         LX=(JX-HEOX)*COS(HEH*PI/180)+(JY-HEOY)*SIN(HEH*PI/180):LY=-(JX-HEOX)*SIN(HEH*PI/180)+(JY-HEOY)*COS(HEH*PI/180)
+67086         IF GDA(N)<0.12 AND T=0 AND ABS(LY)<20 AND ABS(LX-HDU(N))<HDW(N)/2+14 THEN GDA(N)=0.12
+67088         CALL GARAGEPANEL(N)
+67090       END IF
+67092     END IF
+67094   NEXT N
+67096 END PROC
 67100 ' John's body: 30 wide outside (a radius of 12 units); in a house 20 (8 units = 2.56 dm: the house generator's walkable test uses this radius, so doors and furniture leave room for him)
 67110 PROC HOUSEBODY(W)
 67120   M3D THING 0,JX,JY,JZ,299,W,56
 67130 END PROC
+67140 ' test hook G1987_GARAGE=f: the garage door of the house just built stands at f (0 closed .. 1 open) and stays there
+67150 PROC GARAGEHOOK
+67160   LOCAL N:GDFZ=-1
+67170   FOR N=0 TO HDN-1
+67180     IF HDK(N)=4 THEN HDOP(N)=-1:GDA(N)=VAL(ENV$("G1987_GARAGE")):CALL GARAGEPANEL(N)
+67185   NEXT N
+67190 END PROC
 67200 ' test hook G1987_CELLAR=frame: at that frame John is put into the nearest house at the place G1987_CX, G1987_CY (the house's own frame, units), G1987_CZ above the base (the cellar floor is -69), facing G1987_CH degrees off the house's x axis
 67210 PROC CELLARJUMP
 67220   LOCAL F,C,S
@@ -4035,7 +4088,7 @@
 67576   END IF
 67577   IF C$="hdoor" THEN
 67578     ' hdoor n: prints the doors; with a number N puts John 40 units inside of door N, floor level
-67579     PRINT "hdoor n=";HDN;" s0=";HDS(0);" u0=";INT(HDU(0));" k1=";HDK(1);" s1=";HDS(1);" op0=";HDOP(0);" op1=";HDOP(1);" hed=";INT(HED);" hew=";INT(HEW)
+67579     PRINT "hdoor n=";HDN;" s0=";HDS(0);" u0=";INT(HDU(0));" k1=";HDK(1);" s1=";HDS(1);" op0=";HDOP(0);" op1=";HDOP(1);" hed=";INT(HED);" hew=";INT(HEW);" k2=";HDK(2);" u2=";INT(HDU(2));" ga2=";INT(GDA(2)*100);" op2=";HDOP(2)
 67580     IF W$(1)<>"" THEN
 67581       N=VAL(W$(1)):C=COS(HEH*PI/180):S=SIN(HEH*PI/180)
 67582       IF N>=0 AND N<HDN THEN

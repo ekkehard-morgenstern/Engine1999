@@ -3514,7 +3514,7 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
             *r = ln >= 0 && ln < n && k >= 0 && k <= 3 ? ( k == 3 ? lp[4 * ln + 3] : lp[4 * ln + k] * 3.125 ) : 0.0;
             return true;
         }
-        case GFXQ_M3DHOUSEDOOR: {                                  // the outer doors: n = -1 the count, else k = 0 side, 1 position, 2 width (units), 3 kind
+        case GFXQ_M3DHOUSEDOOR: {                                  // the outer doors: n = -1 the count, else k = 0 side, 1 position, 2 width (units), 3 kind (2 front door, 3 door to an annex, 4 garage door)
             const house_t* hc = (const house_t*) m->hcache;
             double dp[4 * 8];
             int n = hc == 0 ? 0 : house_doors( hc, dp, 8 );

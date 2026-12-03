@@ -948,6 +948,26 @@ if [ "$(val house 3 sd)" = "$(val house 1 sd)" ]; then
 else
     expect "windows: 23 m away a nearer house was taken instead" "$(val house 3 take)" 1 2
 fi
-rm -rf "$W" 2>/dev/null
+# 32. the garage door opens (owner, 2026-12-03): an up-and-over door; closed it stops John, E opens it (3 s), he walks into the garage, E closes it again
+# (a world of its own with a fixed seed that has a house with a garage: the world above is made with a random seed, and houses with a garage are not in every one)
+W2=$T/world2
+runplay2() { HOME=$T G1987_WORLD=$W2 G1987_WORLDSIZE=16 G1987_WORLDSEED=1987 G1987_HEADLESS=1 G1987_PLAY=$T/play2 timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1; }
+printf 'time 12\nfindhouse3\nwait 1\nhdoor\nquit\n' > $T/play2
+runplay2
+u2=$(val hdoor 1 u2)
+if [ "$(val hdoor 1 k2)" = "4" ] && [ -n "$u2" ]; then
+    printf "time 12\nfindhouse3\nwait 1\nhgo $u2 -25\nhgo $u2 40\nuse\nwait 1\nhdoor\nwait 3\nhdoor\nhgo $u2 40\nuse\nwait 4\nhdoor\nquit\n" > $T/play2
+    runplay2
+    expect "garage: the closed door stops John" "$(val hgo 2 ly)" -40 -1
+    expect "garage: E opens it, a second later it is on its way" "$(val hdoor 1 ga2)" 5 95
+    expect "garage: ... and then open" "$(val hdoor 2 ga2)" 100 100
+    expect "garage: John walks into the garage" "$(val hgo 3 ly)" 30 50
+    expect "garage: E closes it again" "$(val hdoor 3 ga2)" 0 0
+    if grep -q '^Error' $T/out; then echo "FAILED: the garage run stopped with: $(grep '^Error' $T/out)"; fail=$((fail+1)); fi
+    if [ -n "$G1987_TESTDEBUG" ]; then grep -E '^(hgo|hdoor|findhouse)' $T/out; fi
+else
+    echo "FAILED: the garage test found no garage door ('$(val hdoor 1 k2)')"; fail=$((fail+1))
+fi
+rm -rf "$W" "$W2" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

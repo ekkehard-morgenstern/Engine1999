@@ -400,8 +400,9 @@ static void test_parts( void ) {
                     CHECK( inroom && !onfurn && fp[5*k+2] == h->flz[ff] );
                     if ( ff == 2 ) { ++finds_cellar; }
                 }
-                for ( int k = 0; k < nd; ++k ) { CHECK( ( dp[4*k] == 0 || dp[4*k] == 1 || dp[4*k] == 3 ) && dp[4*k+2] > 5 && ( dp[4*k+3] == 2 || dp[4*k+3] == 3 ) ); }
-                if ( h->type == 2 || h->type == 5 ) { CHECK( nd == 2 ); } else { CHECK( nd == 1 ); }
+                for ( int k = 0; k < nd; ++k ) { CHECK( ( dp[4*k] == 0 || dp[4*k] == 1 || dp[4*k] == 3 ) && dp[4*k+2] > 5 && ( dp[4*k+3] == 2 || dp[4*k+3] == 3 || ( dp[4*k+3] == 4 && dp[4*k] == 0 && h->type == 2 ) ) ); }
+                CHECK( dp[3] == 2 );                                                // (the front door first)
+                if ( h->type == 2 ) { CHECK( nd == 3 && dp[11] == 4 ); } else if ( h->type == 5 ) { CHECK( nd == 2 ); } else { CHECK( nd == 1 ); }
             }
             int nr = house_nrooms( h ), simple = 0;
             for ( int k = 0; k < nr; ++k ) {
@@ -483,7 +484,7 @@ static bool seg_tri( const double p0[3], const double p1[3], const hvert_t* a, c
 
 static bool see_win( const house_t* h, const hwin_t* w ) {           // the windows that are holes (win_hole of house.c)
     if ( w->kind == 5 ) { return w->side == 0; }
-    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 3 || w->side == 4 || w->side == 6 ) { return false; }
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 4 || w->side == 6 ) { return false; }
     if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
     if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }
     return true;
@@ -498,6 +499,7 @@ static void win_ray( const house_t* h, const hwin_t* w, double a, double b, bool
         case 0: pl = w->kind == 5 && front ? -9 : 0; if ( w->kind == 5 && front ) { b += 9; } break;
         case 1: pl = h->dy; dir = -1; break;
         case 2: ax = 0; break;
+        case 3: ax = 0; pl = h->lx; dir = -1; break;
         case 5: ax = 0; pl = h->lx + h->ai + 4; dir = -1; break;
         case 7: ax = 0; pl = h->exx1 - 4; break;
         case 8: ax = 0; pl = h->exx2 + 4; dir = -1; break;
@@ -509,7 +511,8 @@ static void win_ray( const house_t* h, const hwin_t* w, double a, double b, bool
 
 static void test_glass( void ) {
     house_t h;
-    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0, papered = 0, paper_blocked = 0, bays = 0, annex = 0;
+    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0, papered = 0, paper_blocked = 0, bays = 0, annex = 0, east = 0;
+    int dormers = 0, dormer_blocked = 0, garages = 0, garage_blocked = 0;
     hmesh_t dec[2][HOUSE_MAXROOMS];
     for ( int t = 1; t <= 5; ++t ) {
         for ( int s = 1; s <= 30; ++s ) {
@@ -527,7 +530,7 @@ static void test_glass( void ) {
                 if ( !see_win( &h, w ) ) { continue; }
                 double p0[3], p1[3];
                 ++holes;
-                if ( w->kind == 5 ) { ++bays; } else if ( w->side >= 4 ) { ++annex; }
+                if ( w->kind == 5 ) { ++bays; } else if ( w->side >= 4 ) { ++annex; } else if ( w->side == 3 ) { ++east; }
                 win_ray( &h, w, 2.0, 4.6, true, p0, p1 );                    // through the outer wall: only the frame picture and the pane
                 int npane = 0;
                 for ( int k = 0; k < m.nt; ++k ) {
@@ -552,6 +555,35 @@ static void test_glass( void ) {
                 }
                 ++in_holes;
             }
+            if ( t == 4 ) {                                                    // the dormer (owner, 2026-12-03): its frame picture found in the mesh, a ray through it into the attic
+                double x1 = 1e9, x2 = -1e9, z1 = 1e9, z2 = -1e9;
+                for ( int k = 0; k < m.nt; ++k ) {
+                    const htri_t* tr = &m.t[k];
+                    const hvert_t* q[3] = { &m.v[tr->a], &m.v[tr->b], &m.v[tr->c] };
+                    if ( tr->mat != HM_GLASS || q[0]->z < h.ez * 3.125 ) { continue; }
+                    for ( int e = 0; e < 3; ++e ) { x1 = fmin( x1, q[e]->x ); x2 = fmax( x2, q[e]->x ); z1 = fmin( z1, q[e]->z ); z2 = fmax( z2, q[e]->z ); }
+                }
+                if ( x2 > x1 ) {
+                    ++dormers;
+                    for ( int r = 0; r < 3; ++r ) {                             // (level, and up and down by a quarter of the glass)
+                        double zc = ( z1 + z2 ) / 2 + ( r - 1 ) * ( z2 - z1 ) / 4, p0[3] = { ( x1 + x2 ) / 2, 7.0 * 3.125, zc }, p1[3] = { ( x1 + x2 ) / 2, h.dy * 3.125 / 2, zc };
+                        for ( int k = 0; k < m.nt; ++k ) {
+                            const htri_t* tr = &m.t[k];
+                            if ( seg_tri( p0, p1, &m.v[tr->a], &m.v[tr->b], &m.v[tr->c] ) && tr->mat != HM_GLASS && tr->mat != HM_PANE && tr->mat != HM_NONE ) { ++dormer_blocked; }
+                        }
+                    }
+                }
+            }
+            for ( int i = 0; i < h.nwin; ++i ) {                               // the garage door (owner, 2026-12-03): a hole in the middle level and in the rooms, the door is the game's
+                const hwin_t* w = &h.win[i];
+                if ( w->kind != 4 ) { continue; }
+                ++garages;
+                for ( int r = 0; r < 3; ++r ) {
+                    double c = ( w->pos - w->w / 2 + 1 + r * ( w->w - 2 ) / 2 ) * 3.125, z = ( h.flz[0] + 1 + r * 9 ) * 3.125, p0[3] = { c, -3 * 3.125, z }, p1[3] = { c, 6 * 3.125, z };
+                    for ( int k = 0; k < m.nt; ++k ) { if ( seg_tri( p0, p1, &m.v[m.t[k].a], &m.v[m.t[k].b], &m.v[m.t[k].c] ) ) { ++garage_blocked; } }
+                    for ( int k = 0; k < in.nt; ++k ) { if ( seg_tri( p0, p1, &in.v[in.t[k].a], &in.v[in.t[k].b], &in.v[in.t[k].c] ) ) { ++garage_blocked; } }
+                }
+            }
             for ( int k = 0; k < f.nt; ++k ) {
                 if ( f.t[k].mat == HM_PANE || f.t[k].mat == HM_NONE ) { ++far_panes; }
                 if ( f.t[k].mat == HM_GLASSB ) { ++far_backed; }
@@ -565,8 +597,9 @@ static void test_glass( void ) {
             }
         }
     }
-    printf( "windows: %d bay windows, %d in the garage / extension walls\n", bays, annex );
-    CHECK( bays > 20 && annex > 20 );
+    printf( "windows: %d bay windows, %d in the garage / extension walls, %d in the east walls; %d dormers (%d hits), %d garage doors (%d hits)\n", bays, annex, east, dormers, dormer_blocked,
+            garages, garage_blocked );
+    CHECK( bays > 20 && annex > 20 && east > 50 && dormers == 30 && dormer_blocked == 0 && garages == 30 && garage_blocked == 0 );
     printf( "windows: %d papered rooms, %d wallpaper hits in a window\n", papered, paper_blocked );
     CHECK( papered > 100 && paper_blocked == 0 );
     printf( "windows: %d holes, %d with a pane, %d blocked outside, %d blocked inside; far level: %d panes, %d dark glass triangles; ruins: %d panes\n", holes, panes_ok, blocked, in_blocked,

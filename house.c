@@ -725,13 +725,19 @@ static void wface( mb_t* b, int side, double plane, double a1, double a2, double
     quad( b, p, sdx[side], sdy[side], 0, mat );
 }
 
+// the garage door of a type 2 house (kind 4), 0 when there is none
+static const hwin_t* garage_door( const house_t* h ) {
+    for ( int i = 0; i < h->nwin; ++i ) { if ( h->win[i].kind == 4 && h->win[i].floor == 0 ) { return &h->win[i]; } }
+    return 0;
+}
+
 // -- windows one can look through (owner, 2026-12-03) -------------------------------------------------------------------------------------------------------------------
-// a window that is a hole through the walls in the middle level (and in the room layers inside): windows and terrace doors on the south, north and west walls of the main house and on the
-// outer walls of the garage and the extension, and (owner, 2026-12-03: "the large glass windows") the bay window, whose hole in the main wall opens the room to an alcove with a glass
-// front (bay_window); not: the east wall's windows (only painted inside), a north window inside the extension of type 5 (not there)
+// a window that is a hole through the walls in the middle level (and in the room layers inside): windows and terrace doors on the four walls of the main house (the east wall's since
+// 2026-12-03, owner: before they were painted inside only and not there outside) and on the outer walls of the garage and the extension, and (owner, 2026-12-03: "the large glass windows")
+// the bay window, whose hole in the main wall opens the room to an alcove with a glass front (bay_window); not: a north window inside the extension of type 5 (not there)
 static bool win_hole( const house_t* h, const hwin_t* w ) {
     if ( w->kind == 5 ) { return w->side == 0; }
-    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 3 || w->side == 4 || w->side == 6 ) { return false; }
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 4 || w->side == 6 ) { return false; }
     if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
     if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }          // (behind the chimney: painted inside only)
     return true;
@@ -915,7 +921,7 @@ static void openings( mb_t* b ) {
             case 0: ws = 0; plane = 0; break;
             case 1: ws = 1; plane = h->dy; break;
             case 2: ws = 2; plane = 0; break;
-            case 3: continue;                                                  // (the east wall of the house is inside the garage or free: the doors there are seen from inside only)
+            case 3: ws = 3; plane = h->lx; break;                              // (the east wall: its windows since 2026-12-03; the door into the garage is inside it)
             case 4: ws = 0; plane = 0; break;
             case 5: ws = 3; plane = h->lx + h->ai + 4; break;
             case 6: ws = 1; plane = h->ay + 4; break;
@@ -923,7 +929,7 @@ static void openings( mb_t* b ) {
             case 8: ws = 3; plane = h->exx2 + 4; break;
             default: ws = 1; plane = h->dy + h->exy + 4; break;
         }
-        if ( w->side == 1 && k == 3 ) { continue; }                           // the door into the extension: inside
+        if ( ( w->side == 1 || w->side == 3 ) && k == 3 ) { continue; }       // the doors into the extension and the garage: inside
         if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { continue; }
         double z1 = h->flz[w->floor] + w->sill, z2 = h->flz[w->floor] + w->head;
         if ( k == 5 ) {                                                         // the bay window has its own front (features); in the middle level the hole into it has a reveal
@@ -941,7 +947,9 @@ static void openings( mb_t* b ) {
             if ( whole ) { b->glasshole = true; wface( b, ws, plane, a1, a2, z1, z2, HM_GLASS, 0.3 ); b->glasshole = false; }
             continue;
         }
-        if ( k == 4 ) {
+        if ( k == 4 && b->level > 0 ) {
+            continue;                                                          // (the garage door in the middle level: a hole, the door is the game's)
+        } else if ( k == 4 ) {
             wface( b, ws, plane, a1, a2, z1, z2, whole ? HM_GARAGE : HM_GLASS, 0.3 );
         } else if ( k == 2 || k == 3 ) {
             wface( b, ws, plane, a1, a2, z1, z2, whole ? HM_DOOR : HM_GLASS, 0.3 );
@@ -989,10 +997,61 @@ static void beam_hole( mb_t* b ) {
     }
 }
 
+// -- the dormer one looks through (owner, 2026-12-03) ----------------------------------------------------------------------------------------------------------------------------------
+// the dormer of type 4 on the south slope: its middle dx, width dw, front plane yf, the roof's height at the front zr0, its top zt and where its cheeks meet the roof yb
+static void dormer_box( const mb_t* b, double* dx, double* dw, double* yf, double* zr0, double* zt, double* yb ) {
+    const house_t* h = b->h;
+    double sl = ( h->zr - h->ez ) / ( h->dy / 2 );
+    *dx = h->lx * ( 0.4 + 0.2 * hr( b, 190, 1 ) ); *dw = 18; *yf = 9;
+    *zr0 = h->ez + sl * *yf; *zt = fmin( *zr0 + 14, h->zr - 6 ); *yb = ( *zt - h->ez ) / sl;
+}
+
+// in the middle level the dormer's window is a hole: the roof under the dormer is cut away and the attic behind it is there (the boards under the roof, the brick gables, a floor of boards)
+static bool dormer_open( const mb_t* b ) { return b->level > 0 && b->h->type == 4 && b->d <= 0.6; }
+
+// a piece of the roof (type != 3) on the slope s (0 south, 1 north) over x1 .. x2 and y1 .. y2 (y counted from the eaves of the south slope, mirrored for the north one); without the
+// dormer's hole; with the attic, the inside of the roof under it (from the walls' outer faces to the ridge, a little lower)
+static void roof_piece( mb_t* b, int s, double x1, double x2, double y1, double y2, int mat ) {
+    const house_t* h = b->h;
+    double sl = ( h->zr - h->ez ) / ( h->dy / 2 );
+    hrect_t hl[1], rc[8];
+    int nh = 0;
+    if ( s == 0 && dormer_open( b ) ) {
+        double dx, dw, yf, zr0, zt, yb;
+        dormer_box( b, &dx, &dw, &yf, &zr0, &zt, &yb );
+        hl[0].c1 = dx - dw / 2; hl[0].c2 = dx + dw / 2; hl[0].z1 = yf; hl[0].z2 = yb; nh = 1;
+    }
+    int n = rect_cut( x1, x2, y1, y2, hl, nh, rc, 8 );
+    for ( int i = 0; i < n; ++i ) {
+        for ( int in = 0; in < ( dormer_open( b ) ? 2 : 1 ); ++in ) {
+            double a1 = rc[i].c1, a2 = rc[i].c2, q1 = rc[i].z1, q2 = rc[i].z2, dz = 0;
+            if ( in ) {                                                       // (the inside: clipped to the walls' outer faces, 0.4 dm under the roof)
+                a1 = fmax( a1, 0.0 ); a2 = fmin( a2, h->lx ); q1 = fmax( q1, 0.0 ); q2 = fmin( q2, h->dy / 2 ); dz = -0.4;
+                if ( a2 <= a1 + 0.001 || q2 <= q1 + 0.001 ) { continue; }
+            }
+            double z1 = h->ez + sl * q1 + dz, z2 = h->ez + sl * q2 + dz, w1 = s == 0 ? q1 : h->dy - q1, w2 = s == 0 ? q2 : h->dy - q2;
+            double p[4][3] = { { a1, w1, z1 }, { a2, w1, z1 }, { a2, w2, z2 }, { a1, w2, z2 } };
+            if ( in ) { quad( b, p, 0, s == 0 ? 1.0 : -1.0, -1, HM_WOOD ); } else { quad( b, p, 0, s == 0 ? -1.0 : 1.0, 1, mat ); }
+        }
+    }
+}
+
+// the attic behind the dormer: the gables' inner faces and a floor on the ceilings of the upper rooms
+static void attic( mb_t* b ) {
+    const house_t* h = b->h;
+    if ( !dormer_open( b ) ) { return; }
+    for ( int e = 0; e < 2; ++e ) {
+        double x = e == 0 ? 3.5 : h->lx - 3.5;
+        double t[3][3] = { { x, 0, h->ez - 0.4 }, { x, h->dy, h->ez - 0.4 }, { x, h->dy / 2, h->zr - 0.4 } };
+        tri3( b, t, e == 0 ? 1 : -1, 0, 0, HM_BRICK );
+    }
+    hface( b, 3.5, 3.5, h->lx - 3.5, h->dy - 3.5, h->flz[1] + 28, HM_WOOD, true );
+}
+
 // the gable triangles and the roof
 static void roof( mb_t* b ) {
     const house_t* h = b->h;
-    double d = b->d, ov = 5, sl = ( h->zr - h->ez ) / ( h->dy / 2 ), ze = h->ez - ov * sl;
+    double d = b->d, ov = 5, sl = ( h->zr - h->ez ) / ( h->dy / 2 );
     if ( h->type != 3 && d <= 0.6 ) {
         for ( int e = 0; e < 2; ++e ) {
             double x = e == 0 ? 0.0 : h->lx;
@@ -1013,10 +1072,8 @@ static void roof( mb_t* b ) {
                     int ix = s * 1000 + i * 10 + j;
                     if ( !( d < 0.3 + 0.5 * hr( b, 500, ix ) ) ) { continue; }
                     double x1 = -3 + i * wx, x2 = x1 + wx, t1 = (double) j / rows, t2 = (double) ( j + 1 ) / rows;
-                    double y1 = -ov + ( h->dy / 2 + ov ) * t1, y2 = -ov + ( h->dy / 2 + ov ) * t2, z1 = ze + ( h->zr - ze ) * t1, z2 = ze + ( h->zr - ze ) * t2;
-                    if ( s == 1 ) { y1 = h->dy - y1; y2 = h->dy - y2; }
-                    double p[4][3] = { { x1, y1, z1 }, { x2, y1, z1 }, { x2, y2, z2 }, { x1, y2, z2 } };
-                    quad( b, p, 0, s == 0 ? -1.0 : 1.0, 1, hr( b, 501, ix ) < d * 1.5 ? HM_CHAR : HM_ROOF );
+                    double y1 = -ov + ( h->dy / 2 + ov ) * t1, y2 = -ov + ( h->dy / 2 + ov ) * t2;
+                    roof_piece( b, s, x1, x2, y1, y2, hr( b, 501, ix ) < d * 1.5 ? HM_CHAR : HM_ROOF );
                 }
             }
         }
@@ -1079,7 +1136,17 @@ static void features( mb_t* b ) {
     int mat = hr( b, 190, 1 ) < d * 1.0 ? HM_CHAR : HM_PLASTER;
     if ( h->type == 2 ) {
         double x1 = h->lx, x2 = h->lx + h->ai + 4, y2 = h->ay + 4;
-        wface( b, 0, 0, x1, x2, 0, ha, mat, 0 ); wfacecut( b, 6, 1, y2, x1, x2, 0, ha, mat, 0 ); wfacecut( b, 5, 3, x2, 0, y2, 0, ha, mat, 0 );
+        const hwin_t* gd = garage_door( h );
+        if ( b->level > 0 && gd != 0 ) {                                        // the garage door opens (owner, 2026-12-03): a hole with a reveal, the door is the game's (an up-and-over door)
+            double c1 = gd->pos - gd->w / 2, c2 = gd->pos + gd->w / 2, gz1 = h->flz[0] + gd->sill, gz2 = h->flz[0] + gd->head;
+            hrect_t gl[1] = { { c1, c2, gz1, gz2 } }, rc[8];
+            int n = rect_cut( x1, x2, 0, ha, gl, 1, rc, 8 );
+            for ( int i = 0; i < n; ++i ) { wface( b, 0, 0, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat, 0 ); }
+            if ( gz2 < ha ) { reveal( b, 0, 0, c1, c2, gz1, gz2, HM_CONCRETE ); }
+        } else {
+            wface( b, 0, 0, x1, x2, 0, ha, mat, 0 );
+        }
+        wfacecut( b, 6, 1, y2, x1, x2, 0, ha, mat, 0 ); wfacecut( b, 5, 3, x2, 0, y2, 0, ha, mat, 0 );
         if ( d < 0.3 + 0.5 * hr( b, 3000, 1 ) && d < 0.7 ) { hface( b, x1, 0, x2, y2, ha, d > 0.3 && hr( b, 3500, 1 ) < d * 1.5 ? HM_CHAR : HM_CONCRETE, true ); }
         else if ( d >= 0.7 ) { hface( b, x1, 0, x2, y2, h->flz[0], HM_CONCRETE, true ); }
     }
@@ -1125,12 +1192,28 @@ static void features( mb_t* b ) {
         }
         if ( d < 0.5 + 0.3 * hr( b, 197, 1 ) && d < 0.7 ) { hface( b, p0 - 15, -15, p0 + 15, 1, h->flz[0] + 24.3, hr( b, 198, 1 ) < d * 1.5 ? HM_CHAR : HM_ROOF, true ); }
         if ( d <= 0.6 ) {                                                       // the dormer on the south slope
-            double sl = ( h->zr - h->ez ) / ( h->dy / 2 ), dx = h->lx * ( 0.4 + 0.2 * hr( b, 190, 1 ) ), dw = 18, yf = 9;
-            double zr0 = h->ez + sl * yf, zt = fmin( zr0 + 14, h->zr - 6 ), yb = ( zt - h->ez ) / sl;
+            double dx, dw, yf, zr0, zt, yb;
+            dormer_box( b, &dx, &dw, &yf, &zr0, &zt, &yb );
             int dm = hr( b, 191, 1 ) < d * 1.4 ? HM_CHAR : HM_PLASTER;
-            wface( b, 0, yf, dx - dw / 2, dx + dw / 2, zr0 - 1, zt, dm, 0 );
+            bool whole = d < 0.3 + 0.5 * hr( b, 194, 1 );
+            double g1 = dx - dw / 2 + 2, g2 = dx + dw / 2 - 2, gz1 = zr0 + 3, gz2 = zt - 3;
             wface( b, 2, dx - dw / 2, yf, yb + 1, zr0 - 1, zt, dm, 0 ); wface( b, 3, dx + dw / 2, yf, yb + 1, zr0 - 1, zt, dm, 0 );
-            wface( b, 0, yf, dx - dw / 2 + 2, dx + dw / 2 - 2, zr0 + 3, zt - 3, ( d < 0.3 + 0.5 * hr( b, 194, 1 ) ) ? HM_GLASS : HM_CHAR, 0.3 );
+            if ( dormer_open( b ) ) {                                           // one looks through (owner, 2026-12-03): the front round the hole, the pane, the frame picture, the dormer's
+                hrect_t gl[1] = { { g1, g2, gz1, gz2 } }, rc[8];                // inside (its cheeks above the roof and its ceiling); the roof under it is cut away (roof_piece), the attic
+                int n = rect_cut( dx - dw / 2, dx + dw / 2, zr0 - 1, zt, gl, 1, rc, 8 );   // behind it (attic)
+                for ( int i = 0; i < n; ++i ) { wface( b, 0, yf, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, dm, 0 ); }
+                wface( b, 0, yf, g1, g2, gz1, gz2, whole && b->stage < 3 ? HM_PANE : HM_NONE, -0.6 );
+                if ( whole ) { b->glasshole = true; wface( b, 0, yf, g1, g2, gz1, gz2, HM_GLASS, 0.3 ); b->glasshole = false; }
+                for ( int e = 0; e < 2; ++e ) {
+                    double x = e == 0 ? dx - dw / 2 + 0.1 : dx + dw / 2 - 0.1;
+                    double t[3][3] = { { x, yf, zr0 }, { x, yb, zt }, { x, yf, zt } };
+                    tri3( b, t, e == 0 ? 1 : -1, 0, 0, HM_PAINT5 );
+                }
+                hface( b, dx - dw / 2, yf, dx + dw / 2, yb, zt - 0.1, HM_PAINT5, false );
+            } else {
+                wface( b, 0, yf, dx - dw / 2, dx + dw / 2, zr0 - 1, zt, dm, 0 );
+                wface( b, 0, yf, g1, g2, gz1, gz2, whole ? HM_GLASS : HM_CHAR, 0.3 );
+            }
             if ( d < 0.5 + 0.3 * hr( b, 193, 1 ) ) { hface( b, dx - dw / 2 - 1.5, yf - 1.5, dx + dw / 2 + 1.5, yb + 1.5, zt + 1.2, hr( b, 192, 1 ) < d * 1.5 ? HM_CHAR : HM_ROOF, true ); }
         }
     }
@@ -1176,6 +1259,7 @@ bool house_mesh( const house_t* h, int stage, int level, hmesh_t* m ) {
     roof( &b );
     features( &b );
     shell( &b );
+    attic( &b );
     m->w = lx * UNIT; m->d = dy * UNIT; m->h = ( h->zr + 5 ) * UNIT;
     if ( !b.ok ) {
         house_mesh_free( m );
@@ -1250,6 +1334,10 @@ static int ilayer_holes( const house_t* h, int f, int axis, double pl, double a1
         const hwin_t* w = &h->win[i];
         if ( !iwinhole( h, w, f, axis, pl ) ) { continue; }
         hl[nh].c1 = w->pos - w->w / 2; hl[nh].c2 = w->pos + w->w / 2; hl[nh].z1 = h->flz[f] + w->sill; hl[nh].z2 = h->flz[f] + w->head; ++nh;
+    }
+    const hwin_t* gd = garage_door( h );                                                        // (the garage door: the layer at the garage's front, owner 2026-12-03)
+    if ( gd != 0 && f == 0 && axis == 1 && fabs( pl - HOUSE_TW ) < 1.3 && nh < 24 ) {
+        hl[nh].c1 = gd->pos - gd->w / 2; hl[nh].c2 = gd->pos + gd->w / 2; hl[nh].z1 = h->flz[0] - 1.0; hl[nh].z2 = h->flz[0] + gd->head; ++nh;
     }
     return nh;
 }
@@ -1751,14 +1839,14 @@ static void iwindows( mb_t* b, int f ) {
     if ( b->stage >= 3 ) { return; }
     for ( int i = 0; i < h->nwin; ++i ) {
         const hwin_t* w = &h->win[i];
-        if ( w->floor != f || w->kind == 2 || ( w->kind == 3 ) ) { continue; }
-        int side, mat = w->kind == 4 ? HM_GARAGE : HM_GLASS;
+        if ( w->floor != f || w->kind == 2 || w->kind == 3 || w->kind == 4 ) { continue; }      // (the garage door is the game's since 2026-12-03: it opens)
+        int side, mat = HM_GLASS;
         double plane;
         switch ( w->side ) {
             case 0: side = 0; plane = HOUSE_TW; break;
             case 1: side = 1; plane = h->dy - HOUSE_TW; break;
             case 2: side = 2; plane = HOUSE_TW; break;
-            case 3: continue;
+            case 3: side = 3; plane = h->lx - HOUSE_TW; break;
             case 4: side = 0; plane = HOUSE_TW; break;
             case 5: side = 3; plane = h->lx + h->ai; break;
             case 6: side = 1; plane = h->ay; break;
@@ -1781,14 +1869,14 @@ static void iwindows( mb_t* b, int f ) {
 }
 
 // -- the outer doors, and what hangs on the walls ------------------------------------------------------------------------------------------------------------------------
-// the outer doors of the ground floor (the front door, the doors to the garage and the extension), 4 numbers each: side (0 south, 1 north, 3 east), position along the wall and width
-// in dm, kind (2 front door, 3 door to an annex); the count (at most max)
+// the outer doors of the ground floor (the front door, the doors to the garage and the extension, and since 2026-12-03 the garage door), 4 numbers each: side (0 south, 1 north, 3 east;
+// the garage door is on the south front: 0), position along the wall and width in dm, kind (2 front door, 3 door to an annex, 4 the garage door); the count (at most max)
 int house_doors( const house_t* h, double* out, int max ) {
     int n = 0;
     for ( int i = 0; i < h->nwin && n < max; ++i ) {
         const hwin_t* w = &h->win[i];
-        if ( w->floor != 0 || ( w->kind != 2 && w->kind != 3 ) || ( w->side != 0 && w->side != 1 && w->side != 3 ) ) { continue; }
-        out[4 * n] = w->side; out[4 * n + 1] = w->pos; out[4 * n + 2] = w->w; out[4 * n + 3] = w->kind;
+        if ( w->floor != 0 || ( w->kind != 2 && w->kind != 3 && w->kind != 4 ) || ( w->side != 0 && w->side != 1 && w->side != 3 && w->side != 4 ) ) { continue; }
+        out[4 * n] = w->side == 4 ? 0 : w->side; out[4 * n + 1] = w->pos; out[4 * n + 2] = w->w; out[4 * n + 3] = w->kind;
         ++n;
     }
     return n;
@@ -1819,6 +1907,7 @@ static int win_side( const house_t* h, const hwin_t* w, double* plane ) {
         case 0: *plane = HOUSE_TW; return 0;
         case 1: *plane = h->dy - HOUSE_TW; return 1;
         case 2: *plane = HOUSE_TW; return 2;
+        case 3: *plane = h->lx - HOUSE_TW; return 3;
         case 4: *plane = HOUSE_TW; return 0;
         case 5: *plane = h->lx + h->ai; return 3;
         case 6: *plane = h->ay; return 1;
@@ -2113,6 +2202,14 @@ bool house_mesh_inside_part( const house_t* h, int stage, int part, int room, hm
         if ( w->floor != 0 || w->kind != 3 ) { continue; }
         if ( w->side == 3 ) { hface( &b, h->lx - TW - 0.6, w->pos - w->w / 2, h->lx + 0.6, w->pos + w->w / 2, h->flz[0], HM_CONCRETE, true ); }
         if ( w->side == 1 ) { hface( &b, w->pos - w->w / 2, h->dy - TW - 0.6, w->pos + w->w / 2, h->dy + 0.6, h->flz[0], HM_CONCRETE, true ); }
+    }
+    // the garage door (owner, 2026-12-03: it opens): the threshold through the wall and three wide steps down in front, like the stoop
+    const hwin_t* gd = garage_door( h );
+    if ( gd != 0 && doshell ) {
+        hface( &b, gd->pos - gd->w / 2, 0, gd->pos + gd->w / 2, TW + 0.6, h->flz[0], HM_CONCRETE, true );
+        for ( int k = 1; k <= 3; ++k ) {
+            hbox( &b, gd->pos - gd->w / 2 - 1, -7.0 * k, -HOUSE_SKIRT, gd->pos + gd->w / 2 + 1, -7.0 * ( k - 1 ) - 0.6, h->flz[0] - 1.8 * k, HM_CONCRETE, true );
+        }
     }
     m->w = h->lx * UNIT; m->d = h->dy * UNIT; m->h = ( h->zr + 5 ) * UNIT;
     if ( !b.ok ) { house_mesh_free( m ); return false; }
