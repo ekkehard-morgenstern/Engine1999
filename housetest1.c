@@ -467,6 +467,82 @@ static void test_inside( void ) {
     CHECK( minn >= 200 && maxn <= 6000 );
 }
 
+// -- windows one looks through (owner, 2026-12-03) ----------------------------------------------------------------------------------------------------------------------
+// does the segment p0 .. p1 cross the triangle? (Moeller-Trumbore)
+static bool seg_tri( const double p0[3], const double p1[3], const hvert_t* a, const hvert_t* b, const hvert_t* c ) {
+    double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] }, e1[3] = { b->x - a->x, b->y - a->y, b->z - a->z }, e2[3] = { c->x - a->x, c->y - a->y, c->z - a->z };
+    double pv[3] = { d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0] };
+    double det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+    if ( fabs( det ) < 1e-12 ) { return false; }
+    double tv[3] = { p0[0] - a->x, p0[1] - a->y, p0[2] - a->z }, u = ( tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2] ) / det;
+    if ( u < 0 || u > 1 ) { return false; }
+    double qv[3] = { tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0] };
+    double v = ( d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2] ) / det, s = ( e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2] ) / det;
+    return v >= 0 && u + v <= 1 && s >= 0 && s <= 1;
+}
+
+static bool see_win( const house_t* h, const hwin_t* w ) {           // the windows that are holes (win_hole of house.c)
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side > 2 ) { return false; }
+    if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
+    if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }
+    return true;
+}
+
+// the segment through the middle of window w, from a dm outside the wall's outer face to b dm inside it (units)
+static void win_ray( const house_t* h, const hwin_t* w, double a, double b, double p0[3], double p1[3] ) {
+    double z = ( h->flz[w->floor] + ( w->sill + w->head ) / 2 ) * 3.125, c = w->pos * 3.125;
+    if ( w->side == 0 )      { p0[0] = p1[0] = c; p0[1] = -a * 3.125; p1[1] = b * 3.125; }
+    else if ( w->side == 1 ) { p0[0] = p1[0] = c; p0[1] = ( h->dy + a ) * 3.125; p1[1] = ( h->dy - b ) * 3.125; }
+    else                     { p0[1] = p1[1] = c; p0[0] = -a * 3.125; p1[0] = b * 3.125; }
+    p0[2] = p1[2] = z;
+}
+
+static void test_glass( void ) {
+    house_t h;
+    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0;
+    for ( int t = 1; t <= 5; ++t ) {
+        for ( int s = 1; s <= 30; ++s ) {
+            house_gen( &h, t, s );
+            hmesh_t m, f, in;
+            CHECK( house_mesh( &h, 0, 1, &m ) && house_mesh( &h, 0, 0, &f ) && house_mesh_inside_part( &h, 0, 1, 0, &in ) );
+            for ( int i = 0; i < h.nwin; ++i ) {
+                const hwin_t* w = &h.win[i];
+                if ( !see_win( &h, w ) ) { continue; }
+                double p0[3], p1[3];
+                ++holes;
+                win_ray( &h, w, 2.0, 4.6, p0, p1 );                    // through the outer wall: only the frame picture and the pane
+                int npane = 0;
+                for ( int k = 0; k < m.nt; ++k ) {
+                    const htri_t* tr = &m.t[k];
+                    if ( !seg_tri( p0, p1, &m.v[tr->a], &m.v[tr->b], &m.v[tr->c] ) ) { continue; }
+                    if ( tr->mat == HM_PANE || tr->mat == HM_NONE ) { ++npane; } else if ( tr->mat != HM_GLASS ) { ++blocked; if ( getenv( "HT_DEBUG" ) ) { printf( "blocked: type %d seed %d window %d side %d floor %d kind %d pos %.1f mat %d\n", t, s, i, w->side, w->floor, w->kind, w->pos, tr->mat ); } }
+                }
+                if ( npane >= 1 ) { ++panes_ok; }
+                win_ray( &h, w, -3.0, 6.0, p0, p1 );                   // through the room layer (4 dm inside): only the frame picture
+                for ( int k = 0; k < in.nt; ++k ) {
+                    const htri_t* tr = &in.t[k];
+                    if ( seg_tri( p0, p1, &in.v[tr->a], &in.v[tr->b], &in.v[tr->c] ) && tr->mat != HM_GLASS ) { ++in_blocked; }
+                }
+                ++in_holes;
+            }
+            for ( int k = 0; k < f.nt; ++k ) {
+                if ( f.t[k].mat == HM_PANE || f.t[k].mat == HM_NONE ) { ++far_panes; }
+                if ( f.t[k].mat == HM_GLASSB ) { ++far_backed; }
+            }
+            house_mesh_free( &m ); house_mesh_free( &f ); house_mesh_free( &in );
+            for ( int stage = 3; stage <= 4; ++stage ) {
+                CHECK( house_mesh( &h, stage, 1, &m ) );
+                for ( int k = 0; k < m.nt; ++k ) { if ( m.t[k].mat == HM_PANE ) { ++ruin_panes; } }
+                house_mesh_free( &m );
+            }
+        }
+    }
+    printf( "windows: %d holes, %d with a pane, %d blocked outside, %d blocked inside; far level: %d panes, %d dark glass triangles; ruins: %d panes\n", holes, panes_ok, blocked, in_blocked,
+            far_panes, far_backed, ruin_panes );
+    CHECK( holes > 500 && panes_ok == holes && blocked == 0 && in_holes == holes && in_blocked == 0 );
+    CHECK( far_panes == 0 && far_backed > 0 && ruin_panes == 0 );
+}
+
 static void test_mesh( void ) {
     house_t h;
     int minl1 = 1 << 30, maxl1 = 0, minl0 = 1 << 30, maxl0 = 0, bad = 0, degenerate = 0, outward = 0, wallsn = 0;
@@ -492,8 +568,10 @@ static void test_mesh( void ) {
                         double nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
                         double len = sqrt( nx * nx + ny * ny + nz * nz );
                         if ( len < 1e-9 ) { ++degenerate; continue; }
-                        if ( ( t == 1 || t == 3 ) && stage == 0 && level == 1 && tr->mat == HM_PLASTER && fabs( nz / len ) < 0.5 ) {      // an outer wall of the plain houses faces away from the middle
-                            double cx = ( a->x + b->x + c->x ) / 3 - h.lx * 3.125 / 2, cy = ( a->y + b->y + c->y ) / 3 - h.dy * 3.125 / 2;
+                        double gx = ( a->x + b->x + c->x ) / 3, gy = ( a->y + b->y + c->y ) / 3;
+                        bool rim = fabs( gx ) < 0.5 || fabs( gy ) < 0.5 || fabs( gx - h.lx * 3.125 ) < 0.5 || fabs( gy - h.dy * 3.125 ) < 0.5;     // (on the outline: not the reveals of the windows)
+                        if ( ( t == 1 || t == 3 ) && stage == 0 && level == 1 && tr->mat == HM_PLASTER && fabs( nz / len ) < 0.5 && rim ) {      // an outer wall of the plain houses faces away from the middle
+                            double cx = gx - h.lx * 3.125 / 2, cy = gy - h.dy * 3.125 / 2;
                             ++wallsn;
                             if ( nx * cx + ny * cy > 0 ) { ++outward; }
                         }
@@ -536,6 +614,7 @@ static void test_mesh( void ) {
 int main( void ) {
     test_gen();
     test_mesh();
+    test_glass();
     test_walk();
     test_inside();
     test_parts();

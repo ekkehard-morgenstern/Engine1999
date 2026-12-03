@@ -85,10 +85,16 @@ void house_size( int type, int64_t seed, double* lx, double* dy );     // the ou
 int house_unreachable( const house_t* h );
 
 // -- the outside as a mesh ------------------------------------------------------------------------------------------------------
-enum { HM_PLASTER, HM_CHAR, HM_BRICK, HM_ROOF, HM_GLASS, HM_DOOR, HM_WOOD, HM_CONCRETE, HM_RIM, HM_GARAGE, HM_FRAME, HM_PAINT0, HM_PAINT1, HM_PAINT2, HM_PAINT3, HM_PAINT4, HM_PAINT5, HM_WALL0, HM_WALL1, HM_WALL2, HM_WALL3, HM_WALL4, HM_WALL5, HM_WALL6, HM_WALL7, HM_ART0, HM_ART1, HM_ART2, HM_ART3, HM_ART4, HM_ART5, HM_ART6, HM_ART7, HM_ART8, HM_ART9, HM_NMAT };
+enum { HM_PLASTER, HM_CHAR, HM_BRICK, HM_ROOF, HM_GLASS, HM_DOOR, HM_WOOD, HM_CONCRETE, HM_RIM, HM_GARAGE, HM_FRAME, HM_PAINT0, HM_PAINT1, HM_PAINT2, HM_PAINT3, HM_PAINT4, HM_PAINT5, HM_WALL0, HM_WALL1, HM_WALL2, HM_WALL3, HM_WALL4, HM_WALL5, HM_WALL6, HM_WALL7, HM_ART0, HM_ART1, HM_ART2, HM_ART3, HM_ART4, HM_ART5, HM_ART6, HM_ART7, HM_ART8, HM_ART9,
+       HM_PANE, HM_NONE, HM_GLASSB, HM_SHELL, HM_NMAT };
 #define HM_NWALL 8                  // wallpapers (HM_WALL0 ..) and paintings (HM_ART0 .. HM_ART9): pictures by M3D HOUSEPIC slots 18 .. 35 (inside only, put on the walls with u, v over their size; the plain colours without a picture)
 #define HM_NART  10
-#define HOUSE_PICSLOTS 36     // HM_PAINT0 .. 5: the paint of the rooms inside (the same colours as the plaster 0 .. 5)
+#define HOUSE_PICSLOTS 37     // HM_PAINT0 .. 5: the paint of the rooms inside (the same colours as the plaster 0 .. 5); slot 36: the pane of a window (HM_PANE)
+// The windows one can look through (owner, 2026-12-03): in the middle level the windows of the main house (kinds 0 and 1 on the sides 0 .. 2) are holes through the outer wall and the
+// room layers, with reveals; HM_GLASS is the frame picture (its pane pixels palette 0: see-through in a masked object), HM_PANE the pane in the hole (meant for a translucent object of
+// its own: a colour with an alpha of its own gives the tint), HM_NONE a pane where the glass is broken or gone (palette 0: invisible, but it still stops a body), HM_GLASSB the opaque
+// dark glass behind a frame picture that has no hole (the far level, the bay window, the dormer, the annexes), HM_SHELL the dim inside of a house whose rooms are not built
+// (the inner faces of the outer walls, a floor, a slab between the storeys and a ceiling: what one sees through a window; the rooms of house_mesh_inside cover it)
 
 typedef struct { double x, y, z, u, v; } hvert_t;          // u, v: 0 .. 1 over the whole picture of the material (the frame, doors and garage doors), or -1: the engine finds them from the position (the walls, roof, ...)
 typedef struct { int a, b, c, mat; } htri_t;

@@ -638,6 +638,7 @@ typedef struct {
     double         d;                   // the damage 0 .. 1
     int            stage, level;
     bool           ok;
+    bool           glasshole;           // wface: the frame picture (HM_GLASS) is put over a hole, so no dark glass behind it (HM_GLASSB)
 } mb_t;
 
 static double hr( const mb_t* b, int64_t a, int64_t c ) {
@@ -700,6 +701,7 @@ static void tri3( mb_t* b, const double p[3][3], double ox, double oy, double oz
 }
 
 static const double sdx[4] = { 0, 0, -1, 1 }, sdy[4] = { -1, 1, 0, 0 };         // the outward direction of the sides 0 south, 1 north, 2 west, 3 east
+static void hface( mb_t* b, double x1, double y1, double x2, double y2, double z, int mat, bool up );
 
 // a vertical rectangle on a wall: the side, the plane's coordinate, the range along the wall, the heights, pushed off the wall by off (dm)
 static void wface( mb_t* b, int side, double plane, double a1, double a2, double z1, double z2, int mat, double off ) {
@@ -715,9 +717,89 @@ static void wface( mb_t* b, int side, double plane, double a1, double a2, double
         double u0 = rev ? 1.0 : 0.0, u1 = rev ? 0.0 : 1.0;
         double uv[4][2] = { { u0, 1.0 }, { u1, 1.0 }, { u1, 0.0 }, { u0, 0.0 } };
         quadu( b, p, uv, sdx[side], sdy[side], 0, mat );
+        if ( mat == HM_GLASS && !b->glasshole ) {                              // (the panes of the frame picture are see-through: dark glass a little behind it where there is no hole)
+            wface( b, side, plane, a1, a2, z1, z2, HM_GLASSB, off - ( off < 0 ? -0.1 : 0.1 ) );
+        }
         return;
     }
     quad( b, p, sdx[side], sdy[side], 0, mat );
+}
+
+// -- windows one can look through (owner, 2026-12-03) -------------------------------------------------------------------------------------------------------------------
+// a window of the main house that is a hole through the walls in the middle level (and in the room layers inside): windows and terrace doors on the south, north and west walls (the east
+// wall's windows are only painted inside, the bay window has its own front, a north window inside the extension of type 5 is not there)
+static bool win_hole( const house_t* h, const hwin_t* w ) {
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side > 2 ) { return false; }
+    if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
+    if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }          // (behind the chimney: painted inside only)
+    return true;
+}
+
+typedef struct { double c1, c2, z1, z2; } hrect_t;
+
+// the parts of the rectangle a1 .. a2 x z1 .. z2 that none of the holes covers, as rectangles (strips across a; neighbours of the same height joined); the count
+static int rect_cut( double a1, double a2, double z1, double z2, const hrect_t* hl, int nh, hrect_t* out, int max ) {
+    double xs[2 + 2 * 24];
+    int nx = 0, n = 0;
+    xs[nx++] = a1; xs[nx++] = a2;
+    for ( int i = 0; i < nh && i < 24; ++i ) {
+        if ( hl[i].c2 <= a1 || hl[i].c1 >= a2 || hl[i].z2 <= z1 || hl[i].z1 >= z2 ) { continue; }
+        xs[nx++] = fmax( hl[i].c1, a1 ); xs[nx++] = fmin( hl[i].c2, a2 );
+    }
+    for ( int i = 1; i < nx; ++i ) { for ( int j = i; j > 0 && xs[j] < xs[j - 1]; --j ) { double q = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = q; } }
+    for ( int i = 0; i + 1 < nx; ++i ) {
+        double x0 = xs[i], x1 = xs[i + 1], mid = 0.5 * ( x0 + x1 );
+        if ( x1 - x0 < 1e-6 ) { continue; }
+        hrect_t zs[24];
+        int nz = 0;
+        for ( int k = 0; k < nh && k < 24; ++k ) {
+            if ( hl[k].c1 < mid && hl[k].c2 > mid && hl[k].z2 > z1 && hl[k].z1 < z2 ) { zs[nz++] = hl[k]; }
+        }
+        for ( int p = 1; p < nz; ++p ) { for ( int q = p; q > 0 && zs[q].z1 < zs[q - 1].z1; --q ) { hrect_t r = zs[q]; zs[q] = zs[q - 1]; zs[q - 1] = r; } }
+        double cur = z1;
+        for ( int k = 0; k <= nz; ++k ) {
+            double top = k < nz ? fmin( zs[k].z1, z2 ) : z2;
+            if ( top > cur + 1e-6 ) {
+                bool joined = false;
+                for ( int q = 0; q < n; ++q ) {
+                    if ( fabs( out[q].c2 - x0 ) < 1e-6 && fabs( out[q].z1 - cur ) < 1e-6 && fabs( out[q].z2 - top ) < 1e-6 ) { out[q].c2 = x1; joined = true; break; }
+                }
+                if ( !joined && n < max ) { out[n].c1 = x0; out[n].c2 = x1; out[n].z1 = cur; out[n].z2 = top; ++n; }
+            }
+            if ( k < nz ) { cur = fmax( cur, zs[k].z2 ); }
+        }
+    }
+    return n;
+}
+
+// the holes in the outer wall ds of the main house (0 south .. 3 east): the doorway to an annex (sides 1 and 3, both levels) and, in the middle level, the windows one looks through
+static int wall_holes( const mb_t* b, int ds, hrect_t* hl, int max ) {
+    const house_t* h = b->h;
+    int n = 0;
+    for ( int i = 0; i < h->nwin && n < max; ++i ) {
+        const hwin_t* w = &h->win[i];
+        bool door = w->floor == 0 && w->kind == 3 && w->side == ds && ( ds == 1 || ds == 3 );
+        if ( !door && !( b->level > 0 && w->side == ds && win_hole( h, w ) ) ) { continue; }
+        hl[n].c1 = w->pos - w->w / 2; hl[n].c2 = w->pos + w->w / 2; hl[n].z1 = h->flz[w->floor] + w->sill; hl[n].z2 = h->flz[w->floor] + w->head;
+        ++n;
+    }
+    return n;
+}
+
+// the sides of a window's hole through the wall (side, outer plane), from the outer face to the room layers (HOUSE_TW deep): the sill, the lintel and the two jambs
+static void reveal( mb_t* b, int side, double plane, double c1, double c2, double zl, double zh, int mat ) {
+    double in = side == 0 || side == 2 ? HOUSE_TW : -HOUSE_TW, p0 = plane, p1 = plane + in;
+    if ( side < 2 ) {
+        hface( b, c1, fmin( p0, p1 ), c2, fmax( p0, p1 ), zl, mat, true );
+        hface( b, c1, fmin( p0, p1 ), c2, fmax( p0, p1 ), zh, mat, false );
+        double j1[4][3] = { { c1, p0, zl }, { c1, p1, zl }, { c1, p1, zh }, { c1, p0, zh } }, j2[4][3] = { { c2, p0, zl }, { c2, p1, zl }, { c2, p1, zh }, { c2, p0, zh } };
+        quad( b, j1, 1, 0, 0, mat ); quad( b, j2, -1, 0, 0, mat );
+    } else {
+        hface( b, fmin( p0, p1 ), c1, fmax( p0, p1 ), c2, zl, mat, true );
+        hface( b, fmin( p0, p1 ), c1, fmax( p0, p1 ), c2, zh, mat, false );
+        double j1[4][3] = { { p0, c1, zl }, { p1, c1, zl }, { p1, c1, zh }, { p0, c1, zh } }, j2[4][3] = { { p0, c2, zl }, { p1, c2, zl }, { p1, c2, zh }, { p0, c2, zh } };
+        quad( b, j1, 0, 1, 0, mat ); quad( b, j2, 0, -1, 0, mat );
+    }
 }
 
 // a horizontal rectangle at height z facing up (up = true) or down
@@ -755,21 +837,11 @@ static void column( const mb_t* b, int pw, int k, double full, double fl1, col_t
 
 // a wall face with the hole of the door to the garage or the extension (owner, 2026-11-29: the annex showed a wall when its door was open): the outer wall of the main house is the wall of the
 // annex inside, so the doorway is cut out of it (sides 1 and 3 only, the door's own picture and the closed door are the game's; the hole is hidden by the annex from outside)
+// (owner, 2026-12-03: and the windows one looks through, in the middle level: wall_holes)
 static void wfacecut( mb_t* b, int ds, int side, double plane, double a1, double a2, double z1, double z2, int mat, double off ) {
-    const house_t* h = b->h;
-    for ( int i = 0; ( ds == 1 || ds == 3 ) && i < h->nwin; ++i ) {
-        const hwin_t* w = &h->win[i];
-        if ( w->floor != 0 || w->kind != 3 || w->side != ds ) { continue; }
-        double c1 = w->pos - w->w / 2, c2 = w->pos + w->w / 2, zl = h->flz[0] + w->sill, zh = h->flz[0] + w->head;
-        if ( c2 <= a1 || c1 >= a2 || zh <= z1 || zl >= z2 ) { continue; }
-        double lo = fmax( c1, a1 ), hi = fmin( c2, a2 );
-        if ( lo > a1 ) { wface( b, side, plane, a1, lo, z1, z2, mat, off ); }
-        if ( hi < a2 ) { wface( b, side, plane, hi, a2, z1, z2, mat, off ); }
-        if ( zl > z1 ) { wface( b, side, plane, lo, hi, z1, zl, mat, off ); }
-        if ( zh < z2 ) { wface( b, side, plane, lo, hi, zh, z2, mat, off ); }
-        return;
-    }
-    wface( b, side, plane, a1, a2, z1, z2, mat, off );
+    hrect_t hl[24], rc[96];
+    int nh = wall_holes( b, ds, hl, 24 ), n = rect_cut( a1, a2, z1, z2, hl, nh, rc, 96 );
+    for ( int i = 0; i < n; ++i ) { wface( b, side, plane, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat, off ); }
 }
 
 // one outer wall (side 0 .. 3) of a box from lo to hi along the wall, to the height full, seen from outside; pw numbers the wall for the hash; the thickness 3.5 dm
@@ -798,6 +870,8 @@ static void wall_run( mb_t* b, int side, double plane, double lo, double hi, dou
             else            { double q[4][3] = { { t0, a1, zt }, { t0, a2, zt }, { t1, a2, zt }, { t1, a1, zt } }; memcpy( p, q, sizeof(p) ); }
             quad( b, p, 0, 0, 1, mat );
             wfacecut( b, side, side ^ 1, plane + ( side == 0 || side == 2 ? 3.5 : -3.5 ), a1, a2, 0, zt, mat, 0 );
+        } else if ( b->level > 0 ) {                                           // the dim inside seen through the windows (owner, 2026-12-03); the room layers cover it when the rooms are built
+            wfacecut( b, side, side ^ 1, plane + ( side == 0 || side == 2 ? 3.5 : -3.5 ), a1, a2, 0, zt, HM_SHELL, 0 );
         }
         // the ends: only where the neighbour is lower
         if ( k > 0 && c[k - 1].top < zt ) {
@@ -856,6 +930,12 @@ static void openings( mb_t* b ) {
         double r = hr( b, 600, i );
         bool whole = d < 0.3 + 0.5 * r && d < 0.7;
         double a1 = w->pos - w->w / 2, a2 = w->pos + w->w / 2;
+        if ( b->level > 0 && win_hole( h, w ) ) {                             // a hole through the wall: the reveals, the pane in the hole, the frame picture in front (owner, 2026-12-03)
+            reveal( b, ws, plane, a1, a2, z1, z2, HM_PLASTER );
+            wface( b, ws, plane, a1, a2, z1, z2, whole && b->stage < 3 ? HM_PANE : HM_NONE, -1.5 );
+            if ( whole ) { b->glasshole = true; wface( b, ws, plane, a1, a2, z1, z2, HM_GLASS, 0.3 ); b->glasshole = false; }
+            continue;
+        }
         if ( k == 4 ) {
             wface( b, ws, plane, a1, a2, z1, z2, whole ? HM_GARAGE : HM_GLASS, 0.3 );
         } else if ( k == 2 || k == 3 ) {
@@ -1041,6 +1121,21 @@ static void features( mb_t* b ) {
     if ( d >= 0.5 ) { hface( b, 3.5, 3.5, h->lx - 3.5, h->dy - 3.5, h->flz[0], HM_CONCRETE, true ); }
 }
 
+static void ifloor( mb_t* b, double x1, double y1, double x2, double y2, const double* hole, double z, int mat, bool up );
+
+// the dim inside of the main house seen through its windows in the middle level (owner, 2026-12-03): a floor a little under the ground floor's floor, a slab between the ceiling of the
+// ground floor and the floor above, a ceiling above the upper rooms' ceilings (under the eaves), with the hole of the stairs; inside the inner faces of the outer walls (wall_run). The
+// rooms of house_mesh_inside lie over them when they are built (the layers 4 dm from the outside, the floors at the floor levels, the ceilings at flz[1] - 3 and flz[1] + 26 / 27)
+static void shell( mb_t* b ) {
+    const house_t* h = b->h;
+    if ( b->level == 0 || b->d >= 0.5 ) { return; }
+    const double hole[4] = { h->sx1, h->sy1, h->sx2, h->sy2 }, e = 3.5;
+    ifloor( b, e, e, h->lx - e, h->dy - e, h->nrm[2] > 0 ? hole : 0, h->flz[0] - 0.15, HM_SHELL, true );
+    if ( b->d >= 0.3 ) { return; }
+    ifloor( b, e, e, h->lx - e, h->dy - e, hole, h->flz[1] - 1.5, HM_SHELL, true );
+    hface( b, e, e, h->lx - e, h->dy - e, h->flz[1] + 27.5, HM_SHELL, false );
+}
+
 bool house_mesh( const house_t* h, int stage, int level, hmesh_t* m ) {
     static const double dmg[5] = { 0, 0.25, 0.5, 0.75, 1.0 };
     memset( m, 0, sizeof(*m) );
@@ -1063,6 +1158,7 @@ bool house_mesh( const house_t* h, int stage, int level, hmesh_t* m ) {
     beam_hole( &b );
     roof( &b );
     features( &b );
+    shell( &b );
     m->w = lx * UNIT; m->d = dy * UNIT; m->h = ( h->zr + 5 ) * UNIT;
     if ( !b.ok ) {
         house_mesh_free( m );
@@ -1119,21 +1215,28 @@ static int iholes( const house_t* h, int f, int axis, double pl, double a1, doub
     return n;
 }
 
-// a wall layer with doorways of the height 21 dm
+// the window of floor f that is a hole in the room layer (axis, plane), when there is one at i (win_hole; the layers 4 dm inside the south, north and west walls)
+static bool iwinhole( const house_t* h, const hwin_t* w, int f, int axis, double pl ) {
+    if ( w->floor != f || !win_hole( h, w ) ) { return false; }
+    if ( w->side == 0 ) { return axis == 1 && fabs( pl - HOUSE_TW ) < 0.01; }
+    if ( w->side == 1 ) { return axis == 1 && fabs( pl - ( h->dy - HOUSE_TW ) ) < 0.01; }
+    return axis == 0 && fabs( pl - HOUSE_TW ) < 0.01;
+}
+
+// a wall layer with doorways of the height 21 dm and (owner, 2026-12-03) the holes of the windows one looks through
 static void ilayer( mb_t* b, int f, int axis, double pl, double a1, double a2, double z1, double z2, int mat ) {
-    ihole_t hl[12];
-    int n = iholes( b->h, f, axis, pl, a1, a2, hl, 12 );
-    for ( int i = 0; i < n; ++i ) { for ( int j = i + 1; j < n; ++j ) { if ( hl[j].c1 < hl[i].c1 ) { ihole_t t = hl[i]; hl[i] = hl[j]; hl[j] = t; } } }
-    double cur = a1;
-    for ( int i = 0; i < n; ++i ) {
-        double c1 = fmax( hl[i].c1, a1 ), c2 = fmin( hl[i].c2, a2 );
-        if ( c1 < cur ) { c1 = cur; }
-        if ( c2 <= c1 ) { continue; }
-        irect( b, axis, pl, cur, c1, z1, z2, mat );
-        irect( b, axis, pl, c1, c2, z1 + 21.0, z2, mat );
-        cur = c2;
+    const house_t* h = b->h;
+    ihole_t dh[12];
+    hrect_t hl[24], rc[96];
+    int nd = iholes( h, f, axis, pl, a1, a2, dh, 12 ), nh = 0;
+    for ( int i = 0; i < nd; ++i ) { hl[nh].c1 = dh[i].c1; hl[nh].c2 = dh[i].c2; hl[nh].z1 = z1 - 1.0; hl[nh].z2 = z1 + 21.0; ++nh; }
+    for ( int i = 0; i < h->nwin && nh < 24; ++i ) {
+        const hwin_t* w = &h->win[i];
+        if ( !iwinhole( h, w, f, axis, pl ) ) { continue; }
+        hl[nh].c1 = w->pos - w->w / 2; hl[nh].c2 = w->pos + w->w / 2; hl[nh].z1 = h->flz[f] + w->sill; hl[nh].z2 = h->flz[f] + w->head; ++nh;
     }
-    irect( b, axis, pl, cur, a2, z1, z2, mat );
+    int n = rect_cut( a1, a2, z1, z2, hl, nh, rc, 96 );
+    for ( int i = 0; i < n; ++i ) { irect( b, axis, pl, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat ); }
 }
 
 // a horizontal rectangle with a rectangular hole (the stairwell)
@@ -1641,9 +1744,15 @@ static void iwindows( mb_t* b, int f ) {
             default: side = 1; plane = h->dy + h->exy; break;
         }
         if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { continue; }
-        double z1 = h->flz[f] + w->sill, z2 = h->flz[f] + w->head;
-        if ( w->kind != 4 ) { wface( b, side, plane, w->pos - w->w / 2 - 0.8, w->pos + w->w / 2 + 0.8, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 ); }
-        wface( b, side, plane, w->pos - w->w / 2, w->pos + w->w / 2, z1, z2, mat, -0.25 );
+        double z1 = h->flz[f] + w->sill, z2 = h->flz[f] + w->head, c1 = w->pos - w->w / 2, c2 = w->pos + w->w / 2;
+        if ( win_hole( h, w ) ) {                                              // a hole in the layer (ilayer): the frame picture over it and a rim round it (owner, 2026-12-03)
+            wface( b, side, plane, c1 - 0.8, c1, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 ); wface( b, side, plane, c2, c2 + 0.8, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 );
+            wface( b, side, plane, c1, c2, z1 - 0.8, z1, HM_FRAME, -0.15 ); wface( b, side, plane, c1, c2, z2, z2 + 0.8, HM_FRAME, -0.15 );
+            b->glasshole = true; wface( b, side, plane, c1, c2, z1, z2, mat, -0.25 ); b->glasshole = false;
+            continue;
+        }
+        if ( w->kind != 4 ) { wface( b, side, plane, c1 - 0.8, c2 + 0.8, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 ); }
+        wface( b, side, plane, c1, c2, z1, z2, mat, -0.25 );
     }
 }
 

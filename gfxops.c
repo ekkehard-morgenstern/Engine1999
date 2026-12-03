@@ -188,6 +188,7 @@ static const gfxcmd_t cmds[] = {
     { "M3D", "SKYBODY", GFXOP_M3DSKYBODY, "nnnnnoooooo", 0, false },
     { "M3D", "STAR", GFXOP_M3DSTAR, "nnnn", 0, false },
     { "M3D", "STARS", GFXOP_M3DSTARS, "nnnooo", 0, false },
+    { "M3D", "HOUSETAKE", GFXOP_M3DHOUSETAKE, "o", 0, false },
     { "M3D", "AMBIENT", GFXOP_M3DAMBIENT, "n", 0, false },
     { "M3D", "SUN", GFXOP_M3DSUN, "nnnooo", 0, false },
     { "M3D", "TEXLOAD", GFXOP_M3DTEXLOAD, "nsW", "PALETTE", false },       // (written M3D TEXTURE LOAD: the compiler turns the two words into this one)
@@ -351,6 +352,7 @@ static const gfxquery_t queries[] = {
     { "M3D",    "HOUSELAMP", GFXQ_M3DHOUSELAMP, 3, 3 },
     { "M3D",    "HOUSEDOOR", GFXQ_M3DHOUSEDOOR, 3, 3 },
     { "M3D",    "HOUSEFIND", GFXQ_M3DHOUSEFIND, 3, 3 },
+    { "M3D",    "HOUSETAKE", GFXQ_M3DHOUSETAKE, 0, 0 },
     { "M3D",    "HIT", GFXQ_M3DHIT, 0, 0 },
     { "M3D",    "FLOORZ", GFXQ_M3DFLOORZ, 0, 0 },
     { "M3D",    "FLOORAT", GFXQ_M3DFLOORAT, 3, 3 },

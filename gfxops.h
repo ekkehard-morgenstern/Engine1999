@@ -413,7 +413,8 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXOP_M3DSKYBODY 370            // M3D SKYBODY n, dx, dy, dz, radius [, colour [, dark [, lx, ly, lz [, halo]]]]   (n 0 .. 7, drawn in that order: a disc on the sky in the direction dx, dy, dz (z up), radius in degrees; lit toward lx, ly, lz, the rest dark (-1: not drawn); halo in radii; dx = dy = dz = 0: off)
 #define GFXOP_M3DSTAR   371             // M3D STAR i, ra, dec, magnitude   (i 0 .. 1023: a star at right ascension ra and declination dec in degrees; a magnitude of 90 or more removes it)
 #define GFXOP_M3DSTARS  372             // M3D STARS latitude, lst, level [, ramp [, cover1, cover2]]   (the stars turned for the latitude and the local sidereal time in degrees, brightness 0 .. 1 (0 off); ramp: the darkest of 16 palette shades; the sky picture's indices cover1 .. cover2 hide stars and bodies)
-#define GFXOP_M3DLAST   GFXOP_M3DSTARS
+#define GFXOP_M3DHOUSETAKE 373          // M3D HOUSETAKE [seed]   (the program draws the house of that seed itself (M3D HOUSE): its copy in the cells of houses of the static world is hidden; without a seed every house is given back)
+#define GFXOP_M3DLAST   GFXOP_M3DHOUSETAKE
 #define GFXOP_IS_M3D(op) ( (op) >= GFXOP_M3DFIRST && (op) <= GFXOP_M3DLAST )
 #define GFXQ_M3DX       350             // M3D("X"), ("Y"), ("Z" = the feet), ("EYE"), ("YAW"), ("PITCH"), ("LIFT"), ("HIT"), ("FLOORZ")
 #define GFXQ_M3DY       351
@@ -484,7 +485,8 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXQ_M3DHOUSELAMP 415           // M3D("HOUSELAMP", n, k, stage) about the house of the last M3D HOUSEINT: n = -1: how many lamps stand in its furniture at the stage, n >= 0 and k = 0 .. 3: lamp n's x, y, z in units of the house's own frame and its floor (0 / 1)
 #define GFXQ_M3DHOUSEDOOR 416           // M3D("HOUSEDOOR", n, k, 0) about the house of the last M3D HOUSEINT: n = -1: the number of outer doors on the ground floor (front door, doors to annexes), n >= 0 and k = 0 .. 3: the door's side (0 south, 1 north, 3 east), position along the wall and width in units, kind (2 front door, 3 door to a garage / extension)
 #define GFXQ_M3DHOUSEFIND 417           // M3D("HOUSEFIND", n, k, stage): n = -1: the number of places for finds in the house (floors and cellar), n >= 0 and k = 0 .. 4: x, y, z in units of the house's own frame, the floor 0 / 1 / 2, the number of the find
-#define GFXQ_M3DLAST    GFXQ_M3DHOUSEFIND      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
+#define GFXQ_M3DHOUSETAKE 418           // M3D("HOUSETAKE"): how many copies of the house of M3D HOUSETAKE are hidden in the cells of houses that are built (0 none)
+#define GFXQ_M3DLAST    GFXQ_M3DHOUSETAKE      // (400 .. 403 in between are HASH / NOISE / RIDGED / FBM, which the VM computes itself and never sends to a host)
 
 typedef struct _gfxcmd_t {
     const char* group;                  // "GFX", "TXT", "TILE", "SPRITE", "MOUSE", or "" for the statements that are reserved words themselves

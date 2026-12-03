@@ -929,6 +929,25 @@ expect "sky: nearly full on 6 October" "$(val sky 6 phase)" 95 100
 # the morning after full moon, sun at 6 degrees, moon up: the moonlight once pushed the daylight above 1 ("Illegal argument in 60340", owner 2026-12-03)
 expect "sky: daylight stays at most 1 with the moon up at sunrise" "$(val sky 7 amb)" 90 100
 if grep -q 'Illegal' $T/out; then echo "FAIL: sky: an error in the morning after full moon"; grep 'Illegal' $T/out; fail=$((fail+1)); fi
+# 31. windows one looks through (owner, 2026-12-03): the house at hand is drawn by the game (object 563, middle level with holes in the walls, the panes 564) and its copy in the
+# world's cells is hidden (M3D HOUSETAKE); its rooms are kept up to 20 m from the front door (12.5 m away: still there), beyond that everything is given back (or a neighbour
+# whose door is clearly nearer is built instead)
+printf 'findhouse\nwait 1\nhouse\nhwalk -90 10 40\nwait 1\nhouse\nhwalk -90 6 40\nwait 1\nhouse\nquit\n' > $T/play2
+runplay
+expect "windows: the house at hand is taken out of the cells" "$(val house 1 take)" 1 2
+expect "windows: ... and drawn by the game" "$(val house 1 out)" -1 -1
+expect "windows: ... with its panes" "$(val house 1 glass)" -1 -1
+expect "windows: 12.5 m away the rooms are still there" "$(val house 2 hen)" -1 -1
+expect "windows: ... and still taken" "$(val house 2 take)" 1 2
+# (another house may be built only when its door is clearly nearer than the first one's, which is 500 units away)
+if [ "$(val house 2 sd)" != "$(val house 1 sd)" ]; then expect "windows: 12.5 m away only a clearly nearer house replaces it" "$(val house 2 dd)" 0 440; fi
+# (23 m away: the first house is given back; a neighbour whose door is near may have been taken instead)
+if [ "$(val house 3 sd)" = "$(val house 1 sd)" ]; then
+    expect "windows: 23 m away the house is given back" "$(val house 3 take)" 0 0
+    expect "windows: ... and the rooms gone" "$(val house 3 hen)" 0 0
+else
+    expect "windows: 23 m away a nearer house was taken instead" "$(val house 3 take)" 1 2
+fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

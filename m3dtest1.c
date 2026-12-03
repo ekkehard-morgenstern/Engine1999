@@ -311,7 +311,7 @@ static void test_world( const char* base ) {
     // houses in settlements along the tarred roads: M3D HOUSEPIC switches them on (all shown objects of a house level, summed over a grid of places)
     {
         long tri[3] = { 0, 0, 0 };
-        int nobj[3] = { 0, 0, 0 };
+        int nobj[3] = { 0, 0, 0 }, ntaken = 0, takebad = 0;
         bool walked = false;
         for ( int run = 0; run < 2; ++run ) {
             CHECK( op( GFXOP_M3DWORLDCLOSE, 0 ) );
@@ -323,6 +323,19 @@ static void test_world( const char* base ) {
                 for ( int k = 100; k < 100 + 3072; ++k ) {
                     const obj_t* o = &M->objs[k];
                     if ( o->used && o->shown && o->nv > 0 && ( o->flags & 17 ) == 17 ) { tri[run] += o->nt; ++nobj[run]; }
+                }
+                double hx = 0.0, hy = 0.0;                                                            // a place at a house: the first vertex of a shown cell of houses
+                for ( int k = 100; k < 100 + 3072; ++k ) { const obj_t* o = &M->objs[k]; if ( o->used && o->shown && o->nv > 0 && ( o->flags & 17 ) == 17 ) { hx = o->v[0].x; hy = o->v[0].y; break; } }
+                if ( run == 1 && ( hx != 0.0 || hy != 0.0 ) && Q( GFXQ_M3DHOUSESITE, 3, 20.0, hx, hy ) != 0.0 ) {    // M3D HOUSETAKE (owner, 2026-12-03)
+                    double seed = Q( GFXQ_M3DHOUSESITE, 3, 22.0, 0.0, 0.0 ), sum0 = 0.0, sum1 = 0.0, sum2 = 0.0;
+                    for ( int k = 100; k < 100 + 3072; ++k ) { const obj_t* o = &M->objs[k]; if ( o->used && ( o->flags & 17 ) == 17 ) { for ( int q = 0; q < o->nv; ++q ) { sum0 += o->v[q].x + o->v[q].z; } } }
+                    CHECK( op( GFXOP_M3DHOUSETAKE, 1, seed ) );
+                    int n = (int) Q( GFXQ_M3DHOUSETAKE, 0 );
+                    for ( int k = 100; k < 100 + 3072; ++k ) { const obj_t* o = &M->objs[k]; if ( o->used && ( o->flags & 17 ) == 17 ) { for ( int q = 0; q < o->nv; ++q ) { sum1 += o->v[q].x + o->v[q].z; } } }
+                    CHECK( op( GFXOP_M3DHOUSETAKE, 0 ) );
+                    for ( int k = 100; k < 100 + 3072; ++k ) { const obj_t* o = &M->objs[k]; if ( o->used && ( o->flags & 17 ) == 17 ) { for ( int q = 0; q < o->nv; ++q ) { sum2 += o->v[q].x + o->v[q].z; } } }
+                    if ( n >= 1 ) { ++ntaken; }
+                    if ( !( n >= 1 && n <= 2 && sum1 != sum0 && sum2 == sum0 && Q( GFXQ_M3DHOUSETAKE, 0 ) == 0.0 ) ) { ++takebad; }
                 }
                 if ( run == 1 && !walked ) {                                                          // collision: walk at the largest wall of a shown house
                     for ( int k = 100; k < 100 + 3072 && !walked; ++k ) {
@@ -355,7 +368,9 @@ static void test_world( const char* base ) {
             }
         }
         printf( "world houses: %ld triangles (%d cells) without house pictures, %ld (%d) with, %ld (%d) again\n", tri[0], nobj[0], tri[1], nobj[1], tri[2], nobj[2] );
+        printf( "world houses taken: %d places with a house near, %d bad\n", ntaken, takebad );
         CHECK( tri[0] == 0 && tri[1] > 0 && walked );
+        CHECK( ntaken > 0 && takebad == 0 );
         for ( int k = 0; k < 6; ++k ) { CHECK( op( GFXOP_M3DHOUSEPIC, 2, (double) k, -1.0 ) ); }
     }
     // hay bales in the fields: the fourth argument of M3D POSTPIC (all shown objects, summed over six places)
@@ -1699,7 +1714,7 @@ int main( void ) {
         const uint8_t* f = m3d_render( M );
         CHECK( f != 0 && Q( GFXQ_M3DCULL, 1, 1.0 ) >= 2.0 );                                                      // the floor and the house are drawn
         // M3D HOUSEPIC: the pictures of the materials; -1 the plain colours; a picture that is not defined is not used
-        CHECK( !op( GFXOP_M3DHOUSEPIC, 2, 36.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, -1.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, 1024.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, -2.0 ) );
+        CHECK( !op( GFXOP_M3DHOUSEPIC, 2, 37.0, 2.0 ) && op( GFXOP_M3DHOUSEPIC, 2, 36.0, 2.0 ) && op( GFXOP_M3DHOUSEPIC, 2, 36.0, -1.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, -1.0, 2.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, 1024.0 ) && !op( GFXOP_M3DHOUSEPIC, 2, 0.0, -2.0 ) );
         CHECK( op( GFXOP_M3DOBJPOS, 4, 6.0, 0.0, 0.0, 0.0 ) && op( GFXOP_M3DOBJPOS, 4, 5.0, 150.0, -150.0, 0.0 ) );
         CHECK( op( GFXOP_M3DHOUSE, 5, 5.0, 4.0, 0.0, 7.0, 1.0 ) && op( GFXOP_M3DOBJLIGHT, 2, 5.0, 255.0 ) && op( GFXOP_M3DCAMERA, 5, 0.0, 0.0, 20.0, 0.0, 0.0 ) );
         int n200 = 0;

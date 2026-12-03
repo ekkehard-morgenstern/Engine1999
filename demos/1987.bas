@@ -244,13 +244,13 @@
 6000 ' ------------------------------------------------------------------------------------------------ mesh helpers
 6100 PROC MKWINDOWG(N)
 6110   LOCAL I
-6120   GFX CLEAR FN CC(9,3)
+6120   GFX CLEAR 0
 6130   GFX LINE 0,0,63,95,FN CC(12,8),B:GFX LINE 1,1,62,94,FN CC(12,6),B:GFX LINE 2,2,61,93,FN CC(12,9),B:GFX LINE 3,3,60,92,FN CC(12,5),B
 6140   GFX LINE 29,3,34,92,FN CC(12,7),BF:GFX LINE 3,44,60,49,FN CC(12,7),BF
 6150   FOR I=0 TO 3:GFX LINE 8+I*2,12+I*2,12+I*2,16+I*2,FN CC(7,14):NEXT I
 6160   CALL W3K_GRAB(N,64,96)
 6170 END PROC
-6200 ' (MKWINDOWG: picture 370, 64 x 96, for the glass of the settlements' houses: dark blue glass, opaque because nothing is behind a pane, with the brown frame, the cross of mullions and a reflection of W3K_WINDOW; the frame is in the picture, not geometry)
+6200 ' (MKWINDOWG: picture 370, 64 x 96, the frame of the windows of the settlements' houses: the brown frame, the cross of mullions and a reflection of W3K_WINDOW; the panes are palette 0, see-through (owner, 2026-12-03: one looks through the windows; the glass is the engine's pane, M3D HOUSEPIC 36, a faint tint))
 6300 PROC BX(O,X1,Y1,Z1,X2,Y2,Z2,TX)
 6310   IF XON THEN CALL BXX(O,X1,Y1,Z1,X2,Y2,Z2,TX) ELSE M3D BOX O,X1,Y1,Z1,X2,Y2,Z2,TX
 6320 END PROC
@@ -481,7 +481,7 @@
 11440   ' a unit is 3.2 cm: HILLS (ridged noise up to 260 = 8 m high, rocky and walkable), real MOUNTAINS (peaks up to 37000 = 1190 m high, steep walls, 14000 .. 22000 units from the house: ridged noise where a very slow noise is high) and real LAKES (basins 350 = 11 m deep and 3000 .. 6000 = 100 .. 190 m across); none over the hand-made area (3900 units round the house, fading in over 1200)
 11450   IF NOT WLD THEN M3D GROUNDQUIET 0,0,3900,3900,1200:M3D ROADNET 1800,0.45,140,36000,0.85,900:M3D HILLS 1987,500,260,5,0.05,0.4:M3D MOUNTAINS 7,9000,80000,4,0.25,0.6,14000,22000
 11460   M3D RINGPIC 325,324,301,327,328,320,303,320,302,WZ,RH,304:M3D TREEPIC 312,309,310,317:IF WLD THEN M3D POSTPIC FN CC(0,13),FN CC(0,15),FN CC(1,11),321
-11470   IF WLD THEN M3D HOUSEPIC 0,361:M3D HOUSEPIC 1,362:M3D HOUSEPIC 2,363:M3D HOUSEPIC 3,364:M3D HOUSEPIC 4,365:M3D HOUSEPIC 5,366:M3D HOUSEPIC 6,306:M3D HOUSEPIC 7,306:M3D HOUSEPIC 8,306:M3D HOUSEPIC 10,326:M3D HOUSEPIC 12,305:M3D HOUSEPIC 13,305:M3D HOUSEPIC 14,307:M3D HOUSEPIC 11,370 ELSE M3D LAKES 4711,9000,350,0.3,0.5
+11470   IF WLD THEN M3D HOUSEPIC 0,361:M3D HOUSEPIC 1,362:M3D HOUSEPIC 2,363:M3D HOUSEPIC 3,364:M3D HOUSEPIC 4,365:M3D HOUSEPIC 5,366:M3D HOUSEPIC 6,306:M3D HOUSEPIC 7,306:M3D HOUSEPIC 8,306:M3D HOUSEPIC 10,326:M3D HOUSEPIC 12,305:M3D HOUSEPIC 13,305:M3D HOUSEPIC 14,307:M3D HOUSEPIC 11,370:M3D HOUSEPIC 36,5 ELSE M3D LAKES 4711,9000,350,0.3,0.5
 11480 END PROC
 11500 ' what stops John and the bicycle: only water too deep to wade (12 below the water level WZ); the rocky hills are walkable and rideable (the engine lets a body climb every slope up to 72 degrees and lifts one that got buried)
 11600 FUNC BLOCKED(X,Y)
@@ -2099,7 +2099,7 @@
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 38216 IF ENV$("G1987_DAYLEN")<>"" THEN DAYSEC=MAX(10,VAL(ENV$("G1987_DAYLEN")))
 38217 DYNF=-1:IF ENV$("G1987_DYNAMO")<>"" THEN DYNF=VAL(ENV$("G1987_DYNAMO"))
-38218 HEN=0:HET=0:HEON=156:HEOFF=203:HETY=0:HEST=0:HESD=0:HELX=0:HELY=0:HEDD=0:HEOX=0:HEOY=0:HEOZ=0:HEH=0:HEW=0:HED=0:HEDX=0:HEDY=0:HDO=0:HEDW=0:HEDLX=0:HEXW=0:HEXD=0:HEPS=24:HDN=0:HFN=0:HLN=0:HLUN=0:TCV=0:FLX=30:FLY=-9.5:FLZ=40:BJ9=0:NIP=0:PRL=0:PLL=0:FD=0:FDS=-1:FDT=0:FDL=0:PFQ=0:HZO=0:BJ8=0
+38218 HEN=0:HET=0:HEON=531:HEOFF=625:HETY=0:HEST=0:HESD=0:HELX=0:HELY=0:HEDD=0:HEOX=0:HEOY=0:HEOZ=0:HEH=0:HEW=0:HED=0:HEDX=0:HEDY=0:HDO=0:HEDW=0:HEDLX=0:HEXW=0:HEXD=0:HEPS=24:HDN=0:HFN=0:HLN=0:HLUN=0:TCV=0:FLX=30:FLY=-9.5:FLZ=40:BJ9=0:NIP=0:PRL=0:PLL=0:FD=0:FDS=-1:FDT=0:FDL=0:PFQ=0:HZO=0:BJ8=0
 38219 CLIT=0:CLON=0:AWG=0:AWT=4:WVS=0:WVQ=0:WVH0=0:WVT=0:WVDUR=3:IDL=0:WVNEXT=12:BJ10=0:IF ENV$("G1987_WAVE")<>"" THEN WVNEXT=VAL(ENV$("G1987_WAVE"))
 38220 CALL SETGROUND
 38230 ' the sun: terrain cells get pictures shaded by their slope (M3D SUN: steps 301.. + 100, 200, 300; needs the palette's color map first)
@@ -2492,6 +2492,7 @@
 44155   CMRL=CMRL-360*FLOOR(CMRL/360+0.5):CMRL=CMRL*(1-MIN(1,3*DT)):IF ABS(CMRL)<0.05 THEN CMRL=0
 44160   M3D CAMERA CMX,CMY,CMZ-46,CMYW,CMPT,CMRL
 44161   IF ENV$("G1987_SKYCAM")<>"" THEN M3D CAMERA CMX,CMY,CMZ-46,VAL(ENV$("G1987_SKYCAM")),VAL(MID$(ENV$("G1987_SKYCAM"),INSTR(ENV$("G1987_SKYCAM"),",")+1))
+44162   IF ENV$("G1987_FREECAM")<>"" THEN CALL FREECAM
 44170   DSV=SQR((CMX-TX)^2+(CMY-TY)^2+(CMZ-TZ)^2)
 44180 END PROC
 44200 ' the camera decides to do something on its own: watch a point of interest (the bicycle when John is on foot and near it, the nearest drone, the house, the scarecrow, the gate: the next
@@ -3721,9 +3722,9 @@
 65800   ITT=0
 65810 END PROC
 66000 ' ------------------------------------------------------------------------------------------------ enterable houses
-66010 ' (owner, 2026-11-28) Every house of the static world can be entered: when John (or the bicycle) is within 5 m of a house's front door, on the outside, the inside of the house is
+66010 ' (owner, 2026-11-28) Every house of the static world can be entered: when John (or the bicycle) is within 17 m of a house's front door (5 m before 2026-12-03: one looks through the windows), the inside of the house is
 66020 ' built as the object HEO (M3D HOUSEINT: the rooms' walls with doorways, floors, ceilings, stairs, furniture; the house is a function of its type, seed and stage of damage, so the same
-66030 ' every time and nothing of it is saved: a game saved inside a house builds it again at once) and shown; when he is on the outside again and further than 6.5 m from the door, it is
+66030 ' every time and nothing of it is saved: a game saved inside a house builds it again at once) and shown; when he is on the outside again and further than 20 m from the door, it is
 66040 ' hidden. The outside of the house (M3D HOUSE, part of the cells of the world) stays as it is. Its walls and the closed door stop John (the engine's body collision); E near the front door opens it
 66042 ' (a box in which the walls do not count, M3D PASSBOX 0, and the open door as the object 561) or closes it again.
 66050 ' M3D("HOUSESITE", 0, x, y) finds the house, 1 .. 12 give type, seed, stage, corner x / y / z, heading, door x / y, distance, width and depth. HEN: the inside is shown.
@@ -3745,6 +3746,11 @@
 66216     IF ST<>HEPS THEN M3D PLAYER 14,56,46,ST:HEPS=ST
 66218     CALL HOUSEDETAIL:CALL HOUSELIGHT:CALL HOUSEAUTO
 66220     IF DD>HEOFF AND NOT (LX>=-20 AND LX<=HEW+HEXW+20 AND LY>=0 AND LY<=HED+HEXD+20) THEN SHLT=0:CALL HOUSEDOOR(0):CALL HOUSEHIDE:HEN=0:CALL HOUSEBODY(30):IF HEPS<>24 THEN M3D PLAYER 14,56,46,24:HEPS=24
+66222     ' another house whose door is clearly nearer (John outside the walls): this one goes, the next call builds that one (the rooms are kept up to 20 m, so neighbours overlap)
+66224     IF HEN AND HEPS=24 AND HDOP(0)=0 THEN
+66226       F=M3D("HOUSESITE",0,QX,QY)
+66228       IF F<>0 AND M3D("HOUSESITE",2,0,0)<>HESD AND M3D("HOUSESITE",10,0,0)<DD-60 THEN CALL HOUSEDOOR(0):CALL HOUSEHIDE:HEN=0:CALL HOUSEBODY(30):HET=0
+66229     END IF
 66230   ELSE
 66240     F=M3D("HOUSESITE",0,QX,QY)
 66250     IF F<>0 THEN
@@ -3762,6 +3768,8 @@
 66420   HETY=M3D("HOUSESITE",1,0,0):HESD=M3D("HOUSESITE",2,0,0):HEST=M3D("HOUSESITE",3,0,0)
 66430   HEOZ=M3D("HOUSESITE",6,0,0):HEDX=M3D("HOUSESITE",8,0,0):HEDY=M3D("HOUSESITE",9,0,0)
 66440   CALL HOUSEPARTS
+66445   ' the outside of this house (owner, 2026-12-03): drawn by the game in the middle level, whose windows are holes with panes (object 563, the translucent panes 564), its copy in the world's cells hidden
+66446   M3D HOUSE 563,HETY,HEST,HESD,1,564:M3D OBJPOS 563,HEOX,HEOY,HEOZ,HEH:M3D OBJPOS 564,HEOX,HEOY,HEOZ,HEH:M3D OBJSHOW 563,1:M3D OBJSHOW 564,1:M3D HOUSETAKE HESD
 66452   CALL HOUSEDOORBUILD:IF ENV$("G1987_DOOR")<>"" THEN CALL HOUSEDOOR(-1)
 66470   HEN=-1:CALL HOUSEBODY(20)
 66480 END PROC
@@ -3781,7 +3789,7 @@
 66531     EXIT PROC
 66532   END IF:IF C$="hlamp" OR C$="hfind" OR C$="hdoor" THEN CALL HOUSELAMPCMD(C$):EXIT PROC
 66533   IF C$="house" THEN
-66540     PRINT "house hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" nr=";HNR;" det=";DETN;" hln=";HLN;" hlun=";HLUN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
+66540     PRINT "house take=";M3D("HOUSETAKE");" out=";M3D("OBJON",563);" glass=";M3D("OBJON",564);" hen=";HEN;" ty=";HETY;" sd=";HESD;" st=";HEST;" lx=";INT(HELX);" ly=";INT(HELY);" dd=";INT(HEDD);" shown=";HEN;" nr=";HNR;" det=";DETN;" hln=";HLN;" hlun=";HLUN;" stairs=";INT(M3D("HOUSESITE",14,0,0));",";INT(M3D("HOUSESITE",15,0,0));",";INT(M3D("HOUSESITE",16,0,0));",";INT(M3D("HOUSESITE",17,0,0))
 66550   ELSE
 66560     X0=JX:Y0=JY:BD=1000000000:BX0=0:BY0=0
 66570     FOR A=-30 TO 30
@@ -3948,7 +3956,7 @@
 67426 END PROC
 67430 PROC HOUSEHIDE
 67432   LOCAL K
-67434   M3D OBJSHOW 560,0:M3D OBJSHOW 562,0
+67434   M3D OBJSHOW 560,0:M3D OBJSHOW 562,0:M3D HOUSETAKE:M3D OBJSHOW 563,0:M3D OBJSHOW 564,0
 67436   FOR K=0 TO HNR-1
 67438     M3D OBJSHOW 800+K,0
 67440     IF HRD(K) THEN M3D OBJFREE 900+K,900+K:HRD(K)=0
@@ -4209,6 +4217,13 @@
 69840 DATA 15.592,-14.79,3.91, 16.239,-3.69,2.73, 16.305,-4.69,3.24, 16.961,9.38,3.19, 17.725,4.57,2.76, 18.355,-2.90,3.23, 19.090,13.86,2.99, 19.425,3.11,3.36
 69850 DATA 20.188,-0.82,3.24, 21.244,-22.41,3.74, 20.661,15.91,3.77, 20.554,11.30,3.63, 2.833,27.26,3.61, 1.525,15.35,3.62, 23.287,3.28,3.69, 0.811,7.59,4.27
 69860 DATA 5.627,21.14,3.0
+69900 ' (test hook) G1987_FREECAM=x,y,z,yaw,pitch: the camera there, whatever John does (pictures of the windows from inside and outside, owner 2026-12-03)
+69910 PROC FREECAM
+69920   LOCAL E$,X,Y,Z,A
+69930   E$=ENV$("G1987_FREECAM")
+69940   X=VAL(E$):E$=MID$(E$,INSTR(E$,",")+1):Y=VAL(E$):E$=MID$(E$,INSTR(E$,",")+1):Z=VAL(E$):E$=MID$(E$,INSTR(E$,",")+1):A=VAL(E$):E$=MID$(E$,INSTR(E$,",")+1)
+69950   M3D CAMERA X,Y,Z,A,VAL(E$)
+69960 END PROC
 70000 ' ------------------------------------------------------------------------------------------------ indoor pictures (owner's generated designs, 2026-11-29)
 70001 ' 8 wallpapers (32 x 32, pictures 700 .. 707) and 10 paintings (48 x 48, 710 .. 719) for the walls of the rooms (M3D HOUSEPIC slots 18 .. 35). Every picture is quantized to the game's palette (15 hues x 16
 70002 ' shades) and to its 32 most used entries: a header (kind, size, colours, the colours as two letters hue / shade) and one string of letters (colour number + 48) for each row. Made from the files of

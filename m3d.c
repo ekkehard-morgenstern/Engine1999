@@ -622,7 +622,12 @@ static void house_mats( const int pic[HOUSE_PICSLOTS], const int pw[HOUSE_PICSLO
     for ( int k = 0; k < 6; ++k ) { mat[HM_PAINT0 + k] = plaster[k]; slot[HM_PAINT0 + k] = k; }
     for ( int k = 0; k < HM_NWALL; ++k ) { mat[HM_WALL0 + k] = plaster[( k + 1 ) % 6]; slot[HM_WALL0 + k] = 18 + k; }                    // wallpaper: a plaster colour where there is no picture
     for ( int k = 0; k < HM_NART; ++k ) { mat[HM_ART0 + k] = 16 + 16 * 12 + 4 + k % 4; slot[HM_ART0 + k] = 18 + HM_NWALL + k; }          // paintings: brown          // the paint of the rooms inside: the plaster colours
+    mat[HM_PANE] = 16 + 16 * 9 + 3; slot[HM_PANE] = 36;                       // the pane of a window one looks through (owner, 2026-12-03; a colour with an alpha of its own: the tint)
+    mat[HM_NONE] = 0; slot[HM_NONE] = -1;                                     // a pane that is not there (invisible, solid)
+    mat[HM_GLASSB] = 16 + 16 * 9 + 3; slot[HM_GLASSB] = -1;                   // dark glass behind a frame picture without a hole
+    mat[HM_SHELL] = 16 + 0 * 16 + 4; slot[HM_SHELL] = -1;                     // the dim inside of a house whose rooms are not built
     for ( int k = 0; k < HM_NMAT; ++k ) {
+        if ( slot[k] < 0 ) { mw[k] = mh[k] = 0; continue; }
         int p = pic[slot[k]];
         mw[k] = mh[k] = 0;
         if ( p >= 256 && pw[slot[k]] > 0 ) { mat[k] = p; mw[k] = pw[slot[k]]; mh[k] = ph[slot[k]]; }
@@ -641,6 +646,8 @@ A job makes the whole mesh of one object: a square grid of cells from the ground
 where two rings meet) and, in the rings, the tarred roads as ribbons. The worker thread only reads a copy of the ground function; the result waits until M3D POLL (or RINGWAIT):
 it replaces the object's mesh when no job is pending any more, so all rings change together. The ground function and the road network are pure (the road cache is thread local).
 */
+typedef struct { int64_t seed; int v0, nv; } hrec_t;   // a house in the mesh of a cell of houses: its seed, its first vertex and how many
+
 #define TJOBS      512
 #define TJOB_VARS  96
 
@@ -660,6 +667,7 @@ typedef struct {
     ringpic_t pic;
     mv_t*   v;  int nv, capv;
     mt_t*   t;  int nt, capt;
+    hrec_t* hr; int nhr, caphr;             // mode 6: where each house's vertices are (M3D HOUSETAKE hides one; owner, 2026-12-03)
     float*  mf; float* mc;                  // (rings) the heights as made and as the coarser ring has them
     int     nvar;
     int     vars[TJOB_VARS][2];             // (picture, shade step) pairs whose shaded pictures the result needs
@@ -1096,6 +1104,13 @@ static bool job_house( tjob_t* j, house_t* hh, const hsite_t* s, int level ) {
     house_mats( j->pic.hpic, j->pic.hpw, j->pic.hph, hm.plaster, hm.roofc, mat, mw, mh );
     int base = j->nv;
     bool ok = true;
+    if ( j->nhr >= j->caphr ) {                                    // (where the house's vertices are: M3D HOUSETAKE)
+        int nc = j->caphr == 0 ? 64 : j->caphr * 2;
+        hrec_t* nr = (hrec_t*) realloc( j->hr, sizeof(hrec_t) * (size_t) nc );
+        if ( nr == 0 ) { house_mesh_free( &hm ); return false; }
+        j->hr = nr; j->caphr = nc;
+    }
+    j->hr[j->nhr].seed = s->seed; j->hr[j->nhr].v0 = base; j->hr[j->nhr].nv = hm.nv; ++j->nhr;
     for ( int k = 0; k < hm.nv && ok; ++k ) {
         double lx = hm.v[k].x, ly = hm.v[k].y;
         ok = jv_addm( j, s->ox + s->xx * lx + s->yx * ly, s->oy + s->xy * lx + s->yy * ly, s->z + hm.v[k].z, -1.0e9, -1.0e9, 0.0 ) >= 0;
@@ -1535,8 +1550,9 @@ static void* job_worker( void* arg ) {
 }
 
 static void job_free_result( tjob_t* j ) {
-    free( j->v ); free( j->t ); free( j->mf ); free( j->mc );
+    free( j->v ); free( j->t ); free( j->mf ); free( j->mc ); free( j->hr );
     j->v = 0; j->t = 0; j->mf = j->mc = 0; j->nv = j->nt = j->capv = j->capt = 0;
+    j->hr = 0; j->nhr = j->caphr = 0;
 }
 
 static void jobs_stop( m3d_t* m ) {
@@ -1601,10 +1617,13 @@ static bool jobs_submit( m3d_t* m, tjob_t* proto ) {
     slot->obj = proto->obj; slot->n = proto->n; slot->mode = proto->mode; slot->hn = proto->hn;
     slot->x0 = proto->x0; slot->y0 = proto->y0; slot->cell = proto->cell; slot->skirt = proto->skirt; slot->hx0 = proto->hx0; slot->hy0 = proto->hy0; slot->ma = proto->ma; slot->mb = proto->mb;
     slot->gnd = proto->gnd; slot->sunon = proto->sunon; slot->lx = proto->lx; slot->ly = proto->ly; slot->lz = proto->lz; slot->steps = proto->steps; slot->stride = proto->stride;
-    slot->pic = proto->pic; slot->world = proto->world; slot->ratio = proto->ratio;
+    slot->pic = proto->pic; slot->world = proto->world; slot->ratio = proto->ratio; slot->hlv = proto->hlv;     // (hlv was not copied before 2026-12-03: the houses were always the far level)
     atomic_store( &slot->state, 1 );
     return true;
 }
+
+static void take_newmesh( m3d_t* m, tjob_t* j );
+static void take_drop( m3d_t* m, int slot );
 
 // takes the finished jobs (a chunk (mode 1) at once, the rings (mode 0) only when none of them is queued or working any more: they change together): the object's mesh is replaced
 static int jobs_apply( m3d_t* m ) {
@@ -1629,6 +1648,7 @@ static int jobs_apply( m3d_t* m ) {
             o->t = best->t; o->nt = best->nt; o->capt = best->capt;
             best->v = 0; best->t = 0; best->nv = best->nt = best->capv = best->capt = 0;
             o->dirty = true; o->gen = next_gen();
+            if ( best->mode == 6 ) { take_newmesh( m, best ); }
             for ( int i=0; i < best->nvar; ++i ) {
                 int t = best->vars[i][0], k = best->vars[i][1], nn = t + k * m->sun.stride;
                 bool ok = m->sun.on && nn < M3D_MAXTEX && ( m->texs[nn].col != 0 || sun_make( m, t, k ) );
@@ -1767,7 +1787,10 @@ Every tile is one object (slot i = object obj0 + i) made by a ground job of mode
 #define WL_TB       7000.0
 #define WL_TBAND    700.0
 
-typedef struct { bool used, dead, built, queued, split, shown; int lvl; int64_t tx, ty; unsigned stamp; } wtile_t;
+typedef struct { bool used, dead, built, queued, split, shown; int lvl; int64_t tx, ty; unsigned stamp; hrec_t* hr; int nhr; } wtile_t;     // hr: where the houses of a cell of houses are in its mesh
+#define WL_HOUSEMID 0                        // the level of detail of the cells of houses nearer than WL_HM: 0 the far level (owner, 2026-12-03: the middle level of whole cells cost 11 .. 22 % of the
+                                             // software renderer's time and 60 .. 75 % of the camera's sight rays near a settlement under Xvfb; the house the player is at is drawn by the
+                                             // program with the middle level instead: M3D HOUSE + M3D HOUSETAKE)
 
 typedef struct { int slot; double d; } wreq_t;
 
@@ -1781,6 +1804,10 @@ typedef struct _wl {
     int      nshown, nbuilt, nqueued, changed;
     wreq_t   req[WL_REQMAX];
     int      nreq;
+    bool     take;                           // M3D HOUSETAKE: the house of takeseed is hidden in the cells (its vertices moved to one point under its foundation, the old ones in tk[].save)
+    int64_t  takeseed;
+    struct { int slot, v0, nv; mv_t* save; } tk[8];
+    int      ntk;
     double   cx, cy;
 } wl_t;
 
@@ -1839,7 +1866,9 @@ static int wl_add( m3d_t* m, wl_t* wl, int lvl, int64_t tx, int64_t ty ) {
 }
 
 static void wl_release( m3d_t* m, wl_t* wl, int slot ) {       // the slot is free again (the object is emptied)
+    take_drop( m, slot );
     free_obj( &m->objs[wl->obj0 + slot] );
+    free( wl->t[slot].hr );
     m->ulok = false;
     memset( &wl->t[slot], 0, sizeof(wl->t[slot]) );
 }
@@ -1854,6 +1883,62 @@ static void wl_remove( m3d_t* m, wl_t* wl, int slot ) {        // a tile nobody 
     } else {
         wl_release( m, wl, slot );
     }
+}
+
+// -- M3D HOUSETAKE: the program draws one house itself (owner, 2026-12-03: the house the player is at, with windows one looks through), its copy in the cells is hidden ------------
+static void take_hide_tile( m3d_t* m, int slot ) {
+    wl_t* wl = m->wl;
+    if ( wl == 0 || !wl->take ) { return; }
+    wtile_t* t = &wl->t[slot];
+    obj_t* o = &m->objs[wl->obj0 + slot];
+    if ( !t->used || t->hr == 0 || o->v == 0 || o->mref != 0 ) { return; }
+    for ( int k = 0; k < wl->ntk; ++k ) { if ( wl->tk[k].slot == slot ) { return; } }
+    for ( int i = 0; i < t->nhr && wl->ntk < 8; ++i ) {
+        const hrec_t* r = &t->hr[i];
+        if ( r->seed != wl->takeseed || r->v0 < 0 || r->nv <= 0 || r->v0 + r->nv > o->nv ) { continue; }
+        mv_t* sv = (mv_t*) malloc( sizeof(mv_t) * (size_t) r->nv );
+        if ( sv == 0 ) { return; }
+        memcpy( sv, &o->v[r->v0], sizeof(mv_t) * (size_t) r->nv );
+        double zmin = 1.0e30;
+        for ( int q = 0; q < r->nv; ++q ) { zmin = fmin( zmin, sv[q].z ); }
+        for ( int q = 0; q < r->nv; ++q ) { o->v[r->v0 + q].x = sv[0].x; o->v[r->v0 + q].y = sv[0].y; o->v[r->v0 + q].z = zmin - 10.0; }   // (a point under the foundation: no picture, no wall)
+        wl->tk[wl->ntk].slot = slot; wl->tk[wl->ntk].v0 = r->v0; wl->tk[wl->ntk].nv = r->nv; wl->tk[wl->ntk].save = sv; ++wl->ntk;
+        o->dirty = true; o->gen = next_gen();
+        break;
+    }
+}
+
+static void take_drop( m3d_t* m, int slot ) {                   // the tile's mesh goes away: forget what was hidden in it (nothing to give back)
+    wl_t* wl = m->wl;
+    if ( wl == 0 ) { return; }
+    for ( int k = 0; k < wl->ntk; ) {
+        if ( wl->tk[k].slot == slot ) { free( wl->tk[k].save ); wl->tk[k] = wl->tk[--wl->ntk]; } else { ++k; }
+    }
+}
+
+static void take_restore( m3d_t* m ) {                         // every hidden copy back as it was
+    wl_t* wl = m->wl;
+    if ( wl == 0 ) { return; }
+    for ( int k = 0; k < wl->ntk; ++k ) {
+        obj_t* o = &m->objs[wl->obj0 + wl->tk[k].slot];
+        if ( o->used && o->v != 0 && wl->tk[k].v0 + wl->tk[k].nv <= o->nv ) {
+            memcpy( &o->v[wl->tk[k].v0], wl->tk[k].save, sizeof(mv_t) * (size_t) wl->tk[k].nv );
+            o->dirty = true; o->gen = next_gen();
+        }
+        free( wl->tk[k].save );
+    }
+    wl->ntk = 0;
+}
+
+static void take_newmesh( m3d_t* m, tjob_t* j ) {              // jobs_apply gave a cell of houses a new mesh: its list of houses, and the taken house hidden in it again
+    wl_t* wl = m->wl;
+    if ( wl == 0 || j->obj < wl->obj0 || j->obj >= wl->obj0 + WL_SLOTS ) { return; }
+    int slot = j->obj - wl->obj0;
+    take_drop( m, slot );
+    free( wl->t[slot].hr );
+    wl->t[slot].hr = j->hr; wl->t[slot].nhr = j->nhr;
+    j->hr = 0; j->nhr = j->caphr = 0;
+    take_hide_tile( m, slot );
 }
 
 static void wl_built( m3d_t* m, int obj ) {                    // jobs_apply took the mesh for object obj
@@ -1879,7 +1964,7 @@ static bool wl_request( m3d_t* m, wl_t* wl, int slot ) {
     tjob_t* pj = (tjob_t*) calloc( 1, sizeof(tjob_t) );
     if ( pj == 0 ) { return false; }
     pj->obj = wl->obj0 + slot; pj->n = 8; pj->x0 = (double) t->tx * s; pj->y0 = (double) t->ty * s; pj->cell = s / 8.0; pj->skirt = pj->cell * 0.75 + 10.0; pj->mode = t->lvl == WL_HOUSE || t->lvl == WL_HOUSEF ? 6 : t->lvl == WL_TREE ? 5 : 4;
-    if ( t->lvl == WL_HOUSE || t->lvl == WL_HOUSEF ) { pj->ma = pj->mb = 0.0; pj->hlv = t->lvl == WL_HOUSE ? 1 : 0; }
+    if ( t->lvl == WL_HOUSE || t->lvl == WL_HOUSEF ) { pj->ma = pj->mb = 0.0; pj->hlv = t->lvl == WL_HOUSE ? WL_HOUSEMID : 0; }
     else if ( t->lvl == WL_TREE ) { pj->ma = WL_TB - WL_TBAND; pj->mb = WL_TB; }
     else if ( t->lvl < WL_TOP ) { pj->ma = ( WL_RF + 1.42 ) * s; pj->mb = 2.0 * WL_RF * s; }
     pj->gnd = *world_ground( wl->w ); pj->world = wl->w; pj->ratio = 2.0; pj->pic = m->rpic;
@@ -2080,7 +2165,9 @@ static void wl_close( m3d_t* m ) {
         wl_t* wl = m->wl;
         jobs_discard( m );
         for ( int i = 0; i < WL_SLOTS; ++i ) {
+            take_drop( m, i );
             if ( wl->t[i].used ) { free_obj( &m->objs[wl->obj0 + i] ); }
+            free( wl->t[i].hr );
         }
         m->ulok = false;
         world_close( wl->w );
@@ -2888,6 +2975,14 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
         case GFXOP_M3DWORLDCLOSE:
             wl_close( m );
             return true;
+        case GFXOP_M3DHOUSETAKE:                             // M3D HOUSETAKE [seed]: the program draws that house itself; without a seed all are given back
+            if ( !NONE_VAL( a[0] ) && !( fabs( a[0] ) < 9.0e15 ) ) { return false; }
+            if ( m->wl == 0 ) { return true; }
+            take_restore( m );
+            m->wl->take = !NONE_VAL( a[0] );
+            m->wl->takeseed = m->wl->take ? (int64_t) floor( a[0] ) : 0;
+            for ( int i = 0; m->wl->take && i < WL_SLOTS; ++i ) { take_hide_tile( m, i ); }
+            return true;
         case GFXOP_M3DWORLDVIEW:
             if ( m->wl == 0 ) { *err = "No world open"; return false; }
             if ( !( fabs( a[0] ) < 1.0e9 && fabs( a[1] ) < 1.0e9 ) ) { return false; }
@@ -3167,7 +3262,7 @@ bool m3d_op( m3d_t* m, int op, const double* a, int na, const char* s, size_t sl
                         if ( hm.v[ix[q]].u >= 0.0 ) { o->v[ix[q]].u = hm.v[ix[q]].u * (double) mw[tm]; o->v[ix[q]].v = hm.v[ix[q]].v * (double) mh[tm]; }
                     }
                 }
-                if ( tm == HM_GLASS && og != 0 ) { ok = obj_addt( og, hm.t[k].a, hm.t[k].b, hm.t[k].c, mat[tm] ); }
+                if ( ( tm == HM_PANE || tm == HM_NONE ) && og != 0 ) { ok = obj_addt( og, hm.t[k].a, hm.t[k].b, hm.t[k].c, mat[tm] ); }     // (the panes in the holes of the windows)
                 else { ok = obj_addt( o, hm.t[k].a, hm.t[k].b, hm.t[k].c, inside && part == 2 ? 0 : mat[tm] ); }
             }
             house_mesh_free( &hm );
@@ -3450,6 +3545,7 @@ bool m3d_query( m3d_t* m, int q, const double* a, int na, double* r ) {
         case GFXQ_M3DYAW: *r = m->yaw; return true;
         case GFXQ_M3DPITCH: *r = m->pitch; return true;
         case GFXQ_M3DROLL: *r = m->roll; return true;
+        case GFXQ_M3DHOUSETAKE: *r = m->wl != 0 ? m->wl->ntk : 0; return true;
         case GFXQ_M3DLIFT: *r = m->lift; return true;
         case GFXQ_M3DHIT: *r = m->hit; return true;
         case GFXQ_M3DFLOORZ: *r = floor_at( m, m->x, m->y, m->z + m->step, 0 ); return true;
