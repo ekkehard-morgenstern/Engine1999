@@ -915,7 +915,7 @@ expect "jambs: from the doorway he can still walk into the house" "$(val hwalk 5
 if [ -n "$G1987_TESTDEBUG" ]; then grep -E '^(hwalk|hdoor|findhouse)' $T/out; fi
 # 30. the sky (owner, 2026-12-02): the sun rises in the east, stands in the south at noon (about 37 degrees high on 4 October at 50 degrees north) and sets in the west; at night the
 # stars are out and the daylight is low; the moon has its phases (first quarter on 30 September 1987, nearly full on 6 October); the day count goes on at midnight
-printf 'date 276\ntime 6.1\nsky\ntime 12\nsky\ntime 17.9\nsky\ntime 23\nsky\ndate 272\ntime 19\nsky\ndate 279\ntime 22\nsky\nquit\n' > $T/play2
+printf 'date 276\ntime 6.1\nsky\ntime 12\nsky\ntime 17.9\nsky\ntime 23\nsky\ndate 272\ntime 19\nsky\ndate 279\ntime 22\nsky\ndate 281\ntime 7.1\nsky\nquit\n' > $T/play2
 runplay
 expect "sky: the sun rises in the east" "$(val sky 1 az)" 80 105
 expect "sky: at noon the sun is in the south" "$(val sky 2 az)" 178 182
@@ -926,6 +926,9 @@ expect "sky: at night the daylight is low" "$(val sky 4 amb)" 15 25
 expect "sky: by day it is full" "$(val sky 2 amb)" 100 100
 expect "sky: the first quarter moon is half lit" "$(val sky 5 phase)" 40 65
 expect "sky: nearly full on 6 October" "$(val sky 6 phase)" 95 100
+# the morning after full moon, sun at 6 degrees, moon up: the moonlight once pushed the daylight above 1 ("Illegal argument in 60340", owner 2026-12-03)
+expect "sky: daylight stays at most 1 with the moon up at sunrise" "$(val sky 7 amb)" 90 100
+if grep -q 'Illegal' $T/out; then echo "FAIL: sky: an error in the morning after full moon"; grep 'Illegal' $T/out; fail=$((fail+1)); fi
 rm -rf "$W" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

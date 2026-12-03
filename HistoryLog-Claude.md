@@ -13,7 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-(none)
+- **"Illegal argument in line 60340" in the morning after full moon (2026-12-03, owner's playtest: `M3D AMBIENT A` failed)**: the moonlight term of the daylight (`DAYA=DAYA+0.06*MOF*M*(1-X)`, line 69358) shrinks linearly toward sun height 6 degrees while the missing daylight of the smoothstep shrinks quadratically, so with the moon up the sum went slightly above 1 (up to 1.0003, e.g. 8 October 7:06) and `M3D AMBIENT` refused it. `demos/1987.bas` line 69359 clamps `DAYA` to 1. Reproduced headless with `date 281` / `time 7.1` (old code: the error; new: amb=100); test 30 of `game1987test.sh` got that step (amb 90 .. 100, no error). `game1987test.sh` EXIT 0.
 
 ## Log
 
