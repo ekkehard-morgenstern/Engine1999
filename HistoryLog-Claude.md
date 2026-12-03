@@ -13,7 +13,13 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-(nothing)
+- **John's clothes and shape after the owner's reference sheets (2026-12-03, owner: "Check out residue/Elderly Man*.png ... improve on the physical looks and shape of John, and on the textures of his clothes")**
+  - `demos/1987.bas`, section 78000 (new): `MKCLOTHES` (called by `MAKETEX`) makes pictures 390 .. 395: the flannel tartan (`FN PLAIDC`: a 16-thread sett woven as a twill), the shirt's front (placket, buttons, pockets with the pattern shifted, flaps, the white T-shirt in the V) and back (yoke, box pleat), denim (`DENIMFILL`), the jeans' front (fly, front pockets, orange stitching) and seat (yoke, back pockets with arcs).
+  - Section 79000 (new): `FRUSTUV`, `TUBEUV`, `BXUV` give their own picture coordinates at 4 texels a unit (the engine's automatic ones are 1 texel a unit and fixed to the object, so a pattern would slide over a moving limb); `TUBE` hands rods with pictures 390 .. 395 to `TUBEUV`; `CUFF`.
+  - `BUILDJOHN`: torso and pelvis via `FRUSTUV`, legs in denim (straight: the lower leg 0.9 of the thigh in `LIMB`), sleeves to the wrist with cuffs (walking, riding, flashlight), shorter arms (`AHZ` 27.5, the wave follows), a brass buckle; riding: the pelvis and the torso are frustums (the torso leans from the hips to the shoulders; it was two rods); `BUILDLYING` with `BXUV` boxes, plaid sleeves, brown boots. `HEAD`: white hair (gray 13 / 14), fuller (pushed out 0.8, crown 1.07), down to the nape; thin dull-gold metal glasses with taller rims. `COLLAR`: the flannel with picture coordinates and a white T-shirt round the neck. `SHOE`: brown leather boots.
+  - Play command `jbench n pose` (times n builds of the body); the loading screen's drone is hidden in a play run in the window (`LOADEND` after `NEWGAME`).
+  - Docs: `docs/1987.md` (new bullet, `jbench`, palette tables regenerated: no new entries, blue 1 now used), roadmap item 92 "Figure", `SESSION.md`.
+  - Checked: Xvfb screenshots front / side / back standing and riding against the owner's sheets; `jbench 3000` (two runs): walking 0.83 / 1.09 ms a build (0.69 / 0.91 before), riding 0.61 / 0.71 (0.51 / 0.59), lying 0.36 / 0.41 (0.22 / 0.26); `palette1987.py --check`; `game1987test.sh` EXIT 0.
 
 ## Log
 

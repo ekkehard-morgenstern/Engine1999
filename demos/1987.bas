@@ -230,6 +230,7 @@
 5620   CALL MKROCK:CALL MKWATER:CALL W3K_BRICK(326,1):CALL MKTAR
 5630   CALL MKPLASTER(361,13,12):CALL MKPLASTER(362,3,13):CALL MKPLASTER(363,8,12):CALL MKPLASTER(364,14,12):CALL MKPLASTER(365,5,12):CALL MKPLASTER(366,0,13)
 5635   CALL INDOORTEX
+5637   CALL MKCLOTHES
 5640   M3D SKY 311
 5645   CALL STARLOAD
 5650 END PROC
@@ -275,6 +276,7 @@
 6700 ' a square rod between two points, half width H, the picture (or flat color) TBT
 6800 PROC TUBE(O,X1,Y1,Z1,X2,Y2,Z2,H)
 6810   LOCAL AX,AY,AZ,L,PX,PY,PZ,QX,QY,QZ,B,I,SA,SB,VX,VY,VZ
+6815   IF TBT>=390 AND TBT<=395 THEN CALL TUBEUV(O,X1,Y1,Z1,X2,Y2,Z2,H):EXIT PROC
 6820   AX=X2-X1:AY=Y2-Y1:AZ=Z2-Z1
 6830   L=SQR(AX*AX+AY*AY+AZ*AZ):IF L<0.01 THEN EXIT PROC
 6840   AX=AX/L:AY=AY/L:AZ=AZ/L
@@ -981,13 +983,13 @@
 21410   CALL IK(HX,HY,HZ,FX,FY,FZ,L,0)
 21420   CALL TUBE(O,HX,HY,HZ,KX,KY,KZ,LH)
 21430   TBT=TBU
-21440   CALL TUBE(O,KX,KY,KZ,FX,FY,FZ,LH*0.8)
+21440   IF TBT=393 THEN CALL TUBE(O,KX,KY,KZ,FX,FY,FZ,LH*0.9) ELSE CALL TUBE(O,KX,KY,KZ,FX,FY,FZ,LH*0.8)
 21450 END PROC
 21500 ' builds John into object 520: the body is in coordinates of the object (x forward, y left, z up; the origin on the ground below the hips when standing)
 21510 ' pose 0: standing / walking (PH = the walk phase, AM = the stride 0 .. 1), pose 1: riding (in the coordinates of the bicycle; CA = the cranks, BS = the steering)
 21600 PROC BUILDJOHN(POSE,PH,AM)
 21610   LOCAL Q,SG,FX,FZ,HX,HZ,PX,PZ,A,HY,GX,GY,LN,HIPX,HIPZ,SHX,SHZ,GXL,GYL,HH,SWY,STY,BRS,FSY,SHY,FB,FLS,FLC,AHX,AHY,AHZ
-21620   CC1=FN CC(5,6):CC2=FN CC(8,5):CC3=FN CC(14,11):CC4=FN CC(0,12):CC5=FN CC(0,14)
+21620   CC1=FN CC(5,6):CC2=FN CC(8,5):CC3=FN CC(14,11):CC4=FN CC(0,13):CC5=FN CC(0,14)
 21630   ' the mesh cache: the body (object 520, without the head) depends on nothing but the pose, the walk phase, the stride, the speed (the sway), the pedals, the steering and the breath
 21640   ' (rounded: the breath to a quarter of its range, the crank angle to 0.025 radians, the steering angle to 0.2 degrees), so when all of these are as at the last build the mesh is still right and is not built again (the object keeps its triangles)
 21650   BRS=INT(SIN(BRP)*4+0.5)/4
@@ -1019,32 +1021,33 @@
 21900     ' the pelvis: a trouser colored block wider than the torso's waist, under it; the legs join it at the sides
 21910     ' (its top is exactly the torso's bottom: 3.6 x 6.0 half size; it flares to 3.9 x 6.5 at the thighs; a belt covers the seam)
 21920     F1X=3.9:F1Y=6.5:F2X=3.6:F2Y=6.0:FC1X=0:FC1Y=SWY:FC2X=0:FC2Y=SWY
-21930     CALL FRUST(520,HIPZ-4.5,HIPZ+0.5,CC2)
+21930     FPW=63.9:FPH=20:CALL FRUSTUV(520,HIPZ-4.5,HIPZ+0.5,394,395,393)
 21940     CALL BX(520,-3.75,-6.15+SWY,HIPZ-0.4,3.75,6.15+SWY,HIPZ+0.9,BELT)
+21945     CALL BX(520,3.75,-0.9+SWY,HIPZ-0.25,4.1,0.9+SWY,HIPZ+0.75,FN CC(3,10))
 21950     ' the torso narrows to the waist (3.6 x 6.0) and widens to the chest (4.4 x 7.4)
 21960     F1X=3.6:F1Y=6.0:F2X=4.4*(1+0.03*BRS):F2Y=7.4*(1+0.03*BRS):FC1X=0:FC1Y=SWY:FC2X=0:FC2Y=STY
-21970     CALL FRUST(520,HIPZ+0.5,SHZ+0.5,CC1)
+21970     FPW=63.9:FPH=64:CALL FRUSTUV(520,HIPZ+0.5,SHZ+0.5,391,392,390)
 21980     CALL COLLAR(520,0,STY,SHZ+0.5):HOX=0:HOY=STY:HOZ=SHZ+2.5
 21990     FOR Q=0 TO 1
 22000       SG=1:IF Q=1 THEN SG=-1
 22010       FX=GPX(Q):FZ=GPZ(Q)
-22020       PLX0=1:PLY0=0:PLZ0=0.1:LH=2.6:TBT=FN CC(8,5):TBU=TBT
+22020       PLX0=1:PLY0=0:PLZ0=0.1:LH=2.6:TBT=393:TBU=393
 22030       CALL LIMB(520,0.12*FX,SG*3.6+SWY,HIPZ,FX,SG*4,FZ,14)
 22040       CALL SHOE(520,FX-3.5,SG*4,FZ-2.8)
 22050       HX=-0.7*FX
 22052       IF TCV AND SG=-1 THEN
 22053         ' the flashlight is on: the right arm is stretched out forward, the hand round the flashlight, the lens in front
-22054         HX=20:FLX=HX+10.7:FLY=-9.5+STY:FLZ=SHZ-4:PLX0=0:PLY0=-0.5:PLZ0=-1:LH=2.3:TBT=CC1:TBU=CC3:CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,HX,FLY,FLZ,11)
-22055         TBT=FN CC(5,10):CALL TUBE(520,KX+(0-KX)*0.22,KY+(SG*8.5+STY-KY)*0.22,KZ+(SHZ-1.2-KZ)*0.22,KX,KY,KZ,2.9)
+22054         HX=20:FLX=HX+10.7:FLY=-9.5+STY:FLZ=SHZ-4:PLX0=0:PLY0=-0.5:PLZ0=-1:LH=2.3:TBT=390:TBU=390:CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,HX,FLY,FLZ,11)
+22055         CALL CUFF(520,HX,FLY,FLZ,0.7,0.86)
 22056         CALL BX(520,HX-1.8,FLY-1.5,FLZ-1.7,HX+1.8,FLY+1.5,FLZ+1.7,FN CC(14,11))
 22057         CALL BX(520,HX-3.5,FLY-1.1,FLZ-1.1,HX+6,FLY+1.1,FLZ+1.1,FN CC(0,7)):CALL BX(520,HX+6,FLY-2.1,FLZ-2.1,HX+10.5,FLY+2.1,FLZ+2.1,FN CC(3,14))
 22058         CALL FLLENS
 22059       ELSE
-22060       PLX0=-1:PLY0=SG*0.35:PLZ0=-0.1:LH=2.3:TBT=CC1:TBU=CC3
-22065       AHX=HX:AHY=SG*9.5+STY:AHZ=22.8:IF WVQ>0 AND SG=-1 THEN FZ=INT(WVQ/10)/3:HY=WVQ-INT(WVQ/10)*10:AHX=HX+(4-HX)*FZ:AHY=AHY+(-17-HY-AHY)*FZ:AHZ=22.8+(SHZ+8-22.8)*FZ:PLX0=-1+FZ:PLY0=-FZ:PLZ0=-0.1-0.2*FZ
-22070       CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,AHX,AHY,AHZ-3,11)
-22080       ' the sleeve ends at the elbow with a cuff (a lighter green band)
-22090       TBT=FN CC(5,10):CALL TUBE(520,KX+(0-KX)*0.22,KY+(SG*8.5+STY-KY)*0.22,KZ+(SHZ-1.2-KZ)*0.22,KX,KY,KZ,2.9)
+22060       PLX0=-1:PLY0=SG*0.35:PLZ0=-0.1:LH=2.3:TBT=390:TBU=390
+22065       AHX=HX:AHY=SG*9.5+STY:AHZ=27.5:IF WVQ>0 AND SG=-1 THEN FZ=INT(WVQ/10)/3:HY=WVQ-INT(WVQ/10)*10:AHX=HX+(4-HX)*FZ:AHY=AHY+(-17-HY-AHY)*FZ:AHZ=27.5+(SHZ+8-27.5)*FZ:PLX0=-1+FZ:PLY0=-FZ:PLZ0=-0.1-0.2*FZ
+22070       CALL LIMB(520,0,SG*8.5+STY,SHZ-1.2,AHX,AHY,AHZ-1,11)
+22080       ' the long sleeve ends at the wrist with a buttoned cuff (a little wider than the sleeve)
+22090       CALL CUFF(520,AHX,AHY,AHZ-1,0.84,1)
 22100       CALL HAND(520,AHX,AHY,AHZ-1,SG)
 22105       END IF
 22110     NEXT Q
@@ -1052,15 +1055,15 @@
 22130     HIPX=-9.5:HIPZ=32.4:SHX=-3:SHZ=46.4
 22132     ' standing still: the hips and shoulders shift over the foot that is down (FD 0 .. 1, side FDS), the bicycle is rolled by FDL under him
 22134     FB=FD*FD*(3-2*FD):FSY=FDS*FB*3:SHY=FSY*0.5:FLS=SIN(FDL):FLC=COS(FDL)
-22140     TBT=CC1
-22150     CALL BX(520,HIPX-4.2,-6.8+FSY,HIPZ-3.5,HIPX+4.2,6.8+FSY,HIPZ+3.5,CC2)
-22160     CALL TUBE(520,HIPX,3.4+FSY,HIPZ,SHX,3.4+SHY,SHZ,3.4):CALL TUBE(520,HIPX,-3.4+FSY,HIPZ,SHX,-3.4+SHY,SHZ,3.4)
+22140     F1X=4.2:F1Y=6.8:F2X=4.2:F2Y=6.8:FC1X=HIPX:FC1Y=FSY:FC2X=HIPX:FC2Y=FSY:FPW=63.9:FPH=20:CALL FRUSTUV(520,HIPZ-3.5,HIPZ+1.5,394,395,393)
+22150     CALL BX(520,HIPX-4.35,-6.95+FSY,HIPZ+0.5,HIPX+4.35,6.95+FSY,HIPZ+1.8,BELT):CALL BX(520,HIPX+4.35,-0.9+FSY,HIPZ+0.65,HIPX+4.7,0.9+FSY,HIPZ+1.65,FN CC(3,10))
+22160     F1X=3.9:F1Y=6.6:F2X=4.1:F2Y=7.4:FC1X=HIPX:FC1Y=FSY:FC2X=SHX:FC2Y=SHY:FPW=63.9:FPH=64:CALL FRUSTUV(520,HIPZ+1.5,SHZ+0.5,391,392,390)
 22170     CALL COLLAR(520,SHX,SHY,SHZ+0.5):HOX=SHX:HOY=SHY:HOZ=SHZ+2.5
 22180     FOR Q=0 TO 1
 22190       SG=1:IF Q=1 THEN SG=-1
 22200       A=-(CA+Q*PI)
 22210       PX=-2+5.5*COS(A):PZ=9+5.5*SIN(A)
-22220       PLX0=1:PLY0=0:PLZ0=0.15:LH=2.6:TBT=FN CC(8,5):TBU=TBT
+22220       PLX0=1:PLY0=0:PLZ0=0.15:LH=2.6:TBT=393:TBU=393
 22230       IF FB>0 AND SG=FDS THEN
 22232         ' this foot is on the ground: from the pedal to a place beside the bicycle (ankle 2.8 above the ground)
 22234         CALL LIMB(520,HIPX,SG*3.8+FSY,HIPZ,PX-0.5+(-3-PX+0.5)*FB,SG*(5.6+5.4*FB),PZ+4.2+(2.8-PZ-4.2)*FB,14.8)
@@ -1071,11 +1074,11 @@
 22241       END IF
 22250       GXL=-2:GYL=SG*10
 22260       GX=12+GXL*COS(BSA*PI/180)-GYL*SIN(BSA*PI/180)-12:GY=GXL*SIN(BSA*PI/180)+GYL*COS(BSA*PI/180)
-22270       PLX0=-0.4:PLY0=SG*0.9:PLZ0=-0.3:LH=2.3:TBT=CC1:TBU=CC3
+22270       PLX0=-0.4:PLY0=SG*0.9:PLZ0=-0.3:LH=2.3:TBT=390:TBU=390
 22275       ' the handlebar is rolled with the bicycle: a grip moves sideways and down on the other side
 22276       HZO=-GY*FLS-31.8*(1-FLC):GY=GY*FLC+31.8*FLS
 22280       CALL LIMB(520,SHX,SG*7+SHY,SHZ-1.5,12+GX,GY,31.8+HZO,11)
-22290       TBT=FN CC(5,10):CALL TUBE(520,KX+(SHX-KX)*0.22,KY+(SG*7+SHY-KY)*0.22,KZ+(SHZ-1.5-KZ)*0.22,KX,KY,KZ,2.9)
+22290       CALL CUFF(520,12+GX,GY,31.8+HZO,0.7,0.86)
 22300       CALL FIST(520,12+GX,GY):HZO=0
 22310     NEXT Q
 22320   END IF
@@ -1084,14 +1087,14 @@
 22401 ' ground at z = 0; HOX, HOY, HOZ put the chin at the end of the torso
 22410 PROC BUILDLYING
 22420   LOCAL Q,SG
-22430   CALL BX(520,-4.5,-6.5,0.3,4.5,6.5,7.2,CC2)
-22440   CALL BX(520,-17.5,-7.4,0.3,-4.4,7.4,8.4,CC1)
+22430   CALL BXUV(520,-4.5,-6.5,0.3,4.5,6.5,7.2,393)
+22440   CALL BXUV(520,-17.5,-7.4,0.3,-4.4,7.4,8.4,390)
 22450   FOR Q=0 TO 1
 22460     SG=1:IF Q=1 THEN SG=-1
-22470     TBT=CC2:CALL TUBE(520,2,SG*3.6,3.4,15,SG*4.4,3.2,2.6):CALL TUBE(520,15,SG*4.4,3.2,29,SG*5,3,2.1)
-22480     CALL BX(520,28,SG*5-2.6,0.3,36,SG*5+2.6,5.2,CC4)
-22490     TBT=CC1:CALL TUBE(520,-15,SG*8.5,5,-10,SG*11.5,2.6,2.6)
-22500     TBT=CC3:CALL TUBE(520,-10,SG*11.5,2.6,-2,SG*10.5,2.2,2.2)
+22470     TBT=393:CALL TUBE(520,2,SG*3.6,3.4,15,SG*4.4,3.2,2.6):CALL TUBE(520,15,SG*4.4,3.2,29,SG*5,3,2.1)
+22480     CALL BX(520,28,SG*5-2.6,0.3,36,SG*5+2.6,5.2,FN CC(12,9))
+22490     TBT=390:CALL TUBE(520,-15,SG*8.5,5,-10,SG*11.5,2.6,2.6)
+22500     TBT=390:CALL TUBE(520,-10,SG*11.5,2.6,-2,SG*10.5,2.2,2.2)
 22510     CALL BX(520,-3,SG*10.5-1.7,0.4,2.5,SG*10.5+1.7,3.4,CC3)
 22520   NEXT Q
 22530   HOX=-18.5:HOY=0:HOZ=4.6
@@ -2059,6 +2062,10 @@
 37020       OPEN "bench.txt" FOR APPEND AS #5:PRINT #5,"bench";N;" ms per frame";INT((TI-T0)*1000/60/N);" renderer";M3D("RENDERER");" drawn";M3D("DRAWN"):CLOSE #5
 37030     END IF
 37040     IF C$="drones" THEN TQ=VAL(W$(1)):PRINT "drone x=";INT(DRX(TQ));" y=";INT(DRY(TQ));" z=";INT(DRZ(TQ));" m=";DRM(TQ);" gz=";INT(FN HT(DRX(TQ),DRY(TQ)));" n=";NDR;" maxcell=";FN DMAXCELL();" peak=";DPK;" ri=";INT(DRI(TQ)*100);" sc=";DRSC(TQ)
+37041     IF C$="jbench" THEN
+37042       TQ=TIMER:FOR JBI=1 TO VAL(W$(1)):BJ1=-1:CALL BUILDJOHN(VAL(W$(2)),JBI*0.1,1):NEXT JBI
+37043       PRINT "jbench ms per build ";INT((TIMER-TQ)*100000/VAL(W$(1)))/100
+37044     END IF
 37050     IF C$="clp" THEN CLP=VAL(W$(1)):CMINIT=0
 37060     IF C$="pop" THEN CALL POPTEST(VAL(W$(1)),VAL(W$(2)))
 37070     IF C$="zoom" THEN CZM=VAL(W$(1)):CMINIT=0
@@ -2133,7 +2140,7 @@
 38490   SFX 6,"I16 V0.3 ML O3 C32"
 38500   SFX 7,"W3 V0.1 ML X0.01,0.06,0.3,0.06 H3200,16"
 38510 END IF
-38520 IF ENV$("G1987_PLAY")<>"" THEN OPEN ENV$("G1987_PLAY") FOR INPUT AS #4:CALL NEWGAME:DT0=1/60:CALL PLAYBACK:IF NOT HL THEN CALL W3K_DONE
+38520 IF ENV$("G1987_PLAY")<>"" THEN OPEN ENV$("G1987_PLAY") FOR INPUT AS #4:CALL NEWGAME:CALL LOADEND:DT0=1/60:CALL PLAYBACK:IF NOT HL THEN CALL W3K_DONE
 38530 IF ENV$("G1987_PLAY")<>"" THEN BYE
 38540 IF IN_QUIT=0 THEN CALL SESSION
 38600 LABEL BYEBYE
@@ -2164,8 +2171,8 @@
 39360   RETURN LRR(6)
 39370 END FUNC
 39400 ' the head: an egg standing on its narrow end (broad cranium, narrow chin; 10.5 high, 8.6 wide) with the chin at CZ, centred on (CX, CY), the face towards +x, turned by the yaw
-39410 ' HQY and the pitch HQP (the head's yaw and pitch rounded to whole degrees; the pivot is the chin / neck): every vertex goes through HV. A cap of jagged gray hair that starts at the forehead in front, over the ears at the sides
-39420 ' and at the nape at the back, ears, a neck (which does not turn), glasses with thin frames and temples, eyes (white with a dark pupil), eyebrows, a nose and a mouth
+39410 ' HQY and the pitch HQP (the head's yaw and pitch rounded to whole degrees; the pivot is the chin / neck): every vertex goes through HV. A cap of jagged white hair that starts at the forehead in front, over the ears at the sides
+39420 ' and at the nape at the back, ears, a neck (which does not turn), glasses with thin metal frames and temples, eyes (white with a dark pupil), eyebrows, a nose and a mouth
 39500 PROC HV(O,X,Y,Z)
 39510   LOCAL X1,Z1
 39520   X1=X*HPC-Z*HPS:Z1=X*HPS+Z*HPC
@@ -2183,7 +2190,7 @@
 39780 END PROC
 39800 PROC HEAD(O,CX,CY,CZ)
 39810   LOCAL J,K,B,A,R,T,F,H,NS,SK,SK2,JG,SG,GL
-39820   H=10.5:NS=12:SK=FN CC(14,11):SK2=FN CC(14,9):GL=FN CC(0,3)
+39820   H=10.5:NS=12:SK=FN CC(14,11):SK2=FN CC(14,9):GL=FN CC(13,8)
 39830   HCX=CX:HCY=CY:HCZ=CZ
 39840   HYS=SIN(HQY*PI/180):HYC=COS(HQY*PI/180):HPS=SIN(HQP*PI/180):HPC=COS(HQP*PI/180)
 39850   LRZ(0)=0:LRZ(1)=0.12:LRZ(2)=0.3:LRZ(3)=0.55:LRZ(4)=0.78:LRZ(5)=0.93:LRZ(6)=1
@@ -2205,17 +2212,17 @@
 40010   FOR J=0 TO 4
 40020     FOR K=0 TO NS-1
 40030       A=K*2*PI/NS:F=(1-COS(A))/2:JG=((K*5) MOD 3)-1
-40040       IF J=0 THEN T=0.70-0.40*F+0.06*JG ELSE T=0.70+0.085*J
-40050       IF J=4 THEN T=1.02
-40060       R=FN HPRF(MIN(T,1))+0.55
+40040       IF J=0 THEN T=0.72-0.52*F+0.06*JG ELSE T=0.70+0.085*J
+40050       IF J=4 THEN T=1.07
+40060       R=FN HPRF(MIN(T,1))+0.8
 40070       IF J>=2 THEN R=R*(1+0.06*JG)
-40080       IF J=4 THEN R=0.6
+40080       IF J=4 THEN R=1.2
 40090       CALL HV(O,R*1.05*COS(A),R*0.95*SIN(A),T*H)
 40100     NEXT K
 40110   NEXT J
 40120   FOR J=0 TO 3
 40130     FOR K=0 TO NS-1
-40140       M3D QUAD O,B+J*NS+K,B+J*NS+(K+1) MOD NS,B+(J+1)*NS+(K+1) MOD NS,B+(J+1)*NS+K,CC4+(K MOD 2)*2
+40140       M3D QUAD O,B+J*NS+K,B+J*NS+(K+1) MOD NS,B+(J+1)*NS+(K+1) MOD NS,B+(J+1)*NS+K,CC4+(K MOD 2)
 40150     NEXT K
 40160   NEXT J
 40170   ' the neck (it stays upright and faces the front) and the ears
@@ -2229,25 +2236,26 @@
 40250   CALL HBX(O,3.2,-1.7,2.2,3.85,1.7,2.9,FN CC(1,5))
 40260   ' glasses: two thin rectangular rims, a bridge over the nose and the temples back to the ears
 40270   FOR SG=-1 TO 1 STEP 2
-40280     CALL HBX(O,4.3,SG*0.7-0.15,5.7,4.6,SG*3.4+0.15,5.95,GL):CALL HBX(O,4.3,SG*0.7-0.15,7.75,4.6,SG*3.4+0.15,8,GL)
-40290     CALL HBX(O,4.3,SG*0.7-0.15,5.7,4.6,SG*0.7+0.15,8,GL):CALL HBX(O,4.3,SG*3.4-0.15,5.7,4.6,SG*3.4+0.15,8,GL)
-40300     CALL HBX(O,0.8,SG*3.3-0.15,7.6,4.6,SG*3.3+0.15,7.9,GL)
+40280     CALL HBX(O,4.3,SG*0.7-0.12,5.35,4.55,SG*3.5+0.12,5.55,GL):CALL HBX(O,4.3,SG*0.7-0.12,7.95,4.55,SG*3.5+0.12,8.15,GL)
+40290     CALL HBX(O,4.3,SG*0.7-0.12,5.35,4.55,SG*0.7+0.12,8.15,GL):CALL HBX(O,4.3,SG*3.5-0.12,5.35,4.55,SG*3.5+0.12,8.15,GL)
+40300     CALL HBX(O,0.8,SG*3.4-0.12,7.7,4.55,SG*3.4+0.12,7.95,GL)
 40310   NEXT SG
-40320   CALL HBX(O,4.3,-0.75,7.2,4.6,0.75,7.5,GL)
+40320   CALL HBX(O,4.3,-0.75,7.6,4.55,0.75,7.85,GL)
 40330 END PROC
 40400 ' the collar: a ring of eight flaps that stands up a little and folds out round the neck, open at the front (a V)
 40500 PROC COLLAR(O,CX,CY,CZ)
 40510   LOCAL K,B,A,R1,R2,C
-40520   C=FN CC(5,12)
+40520   C=390
 40530   B=M3D("VERTS",O)
 40540   FOR K=0 TO 11
 40550     A=(K+0.5)*2*PI/12
-40560     M3D VERTEX O,CX+2.4*COS(A),CY+2.6*SIN(A),CZ
-40570     M3D VERTEX O,CX+3.3*COS(A),CY+3.6*SIN(A),CZ+1.6
+40560     M3D VERTEX O,CX+2.4*COS(A),CY+2.6*SIN(A),CZ,K*4,8
+40570     M3D VERTEX O,CX+3.3*COS(A),CY+3.6*SIN(A),CZ+1.6,K*4,0
 40580   NEXT K
 40590   FOR K=0 TO 10
 40600     M3D QUAD O,B+K*2,B+K*2+1,B+(K+1)*2+1,B+(K+1)*2,C
 40610   NEXT K
+40615   CALL BX(O,CX-2.1,CY-2.1,CZ-0.3,CX+2.1,CY+2.1,CZ+0.7,FN CC(0,14))
 40620 END PROC
 40700 ' a hand at the wrist (WX, WY, WZ) hanging at the side, the palm to the thigh: a palm, four fingers (the middle one longest) curled a little forwards, a thumb; SG: 1 left, -1 right
 40800 PROC HAND(O,WX,WY,WZ,SG)
@@ -2270,17 +2278,17 @@
 41150   NEXT I
 41160   CALL BX(O,GXX-1.2,GYY-0.5,33.4+HZO,GXX+1.2,GYY+0.5,34.3+HZO,FN CC(14,11))
 41170 END PROC
-41200 ' a shoe: the heel at XH, the middle of its width at YC, the underside of the sole at ZB; 9.5 long, a dark sole, a gray upper with a high ankle, a tongue and three white laces
+41200 ' a shoe: the heel at XH, the middle of its width at YC, the underside of the sole at ZB; 9.5 long, brown leather boots: a dark sole, an upper with a high ankle and a darker collar, a tongue and three dark laces
 41300 PROC SHOE(O,XH,YC,ZB)
 41310   LOCAL I
-41320   CALL BX(O,XH-0.2,YC-3.2,ZB,XH+9.7,YC+3.2,ZB+1,FN CC(0,4))
-41330   CALL BX(O,XH,YC-2.9,ZB+1,XH+4.3,YC+2.9,ZB+4.8,FN CC(0,13))
-41340   CALL BX(O,XH,YC-2.95,ZB+4.4,XH+4.3,YC+2.95,ZB+4.85,FN CC(0,7))
-41350   CALL BX(O,XH+4.3,YC-2.8,ZB+1,XH+6.7,YC+2.8,ZB+3.9,FN CC(0,13))
-41360   CALL BX(O,XH+6.7,YC-2.6,ZB+1,XH+9.5,YC+2.6,ZB+3,FN CC(0,13))
-41370   CALL BX(O,XH+4.3,YC-1,ZB+3.9,XH+6.5,YC+1,ZB+4.2,FN CC(0,9))
+41320   CALL BX(O,XH-0.2,YC-3.2,ZB,XH+9.7,YC+3.2,ZB+1,FN CC(12,3))
+41330   CALL BX(O,XH,YC-2.9,ZB+1,XH+4.3,YC+2.9,ZB+4.8,FN CC(12,10))
+41340   CALL BX(O,XH,YC-2.95,ZB+4.4,XH+4.3,YC+2.95,ZB+4.85,FN CC(12,7))
+41350   CALL BX(O,XH+4.3,YC-2.8,ZB+1,XH+6.7,YC+2.8,ZB+3.9,FN CC(12,10))
+41360   CALL BX(O,XH+6.7,YC-2.6,ZB+1,XH+9.5,YC+2.6,ZB+3,FN CC(12,9))
+41370   CALL BX(O,XH+4.3,YC-1,ZB+3.9,XH+6.5,YC+1,ZB+4.2,FN CC(12,8))
 41380   FOR I=0 TO 2
-41390     CALL BX(O,XH+4.5+I*0.7,YC-1.8,ZB+3.9,XH+4.9+I*0.7,YC+1.8,ZB+4.3,FN CC(0,15))
+41390     CALL BX(O,XH+4.5+I*0.7,YC-1.8,ZB+3.9,XH+4.9+I*0.7,YC+1.8,ZB+4.3,FN CC(12,4))
 41400   NEXT I
 41410 END PROC
 41500 ' the head looks at things: at the nearest drone (within 1400 units and not behind John) with the pitch up to it, else at the bicycle when it is near, else it leads into a turn; the yaw
@@ -5053,3 +5061,137 @@
 77730 DATA "G?G>>>0GG::::::;<<<<557965555=<<;;::::;::::GG:::"
 77740 DATA "G00000::::::;:;;<<<55569655<;:;;;:::::::::::::::"
 77750 DATA ":::::;;:;;;;;;;;<;<<5555555==<<;;;;;;;;;;;::::;;"
+78000 ' ------------------------------------------------------------------------------------------------ John's clothes (owner, 2026-12-03: three reference sheets, residue/Elderly Man *.png)
+78010 ' a green flannel shirt in a tartan (green and navy-black squares, a thin cream and a thin blue line), a white T-shirt in the open collar, two breast pockets with flaps, a buttoned
+78020 ' placket, long sleeves with buttoned cuffs; blue jeans (straight legs, faded twill, orange stitching, the fly, front and back pockets); a dark brown belt with a brass buckle;
+78030 ' brown leather boots. The pictures are 4 texels a unit (the parts give their own picture coordinates: FRUSTUV, TUBEUV, BXUV), so the tartan repeats every 4 units (13 cm)
+78040 ' and sits still on the moving limbs: 390 the flannel, 391 the shirt's front, 392 its back, 393 the denim, 394 the front of the jeans, 395 their seat
+78100 FUNC PLAIDC(X,Y)
+78110   LOCAL A,B
+78120   A=ASC(MID$("AAAACAAAABBBDBBB",(X AND 15)+1,1))-65:B=ASC(MID$("AAAACAAAABBBDBBB",(Y AND 15)+1,1))-65
+78130   ' a twill: where the warp and the weft differ, the diagonal decides which shows
+78140   IF A<>B THEN IF ((X+Y) AND 3)>=2 THEN A=B
+78150   IF A=0 THEN RETURN FN CC(5,8)
+78160   IF A=1 THEN RETURN FN CC(8,1)
+78170   IF A=2 THEN RETURN FN CC(13,12)
+78180   RETURN FN CC(8,8)
+78190 END FUNC
+78200 PROC PLAIDFILL(W,H)
+78210   LOCAL X,Y
+78220   FOR Y=0 TO H-1
+78230     FOR X=0 TO W-1:GFX PSET X,Y,FN PLAIDC(X,Y):NEXT X
+78240   NEXT Y
+78250 END PROC
+78300 PROC DENIMFILL(W,H)
+78310   LOCAL X,Y,I
+78320   FOR Y=0 TO H-1
+78330     FOR X=0 TO W-1
+78340       IF ((X+Y) AND 3)=0 THEN GFX PSET X,Y,FN CC(8,7) ELSE GFX PSET X,Y,FN CC(8,9)
+78350     NEXT X
+78360   NEXT Y
+78370   FOR I=1 TO W*H\6:GFX PSET FN RN(W),FN RN(H),FN CC(8,10+FN RN(2)):NEXT I
+78380 END PROC
+78400 PROC MKCLOTHES
+78410   LOCAL X,Y,I,SG,C,D,A,E,X0,S
+78420   CALL PLAIDFILL(16,16):CALL W3K_GRAB(390,16,16)
+78430   ' the shirt's front, 64 x 64 over the front of the torso (column 0 at his right side, row 0 at the shoulders)
+78440   CALL PLAIDFILL(64,64):C=FN CC(5,3):D=FN CC(8,1)
+78450   GFX LINE 29,8,29,63,C:GFX LINE 34,8,34,63,C
+78460   FOR Y=14 TO 58 STEP 11:GFX LINE 31,Y,32,Y+1,FN CC(12,5),BF:NEXT Y
+78470   FOR SG=0 TO 1
+78480     X=9+SG*30
+78485     ' a pocket is cut from another part of the cloth: the pattern is shifted on it
+78486     FOR Y=15 TO 34:FOR I=X TO X+16:GFX PSET I,Y,FN PLAIDC(I+6,Y+5):NEXT I:NEXT Y
+78490     GFX LINE X,15,X+16,34,D,B:GFX LINE X,15,X+16,21,D,B:GFX LINE X+1,22,X+15,22,C
+78500     GFX LINE X+8,19,X+8,20,FN CC(12,5)
+78510   NEXT SG
+78520   ' the T-shirt in the V of the open collar
+78530   FOR Y=0 TO 7:GFX LINE 25+INT(Y*0.8),Y,38-INT(Y*0.8),Y,FN CC(0,14):NEXT Y
+78540   CALL W3K_GRAB(391,64,64)
+78550   ' the back: the yoke (a seam across the shoulders) and a box pleat under it
+78560   CALL PLAIDFILL(64,64)
+78570   GFX LINE 0,13,63,13,FN CC(5,3):GFX LINE 0,14,63,14,FN CC(8,1):GFX LINE 29,15,29,24,FN CC(5,3):GFX LINE 34,15,34,24,FN CC(5,3)
+78580   CALL W3K_GRAB(392,64,64)
+78590   CALL DENIMFILL(16,16):CALL W3K_GRAB(393,16,16)
+78600   ' the front of the jeans, 64 x 20 over the front of the pelvis (column 0 at his right; the belt covers the top 4 rows): the fly with its curved stitching, the front pockets
+78610   CALL DENIMFILL(64,20):C=FN CC(2,9):D=FN CC(8,4)
+78620   GFX LINE 32,4,32,19,D:GFX LINE 36,4,36,14,C:GFX LINE 36,14,33,19,C
+78630   FOR SG=0 TO 1
+78640     X0=14:S=-1:IF SG=1 THEN X0=49:S=1
+78650     FOR I=0 TO 4
+78660       A=I*PI/10:E=(I+1)*PI/10
+78670       GFX LINE INT(X0+S*11*SIN(A)),INT(4+10*(1-COS(A))),INT(X0+S*11*SIN(E)),INT(4+10*(1-COS(E))),D
+78680       GFX LINE INT(X0+S*11*SIN(A)-S),INT(5+10*(1-COS(A))),INT(X0+S*11*SIN(E)-S),INT(5+10*(1-COS(E))),C
+78690     NEXT I
+78700   NEXT SG
+78710   CALL W3K_GRAB(394,64,20)
+78720   ' the seat of the jeans, 64 x 20 (column 0 at his left: seen from behind): the yoke, the middle seam, two back pockets with orange stitching and the arcs on them
+78730   CALL DENIMFILL(64,20)
+78740   GFX LINE 0,5,32,8,D:GFX LINE 32,8,63,5,D:GFX LINE 0,6,32,9,C:GFX LINE 32,9,63,6,C:GFX LINE 32,9,32,19,D
+78750   FOR SG=0 TO 1
+78760     X=8+SG*30
+78770     GFX LINE X,10,X+18,19,C,B:GFX LINE X+1,11,X+17,11,C
+78780     GFX LINE X+2,15,X+9,17,C:GFX LINE X+9,17,X+16,15,C
+78790   NEXT SG
+78800   CALL W3K_GRAB(395,64,20)
+78810 END PROC
+79000 ' ------------------------------------------------------------------------------------------------ shapes with their own picture coordinates (4 texels a unit)
+79010 ' FRUSTUV: the frustum of FRUST (the globals F1X .. FC2Y) with the picture TF over its front (+x) and TB over its back (-x), each FPW x FPH texels stretched over the face,
+79020 ' and the tile TS on the other four faces
+79100 PROC FRUSTUV(O,Z1,Z2,TF,TB,TS)
+79110   LOCAL B,XA,XB,YA,YB,XC,XD,YC,YD,K
+79120   XA=FC1X-F1X:XB=FC1X+F1X:YA=FC1Y-F1Y:YB=FC1Y+F1Y:XC=FC2X-F2X:XD=FC2X+F2X:YC=FC2Y-F2Y:YD=FC2Y+F2Y
+79130   B=M3D("VERTS",O)
+79140   M3D VERTEX O,XB,YA,Z1,0,FPH:M3D VERTEX O,XB,YB,Z1,FPW,FPH:M3D VERTEX O,XD,YD,Z2,FPW,0:M3D VERTEX O,XD,YC,Z2,0,0
+79150   M3D VERTEX O,XA,YB,Z1,0,FPH:M3D VERTEX O,XA,YA,Z1,FPW,FPH:M3D VERTEX O,XC,YC,Z2,FPW,0:M3D VERTEX O,XC,YD,Z2,0,0
+79160   M3D VERTEX O,XB,YB,Z1,XB*4,-Z1*4:M3D VERTEX O,XA,YB,Z1,XA*4,-Z1*4:M3D VERTEX O,XC,YD,Z2,XC*4,-Z2*4:M3D VERTEX O,XD,YD,Z2,XD*4,-Z2*4
+79170   M3D VERTEX O,XA,YA,Z1,XA*4,-Z1*4:M3D VERTEX O,XB,YA,Z1,XB*4,-Z1*4:M3D VERTEX O,XD,YC,Z2,XD*4,-Z2*4:M3D VERTEX O,XC,YC,Z2,XC*4,-Z2*4
+79180   M3D VERTEX O,XA,YA,Z1,XA*4,YA*4:M3D VERTEX O,XB,YA,Z1,XB*4,YA*4:M3D VERTEX O,XB,YB,Z1,XB*4,YB*4:M3D VERTEX O,XA,YB,Z1,XA*4,YB*4
+79190   M3D VERTEX O,XC,YC,Z2,XC*4,YC*4:M3D VERTEX O,XD,YC,Z2,XD*4,YC*4:M3D VERTEX O,XD,YD,Z2,XD*4,YD*4:M3D VERTEX O,XC,YD,Z2,XC*4,YD*4
+79200   M3D QUAD O,B,B+1,B+2,B+3,TF:M3D QUAD O,B+4,B+5,B+6,B+7,TB
+79210   FOR K=2 TO 5:M3D QUAD O,B+K*4,B+K*4+1,B+K*4+2,B+K*4+3,TS:NEXT K
+79220 END PROC
+79300 ' TUBEUV: the rod of TUBE with the picture TBT wrapped round it (each side its own four vertices: across 2 H, along the length) and the two ends
+79310 PROC TUBEUV(O,X1,Y1,Z1,X2,Y2,Z2,H)
+79320   LOCAL AX,AY,AZ,L,LL,PX,PY,PZ,QX,QY,QZ,B,K,S1,T1,S2,T2,W
+79330   AX=X2-X1:AY=Y2-Y1:AZ=Z2-Z1
+79340   L=SQR(AX*AX+AY*AY+AZ*AZ):IF L<0.01 THEN EXIT PROC
+79350   AX=AX/L:AY=AY/L:AZ=AZ/L
+79360   PX=AY:PY=-AX:PZ=0:LL=SQR(PX*PX+PY*PY)
+79370   IF LL<0.001 THEN
+79380     PX=1:PY=0
+79390   ELSE
+79400     PX=PX/LL:PY=PY/LL
+79410   END IF
+79420   QX=AY*PZ-AZ*PY:QY=AZ*PX-AX*PZ:QZ=AX*PY-AY*PX
+79430   B=M3D("VERTS",O):W=H*8:LL=L*4
+79440   FOR K=0 TO 3
+79450     ' the side from the corner K to the corner K + 1 (corners round the rod: (1,1), (-1,1), (-1,-1), (1,-1) times P and Q)
+79460     S1=1:IF K=1 OR K=2 THEN S1=-1
+79470     T1=1:IF K>=2 THEN T1=-1
+79480     S2=1:IF K<=1 THEN S2=-1
+79490     T2=1:IF K=1 OR K=2 THEN T2=-1
+79500     M3D VERTEX O,X1+H*(S1*PX+T1*QX),Y1+H*(S1*PY+T1*QY),Z1+H*(S1*PZ+T1*QZ),K*W,0
+79510     M3D VERTEX O,X1+H*(S2*PX+T2*QX),Y1+H*(S2*PY+T2*QY),Z1+H*(S2*PZ+T2*QZ),K*W+W,0
+79520     M3D VERTEX O,X2+H*(S2*PX+T2*QX),Y2+H*(S2*PY+T2*QY),Z2+H*(S2*PZ+T2*QZ),K*W+W,LL
+79530     M3D VERTEX O,X2+H*(S1*PX+T1*QX),Y2+H*(S1*PY+T1*QY),Z2+H*(S1*PZ+T1*QZ),K*W,LL
+79540     M3D QUAD O,B+K*4,B+K*4+1,B+K*4+2,B+K*4+3,TBT
+79550   NEXT K
+79560   M3D QUAD O,B,B+4,B+8,B+12,TBT:M3D QUAD O,B+3,B+7,B+11,B+15,TBT
+79570 END PROC
+79600 ' BXUV: a box with the tile TX on its faces at 4 texels a unit
+79610 PROC BXUV(O,X1,Y1,Z1,X2,Y2,Z2,TX)
+79620   LOCAL B,K
+79630   B=M3D("VERTS",O)
+79640   M3D VERTEX O,X2,Y1,Z1,Y1*4,-Z1*4:M3D VERTEX O,X2,Y2,Z1,Y2*4,-Z1*4:M3D VERTEX O,X2,Y2,Z2,Y2*4,-Z2*4:M3D VERTEX O,X2,Y1,Z2,Y1*4,-Z2*4
+79650   M3D VERTEX O,X1,Y1,Z1,Y1*4,-Z1*4:M3D VERTEX O,X1,Y2,Z1,Y2*4,-Z1*4:M3D VERTEX O,X1,Y2,Z2,Y2*4,-Z2*4:M3D VERTEX O,X1,Y1,Z2,Y1*4,-Z2*4
+79660   M3D VERTEX O,X1,Y2,Z1,X1*4,-Z1*4:M3D VERTEX O,X2,Y2,Z1,X2*4,-Z1*4:M3D VERTEX O,X2,Y2,Z2,X2*4,-Z2*4:M3D VERTEX O,X1,Y2,Z2,X1*4,-Z2*4
+79670   M3D VERTEX O,X1,Y1,Z1,X1*4,-Z1*4:M3D VERTEX O,X2,Y1,Z1,X2*4,-Z1*4:M3D VERTEX O,X2,Y1,Z2,X2*4,-Z2*4:M3D VERTEX O,X1,Y1,Z2,X1*4,-Z2*4
+79680   M3D VERTEX O,X1,Y1,Z2,X1*4,Y1*4:M3D VERTEX O,X2,Y1,Z2,X2*4,Y1*4:M3D VERTEX O,X2,Y2,Z2,X2*4,Y2*4:M3D VERTEX O,X1,Y2,Z2,X1*4,Y2*4
+79690   M3D VERTEX O,X1,Y1,Z1,X1*4,Y1*4:M3D VERTEX O,X2,Y1,Z1,X2*4,Y1*4:M3D VERTEX O,X2,Y2,Z1,X2*4,Y2*4:M3D VERTEX O,X1,Y2,Z1,X1*4,Y2*4
+79700   FOR K=0 TO 5:M3D QUAD O,B+K*4,B+K*4+1,B+K*4+2,B+K*4+3,TX:NEXT K
+79710 END PROC
+79800 ' a buttoned cuff (the flannel, a little wider than the sleeve) on the lower arm from the elbow K: from the fraction A to B of the way to (X,Y,Z)
+79810 PROC CUFF(O,X,Y,Z,A,B)
+79820   TBT=390:CALL TUBE(O,KX+(X-KX)*A,KY+(Y-KY)*A,KZ+(Z-KZ)*A,KX+(X-KX)*B,KY+(Y-KY)*B,KZ+(Z-KZ)*B,2.05)
+79830 END PROC
