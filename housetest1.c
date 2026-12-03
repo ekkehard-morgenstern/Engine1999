@@ -482,24 +482,34 @@ static bool seg_tri( const double p0[3], const double p1[3], const hvert_t* a, c
 }
 
 static bool see_win( const house_t* h, const hwin_t* w ) {           // the windows that are holes (win_hole of house.c)
-    if ( ( w->kind != 0 && w->kind != 1 ) || w->side > 2 ) { return false; }
+    if ( w->kind == 5 ) { return w->side == 0; }
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 3 || w->side == 4 || w->side == 6 ) { return false; }
     if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
     if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }
     return true;
 }
 
-// the segment through the middle of window w, from a dm outside the wall's outer face to b dm inside it (units)
-static void win_ray( const house_t* h, const hwin_t* w, double a, double b, double p0[3], double p1[3] ) {
-    double z = ( h->flz[w->floor] + ( w->sill + w->head ) / 2 ) * 3.125, c = w->pos * 3.125;
-    if ( w->side == 0 )      { p0[0] = p1[0] = c; p0[1] = -a * 3.125; p1[1] = b * 3.125; }
-    else if ( w->side == 1 ) { p0[0] = p1[0] = c; p0[1] = ( h->dy + a ) * 3.125; p1[1] = ( h->dy - b ) * 3.125; }
-    else                     { p0[1] = p1[1] = c; p0[0] = -a * 3.125; p1[0] = b * 3.125; }
+// the segment through the middle of window w, from a dm outside the wall's outer face to b dm inside it (units); the bay window's outer face is its glass front 9 dm before the wall
+// when front is set
+static void win_ray( const house_t* h, const hwin_t* w, double a, double b, bool front, double p0[3], double p1[3] ) {
+    double z = ( h->flz[w->floor] + ( w->sill + w->head ) / 2 ) * 3.125, c = w->pos * 3.125, pl = 0;
+    int ax = 1, dir = 1;                                                // ax: the axis across the wall (0 x, 1 y), dir: inward
+    switch ( w->side ) {
+        case 0: pl = w->kind == 5 && front ? -9 : 0; if ( w->kind == 5 && front ) { b += 9; } break;
+        case 1: pl = h->dy; dir = -1; break;
+        case 2: ax = 0; break;
+        case 5: ax = 0; pl = h->lx + h->ai + 4; dir = -1; break;
+        case 7: ax = 0; pl = h->exx1 - 4; break;
+        case 8: ax = 0; pl = h->exx2 + 4; dir = -1; break;
+        default: pl = h->dy + h->exy + 4; dir = -1; break;
+    }
+    p0[ax] = ( pl - dir * a ) * 3.125; p1[ax] = ( pl + dir * b ) * 3.125; p0[1 - ax] = p1[1 - ax] = c;
     p0[2] = p1[2] = z;
 }
 
 static void test_glass( void ) {
     house_t h;
-    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0, papered = 0, paper_blocked = 0;
+    int holes = 0, blocked = 0, panes_ok = 0, far_panes = 0, far_backed = 0, ruin_panes = 0, in_blocked = 0, in_holes = 0, papered = 0, paper_blocked = 0, bays = 0, annex = 0;
     hmesh_t dec[2][HOUSE_MAXROOMS];
     for ( int t = 1; t <= 5; ++t ) {
         for ( int s = 1; s <= 30; ++s ) {
@@ -517,7 +527,8 @@ static void test_glass( void ) {
                 if ( !see_win( &h, w ) ) { continue; }
                 double p0[3], p1[3];
                 ++holes;
-                win_ray( &h, w, 2.0, 4.6, p0, p1 );                    // through the outer wall: only the frame picture and the pane
+                if ( w->kind == 5 ) { ++bays; } else if ( w->side >= 4 ) { ++annex; }
+                win_ray( &h, w, 2.0, 4.6, true, p0, p1 );                    // through the outer wall: only the frame picture and the pane
                 int npane = 0;
                 for ( int k = 0; k < m.nt; ++k ) {
                     const htri_t* tr = &m.t[k];
@@ -525,7 +536,7 @@ static void test_glass( void ) {
                     if ( tr->mat == HM_PANE || tr->mat == HM_NONE ) { ++npane; } else if ( tr->mat != HM_GLASS ) { ++blocked; if ( getenv( "HT_DEBUG" ) ) { printf( "blocked: type %d seed %d window %d side %d floor %d kind %d pos %.1f mat %d\n", t, s, i, w->side, w->floor, w->kind, w->pos, tr->mat ); } }
                 }
                 if ( npane >= 1 ) { ++panes_ok; }
-                win_ray( &h, w, -3.0, 6.0, p0, p1 );                   // through the room layer (4 dm inside): only the frame picture
+                win_ray( &h, w, -3.0, 6.0, false, p0, p1 );                   // through the room layer (4 dm inside): only the frame picture
                 for ( int k = 0; k < in.nt; ++k ) {
                     const htri_t* tr = &in.t[k];
                     if ( seg_tri( p0, p1, &in.v[tr->a], &in.v[tr->b], &in.v[tr->c] ) && tr->mat != HM_GLASS ) { ++in_blocked; }
@@ -554,6 +565,8 @@ static void test_glass( void ) {
             }
         }
     }
+    printf( "windows: %d bay windows, %d in the garage / extension walls\n", bays, annex );
+    CHECK( bays > 20 && annex > 20 );
     printf( "windows: %d papered rooms, %d wallpaper hits in a window\n", papered, paper_blocked );
     CHECK( papered > 100 && paper_blocked == 0 );
     printf( "windows: %d holes, %d with a pane, %d blocked outside, %d blocked inside; far level: %d panes, %d dark glass triangles; ruins: %d panes\n", holes, panes_ok, blocked, in_blocked,

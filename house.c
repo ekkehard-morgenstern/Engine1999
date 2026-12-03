@@ -726,10 +726,12 @@ static void wface( mb_t* b, int side, double plane, double a1, double a2, double
 }
 
 // -- windows one can look through (owner, 2026-12-03) -------------------------------------------------------------------------------------------------------------------
-// a window of the main house that is a hole through the walls in the middle level (and in the room layers inside): windows and terrace doors on the south, north and west walls (the east
-// wall's windows are only painted inside, the bay window has its own front, a north window inside the extension of type 5 is not there)
+// a window that is a hole through the walls in the middle level (and in the room layers inside): windows and terrace doors on the south, north and west walls of the main house and on the
+// outer walls of the garage and the extension, and (owner, 2026-12-03: "the large glass windows") the bay window, whose hole in the main wall opens the room to an alcove with a glass
+// front (bay_window); not: the east wall's windows (only painted inside), a north window inside the extension of type 5 (not there)
 static bool win_hole( const house_t* h, const hwin_t* w ) {
-    if ( ( w->kind != 0 && w->kind != 1 ) || w->side > 2 ) { return false; }
+    if ( w->kind == 5 ) { return w->side == 0; }
+    if ( ( w->kind != 0 && w->kind != 1 ) || w->side == 3 || w->side == 4 || w->side == 6 ) { return false; }
     if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { return false; }
     if ( w->side == 2 && fabs( w->pos - h->dy / 2 ) < 4 + w->w / 2 ) { return false; }          // (behind the chimney: painted inside only)
     return true;
@@ -923,8 +925,11 @@ static void openings( mb_t* b ) {
         }
         if ( w->side == 1 && k == 3 ) { continue; }                           // the door into the extension: inside
         if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { continue; }
-        if ( k == 5 ) { continue; }                                            // the bay window has its own front (bay_window)
         double z1 = h->flz[w->floor] + w->sill, z2 = h->flz[w->floor] + w->head;
+        if ( k == 5 ) {                                                         // the bay window has its own front (features); in the middle level the hole into it has a reveal
+            if ( b->level > 0 && win_hole( h, w ) && ( w->floor == 0 || d <= 0.6 ) ) { reveal( b, 0, 0, w->pos - w->w / 2, w->pos + w->w / 2, z1, z2, HM_PLASTER ); }
+            continue;
+        }
         if ( w->side < 4 && wall_top( b, w->side, w->pos ) < z2 ) { continue; }
         if ( w->side >= 4 && d > 0.6 && z2 > 26 && w->floor > 0 ) { continue; }
         double r = hr( b, 600, i );
@@ -1074,13 +1079,13 @@ static void features( mb_t* b ) {
     int mat = hr( b, 190, 1 ) < d * 1.0 ? HM_CHAR : HM_PLASTER;
     if ( h->type == 2 ) {
         double x1 = h->lx, x2 = h->lx + h->ai + 4, y2 = h->ay + 4;
-        wface( b, 0, 0, x1, x2, 0, ha, mat, 0 ); wface( b, 1, y2, x1, x2, 0, ha, mat, 0 ); wface( b, 3, x2, 0, y2, 0, ha, mat, 0 );
+        wface( b, 0, 0, x1, x2, 0, ha, mat, 0 ); wfacecut( b, 6, 1, y2, x1, x2, 0, ha, mat, 0 ); wfacecut( b, 5, 3, x2, 0, y2, 0, ha, mat, 0 );
         if ( d < 0.3 + 0.5 * hr( b, 3000, 1 ) && d < 0.7 ) { hface( b, x1, 0, x2, y2, ha, d > 0.3 && hr( b, 3500, 1 ) < d * 1.5 ? HM_CHAR : HM_CONCRETE, true ); }
         else if ( d >= 0.7 ) { hface( b, x1, 0, x2, y2, h->flz[0], HM_CONCRETE, true ); }
     }
     if ( h->type == 5 ) {
         double x1 = h->exx1 - 4, x2 = h->exx2 + 4, y1 = h->dy, y2 = h->dy + h->exy + 4;
-        wface( b, 2, x1, y1, y2, 0, ha, mat, 0 ); wface( b, 3, x2, y1, y2, 0, ha, mat, 0 ); wface( b, 1, y2, x1, x2, 0, ha, mat, 0 );
+        wfacecut( b, 7, 2, x1, y1, y2, 0, ha, mat, 0 ); wfacecut( b, 8, 3, x2, y1, y2, 0, ha, mat, 0 ); wfacecut( b, 9, 1, y2, x1, x2, 0, ha, mat, 0 );
         if ( d < 0.3 + 0.5 * hr( b, 3000, 2 ) && d < 0.7 ) { hface( b, x1, y1, x2, y2, ha, d > 0.3 && hr( b, 3500, 2 ) < d * 1.5 ? HM_CHAR : HM_CONCRETE, true ); }
         else if ( d >= 0.7 ) { hface( b, x1, y1, x2, y2, h->flz[0], HM_CONCRETE, true ); }
         // the bay window: two storeys in front of the west front room, cheeks, a glass front, a flat roof
@@ -1092,6 +1097,18 @@ static void features( mb_t* b ) {
             wface( b, 0, -9, bx1 - 1.5, bx2 + 1.5, z1, h->flz[f] + 3, mat, 0 );
             wface( b, 0, -9, bx1 - 1.5, bx2 + 1.5, h->flz[f] + 22, z2, mat, 0 );
             bool whole = d < 0.3 + 0.5 * hr( b, 180, f ) && d < 0.7;
+            const hwin_t* bw = 0;
+            for ( int i = 0; i < h->nwin; ++i ) { if ( h->win[i].kind == 5 && h->win[i].floor == f ) { bw = &h->win[i]; } }
+            if ( b->level > 0 && bw != 0 && win_hole( h, bw ) ) {                // one looks through (owner, 2026-12-03): the pane, the frame picture, the alcove inside (floor, ceiling,
+                double zf = h->flz[f], zc = zf + bw->head;                       // cheeks, the parapet; the main wall has the hole, openings() its reveal)
+                wface( b, 0, -9, bx1, bx2, zf + 3, zf + 22, whole && b->stage < 3 ? HM_PANE : HM_NONE, -1.0 );
+                if ( whole ) { b->glasshole = true; wface( b, 0, -9, bx1, bx2, zf + 3, zf + 22, HM_GLASS, 0.2 ); b->glasshole = false; }
+                hface( b, bx1, -7.5, bx2, 0, zf, HM_WOOD, true );
+                hface( b, bx1, -7.5, bx2, 0, zc, HM_PLASTER, false );
+                wface( b, 3, bx1, -7.5, 0, zf, zc, HM_PLASTER, 0 ); wface( b, 2, bx2, -7.5, 0, zf, zc, HM_PLASTER, 0 );
+                wface( b, 1, -7.5, bx1, bx2, zf, zf + 3, HM_PLASTER, 0 );
+                continue;
+            }
             wface( b, 0, -9, bx1, bx2, h->flz[f] + 3, h->flz[f] + 22, whole ? HM_GLASS : HM_CHAR, 0.2 );
         }
         if ( d < 0.5 + 0.3 * hr( b, 181, 0 ) && d < 0.7 ) { hface( b, bx1 - 2.5, -10.5, bx2 + 2.5, 0.5, fl1 + 28.6, hr( b, 182, 0 ) < d * 1.5 ? HM_CHAR : HM_ROOF, true ); }
@@ -1216,11 +1233,12 @@ static int iholes( const house_t* h, int f, int axis, double pl, double a1, doub
 }
 
 // the window of floor f that is a hole in the room layer (axis, plane), when there is one at i (win_hole; the layers 4 dm inside the south, north and west walls)
+static int win_side( const house_t* h, const hwin_t* w, double* plane );
 static bool iwinhole( const house_t* h, const hwin_t* w, int f, int axis, double pl ) {
     if ( w->floor != f || !win_hole( h, w ) ) { return false; }
-    if ( w->side == 0 ) { return axis == 1 && fabs( pl - HOUSE_TW ) < 1.3; }                    // (1.3: the wallpaper lies on the room's edge, as win_in_room)
-    if ( w->side == 1 ) { return axis == 1 && fabs( pl - ( h->dy - HOUSE_TW ) ) < 1.3; }
-    return axis == 0 && fabs( pl - HOUSE_TW ) < 1.3;
+    double wp;
+    int sd = win_side( h, w, &wp );                                                             // (the plane of the room layer of the window's wall)
+    return sd >= 0 && axis == ( sd < 2 ? 1 : 0 ) && fabs( pl - wp ) < 1.3;                      // (1.3: the wallpaper lies on the room's edge, as win_in_room)
 }
 
 // the holes of a wall layer: the doorways (z1 - 1 .. z1 + 21) and the windows one looks through; the count (at most 24)
@@ -1750,6 +1768,7 @@ static void iwindows( mb_t* b, int f ) {
         }
         if ( w->side == 1 && h->type == 5 && w->pos + w->w / 2 > h->exx1 - 4 && w->pos - w->w / 2 < h->exx2 + 4 ) { continue; }
         double z1 = h->flz[f] + w->sill, z2 = h->flz[f] + w->head, c1 = w->pos - w->w / 2, c2 = w->pos + w->w / 2;
+        if ( w->kind == 5 && win_hole( h, w ) ) { continue; }                  // (the bay window: an open alcove, its glass is in the outside mesh)
         if ( win_hole( h, w ) ) {                                              // a hole in the layer (ilayer): the frame picture over it and a rim round it (owner, 2026-12-03)
             wface( b, side, plane, c1 - 0.8, c1, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 ); wface( b, side, plane, c2, c2 + 0.8, z1 - 0.8, z2 + 0.8, HM_FRAME, -0.15 );
             wface( b, side, plane, c1, c2, z1 - 0.8, z1, HM_FRAME, -0.15 ); wface( b, side, plane, c1, c2, z2, z2 + 0.8, HM_FRAME, -0.15 );
