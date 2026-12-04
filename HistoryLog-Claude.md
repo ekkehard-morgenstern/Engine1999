@@ -13,6 +13,14 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
+- **The bicycle after the owner's sheet of a 1980s touring bicycle, a one-legged kickstand (2026-12-04, owner: "In residue/image_ddc31ca0.jpg, there is an AI generated image of a 1980ies bicycle ... Do you see any way we could improve our in-game bicycle?"; then "Go ahead with 1 to 4, except it's a one-legged kickstand; also, this would change the bike's behavior when John exits the bike in a resting position: The kickstand would be deployed and the bike would tilt a bit, but it would not fall over.")**
+  - `demos/1987.bas`, section 80000 (new): `MKBIKEPICS` / `MKCHAINRING` (pictures 396: the wheel with tread, tan wall, rim, 18 spokes a side laced across, hub, two amber reflectors; 397: the chainring), `PICDISC` (a turning picture quad), `WHEEL` (two discs a wheel, the far one mirrored), `FENDER`, `CYLX`, `VX3` / `VXUV` (vertices through the tilt), `BKFRAME` (thinner dark red tubes, level top tube, paired stays, saddle on springs, pump, carrier with the tail lamp, sprockets, derailleur, chain, the kickstand, the rear fender), `BKFRONT` (crown and two fork blades, swept-back bars, grips, levers, bell, headlamp, bottle dynamo, the front fender), `BKREAR` (wheel, chainring, cranks, pedals with amber reflectors). `BIKEFRAME` / `BIKEFRONT` / `BIKEREAR` / `BIKEFR` call them; `SPOKES` / `SPV` removed; `RING` thinner (half width 0.7); objects 512 .. 514 masked (flag 29); `TUBE` does the tilt itself (was a `PXV` call per vertex: 2.6 -> 2.1 ms a tilted build). Lenses 515 / 516 and `M3D LAMP 0` / `1` at the new lamps; John's grips `GXL` -4.6, `GYL` 9.9.
+  - Kickstand: `BST` 7 (`BIKEFALL` 20645; getting off at rest, slower than 20, line 31535: the stand comes down in 0.35 s, `KSA`, the lean goes from the foot's `FDL` to `KSL` 0.14 to the left); getting on from it folds the stand (`KSA0`); `WLOAD` puts the bicycle on its stand, `player.dat` line 9 the heading `BH` (older files load as before); play command `bike x y h stand`.
+  - Falling: a fallen bicycle used to lie at 90 degrees with the front turned 55 degrees (half of the front wheel in the ground) and was lifted by its grip (about 25 cm up); now it falls until the grip or the pedal on that side touches (`FN BKLMAX`, line 18210), the cranks turn so that pedal comes up, the front turns 20 degrees up (`BSTR=-BLS*20`), `BUILDLEAN` lifts it only for the grips, the pedals and the front wheel.
+  - Play command `bbench n` (the tilted bicycle and the turning wheels n times, ms a build); `state` prints `ksa` and `bln`. `game1987test.sh` test 33 (on the stand and staying, folded when taken, a rolling dismount falls and lies at 60 .. 75 degrees).
+  - Docs: `docs/1987.md` ("The bicycle after the owner's sheets", line map rows 78000 .. 80000, object table, the falling states, play commands), `man/engine1999-1987.6` (the kickstand), palette tables regenerated (no new entries), roadmap item 92 "Bicycle", `SESSION.md`.
+  - Checked: Xvfb screenshots (side, front, back, three-quarter, riding, on the stand, fallen); `bbench 300` (two runs each, the old program from the backup with the same command added): tilted 2.04 / 2.15 ms against 1.03 / 1.14, wheels 0.09 against 0.07; backup `pre-bike`, `bike-kickstand`; `game1987test.sh` EXIT 0 (with test 33), `palette1987.py --check`.
+
 ## Log
 
 ### 7a6cb67 — 2026-10-17 13:32:27 +0200 — "Introduced Claude to the project"
@@ -2819,3 +2827,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 - Play command `jbench n pose` (times n builds of the body); the loading screen's drone is hidden in a play run in the window (`LOADEND` after `NEWGAME`).
 - Docs: `docs/1987.md` (new bullet, `jbench`, palette tables regenerated: no new entries, blue 1 now used), roadmap item 92 "Figure", `SESSION.md`.
 - Checked: Xvfb screenshots front / side / back standing and riding against the owner's sheets; `jbench 3000` (two runs): walking 0.83 / 1.09 ms a build (0.69 / 0.91 before), riding 0.61 / 0.71 (0.51 / 0.59), lying 0.36 / 0.41 (0.22 / 0.26); `palette1987.py --check`; `game1987test.sh` EXIT 0.
+
+### 6cdc6e4 — 2026-12-04 00:30:28 +0100 — "Claude historylog / session file update"
+2 files, +15/-9.
+- Bookkeeping only: the entry of `d9ba7a9` moved into the Log, `SESSION.md` commit mark.

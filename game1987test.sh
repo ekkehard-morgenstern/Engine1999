@@ -968,6 +968,20 @@ if [ "$(val hdoor 1 k2)" = "4" ] && [ -n "$u2" ]; then
 else
     echo "FAILED: the garage test found no garage door ('$(val hdoor 1 k2)')"; fail=$((fail+1))
 fi
+# 33. the kickstand (owner, 2026-12-04): got off at rest, the bicycle goes onto its stand (state 7, the stand down, a lean of 0.14 to the left) and stays there; E takes it again
+# (the stand folds); got off while rolling it still rolls on, falls and lies, now on its grip or pedal (60 .. 75 degrees), not at 90 degrees
+printf 'bike 400 -214 0\ngoto 400 -184 270\nuse\nwait 1.5\nuse\nwait 0.6\nstate\nwait 6\nstate\nuse\nwait 1\nstate\nf 1\nwait 3\nf 0\nuse\nwait 8\nstate\nquit\n' > $T/play
+run
+expect "kickstand: got off at rest, the bicycle is on its stand" "$(val state 1 bst)" 7 7
+expect "kickstand: ... the stand is down" "$(val state 1 ksa)" 100 100
+expect "kickstand: ... and it leans a little to the left" "$(val state 1 bln)" 13 15
+expect "kickstand: 6 s later it still stands" "$(val state 2 bst)" 7 7
+expect "kickstand: E takes it again (riding)" "$(val state 3 mode)" 1 1
+expect "kickstand: ... the stand is folded" "$(val state 3 ksa)" 0 0
+expect "kickstand: got off while rolling, it falls and lies" "$(val state 4 bst)" 5 5
+expect "kickstand: ... on its grip or pedal, not flat" "$(val state 4 bln)" -131 131
+if [ "$(val state 4 bln)" -gt -100 ] 2>/dev/null && [ "$(val state 4 bln)" -lt 100 ]; then echo "FAILED: kickstand: the fallen bicycle lies too steep ($(val state 4 bln))"; fail=$((fail+1)); fi
+if grep -q '^Error\|^?' $T/out; then echo "FAILED: the kickstand run stopped with: $(grep '^Error\|^?' $T/out)"; fail=$((fail+1)); fi
 rm -rf "$W" "$W2" 2>/dev/null
 if [ $fail -ne 0 ]; then echo "$fail failure(s)"; fi
 exit $fail

@@ -230,7 +230,7 @@
 5620   CALL MKROCK:CALL MKWATER:CALL W3K_BRICK(326,1):CALL MKTAR
 5630   CALL MKPLASTER(361,13,12):CALL MKPLASTER(362,3,13):CALL MKPLASTER(363,8,12):CALL MKPLASTER(364,14,12):CALL MKPLASTER(365,5,12):CALL MKPLASTER(366,0,13)
 5635   CALL INDOORTEX
-5637   CALL MKCLOTHES
+5637   CALL MKCLOTHES:CALL MKBIKEPICS
 5640   M3D SKY 311
 5645   CALL STARLOAD
 5650 END PROC
@@ -297,7 +297,12 @@
 6990     ELSE
 7000       VX=X2+H*SA*PX+H*SB*QX:VY=Y2+H*SA*PY+H*SB*QY:VZ=Z2+H*SA*PZ+H*SB*QZ
 7010     END IF
-7020     IF XON THEN CALL PXV(O,VX,VY,VZ) ELSE M3D VERTEX O,VX,VY,VZ
+7020     IF XON THEN
+7022       IF XFR THEN AX=12+VX*XFC-VY*XFS:VY=VX*XFS+VY*XFC:VX=AX
+7024       M3D VERTEX O,VX,VY*XRC+VZ*XRS,VZ*XRC-VY*XRS+XLF
+7026     ELSE
+7028       M3D VERTEX O,VX,VY,VZ
+7029     END IF
 7030   NEXT I
 7040   M3D QUAD O,B,B+1,B+5,B+4,TBT
 7050   M3D QUAD O,B+1,B+3,B+7,B+5,TBT
@@ -319,32 +324,14 @@
 7430   M3D VERTEX O,X,Y1,Z1,0,95:M3D VERTEX O,X,Y2,Z1,63,95:M3D VERTEX O,X,Y2,Z2,63,0:M3D VERTEX O,X,Y1,Z2,0,0
 7440   M3D QUAD O,B,B+1,B+2,B+3,TX
 7450 END PROC
-7500 ' a ring (tyre) of 12 rods in the plane y = CY
+7500 ' a ring (tyre) of 12 rods in the plane y = CY, half width 0.7
 7600 PROC RING(O,CX,CY,CZ,R)
 7610   LOCAL I,A1,A2
 7620   FOR I=0 TO 11
 7630     A1=I*PI/6:A2=(I+1)*PI/6
-7640     CALL TUBE(O,CX+R*COS(A1),CY,CZ+R*SIN(A1),CX+R*COS(A2),CY,CZ+R*SIN(A2),1.4)
+7640     CALL TUBE(O,CX+R*COS(A1),CY,CZ+R*SIN(A1),CX+R*COS(A2),CY,CZ+R*SIN(A2),0.7)
 7650   NEXT I
 7660 END PROC
-7700 ' a vertex of a spoke ribbon (in the plane y = 0), through the tilt while XON is set
-7800 PROC SPV(O,X,Z)
-7810   IF XON THEN CALL PXV(O,X,0,Z) ELSE M3D VERTEX O,X,0,Z
-7820 END PROC
-7900 ' spokes: three ribbons through the hub, turned by ANG (radians); they are rebuilt each frame, so the wheel seems to turn
-8000 PROC SPOKES(O,CX,CZ,ANG)
-8010   LOCAL I,A,B,DX,DZ,TX,TZ,R
-8020   R=9.6
-8030   FOR I=0 TO 2
-8040     A=ANG+I*PI/3
-8050     DX=COS(A):DZ=SIN(A):TX=-DZ*0.7:TZ=DX*0.7
-8060     B=M3D("VERTS",O)
-8070     CALL SPV(O,CX-R*DX-TX,CZ-R*DZ-TZ):CALL SPV(O,CX+R*DX-TX,CZ+R*DZ-TZ)
-8080     CALL SPV(O,CX+R*DX+TX,CZ+R*DZ+TZ):CALL SPV(O,CX-R*DX+TX,CZ-R*DZ+TZ)
-8090     M3D QUAD O,B,B+1,B+2,B+3,TBT
-8100   NEXT I
-8110   CALL BX(O,CX-1.2,-1.6,CZ-1.2,CX+1.2,1.6,CZ+1.2,FN CC(0,11))
-8120 END PROC
 9000 ' ------------------------------------------------------------------------------------------------ the terrain, the roads
 9010 ' ------------------------------------------------------------------------------------------------ the world in chunks (roadmap item 95, step 1: a prototype)
 9020 ' The ground is cut into square chunks of 900 units (9 x 9 cells of 100). Only the chunks round John exist (7 x 7: 3 in every direction, so the nearest hole is more than 2700
@@ -767,69 +754,39 @@
 18000 ' ------------------------------------------------------------------------------------------------ the bicycle
 18010 ' the bicycle: the frame (x forward, y left, z up, the origin on the ground halfway between the axles) and the front (fork, stem, handlebar and wheel, turning about the
 18020 ' steering axis; origin: on the ground below it, 12 in front of the frame's origin) are procedures of an object O, so that they can be built upright (objects 510 and 511) and
-18030 ' tilted by the transform of BUILDLEAN into one object (514) while the bicycle leans against a wall, falls, slides or lies
+18030 ' tilted by the transform of BUILDLEAN into one object (514) while the bicycle leans against a wall, falls, slides, lies or stands on its kickstand; the parts are in section 80000
 18100 PROC BIKEFRAME(O)
-18110   TBT=FN CC(1,9)
-18120   CALL TUBE(O,-2,0,9,-8,0,25,1.3)
-18130   CALL TUBE(O,-8,0,24,12,0,26,1.2)
-18140   CALL TUBE(O,-2,0,9,12,0,22,1.3)
-18150   CALL TUBE(O,12,0,21,12,0,29,1.6)
-18160   CALL TUBE(O,-2,0,9,-17,0,11,0.8)
-18170   CALL TUBE(O,-8,0,24,-17,0,11,0.8)
-18180   TBT=FN CC(0,6)
-18190   CALL TUBE(O,-8,0,25,-9,0,30,0.9)
-18200   CALL BX(O,-14,-2.6,29.4,-4,2.6,31,FN CC(12,4))
-18210   CALL BX(O,-18,-1,0,-16,1,2,FN CC(0,3))
-18220   TBT=FN CC(0,2)
-18230   CALL RING(O,-17,0,11,10.5)
-18240   CALL BX(O,-18.5,-3,15,-15.5,3,16.5,FN CC(0,4))
-18245   CALL BX(O,-16.2,-2,28,-14,2,32,FN CC(0,3))
-18250 END PROC
+18110   CALL BKFRAME(O)
+18120 END PROC
+18200 ' how far the bicycle falls (radians): until the grip or the pedal on the side it falls to (BLS) touches the ground (the front turned by BSTR, the cranks at CA)
+18210 FUNC BKLMAX(D)
+18220   LOCAL S,C,YG,PZ
+18230   S=SIN(BSTR*PI/180):C=COS(BSTR*PI/180):YG=10.4*C-BLS*6.4*S
+18240   PZ=8.4+5.5*SIN(-CA):IF BLS<0 THEN PZ=8.4+5.5*SIN(-CA-PI)
+18250   RETURN MIN(ATN(31.7/MAX(1,YG)),ATN(MAX(0.5,PZ)/6.6))
+18260 END FUNC
 18300 PROC BIKEFRONT(O)
-18310   TBT=FN CC(0,9)
-18320   CALL TUBE(O,0,0,26,6,0,11,0.8)
-18330   CALL TUBE(O,0,0,26,-1,0,31,0.9)
-18340   CALL TUBE(O,-2,-10,31,-2,10,31,0.8)
-18350   TBT=FN CC(0,2)
-18360   CALL RING(O,6,0,11,10.5)
-18370   CALL BX(O,-3.5,-12,29.8,-0.5,-8,32.2,FN CC(0,1)):CALL BX(O,-3.5,8,29.8,-0.5,12,32.2,FN CC(0,1))
-18380   CALL BX(O,3,-1,36,5,1,38,FN CC(3,14))
-18385   CALL BX(O,0.5,-2.8,23.2,4,2.8,28.8,FN CC(0,3))
-18390 END PROC
+18310   CALL BKFRONT(O)
+18320 END PROC
 18400 PROC BUILDBIKE
 18410   M3D OBJECT 510,28,235:CALL BIKEFRAME(510)
 18420   M3D OBJECT 511,28,235:CALL BIKEFRONT(511)
-18430   M3D OBJECT 512,28,235
-18440   M3D OBJECT 513,28,235
-18450   M3D OBJECT 514,28,235:M3D OBJSHOW 514,0
+18430   M3D OBJECT 512,29,235
+18440   M3D OBJECT 513,29,235
+18450   M3D OBJECT 514,29,235:M3D OBJSHOW 514,0
 18460   M3D OBJECT 530,30,235:CALL BX(530,-9,-8,0,9,8,0.3,FN CC(0,0))
 18470   M3D OBJECT 531,30,235:CALL BX(531,-27,-6,0,27,6,0.3,FN CC(0,0))
 18475   CALL BUILDLENS
 18480   M3D OBJPOS 510,0,0,0,0:M3D OBJPOS 511,12,0,0,0:M3D OBJPOS 512,0,0,0,0:M3D OBJPOS 513,12,0,0,0
 18490 END PROC
-18500 ' the parts of the bicycle that are built again each frame: the rear wheel's spokes with the cranks and pedals (object O in the frame's coordinates) ...
+18500 ' the parts of the bicycle that are built again each frame: the rear wheel with the chainring, the cranks and the pedals (object O in the frame's coordinates) ...
 18600 PROC BIKEREAR(O)
-18610   LOCAL A,PX,PZ,Q
-18620   TBT=FN CC(0,11)
-18630   CALL SPOKES(O,-17,11,-WA)
-18640   TBT=FN CC(0,10)
-18650   FOR Q=0 TO 1
-18660     A=-(CA+Q*PI)
-18670     PX=-2+5.5*COS(A):PZ=9+5.5*SIN(A)
-18680     IF Q=0 THEN
-18690       CALL TUBE(O,-2,3.5,9,PX,3.5,PZ,0.7)
-18700       CALL BX(O,PX-3,3.6,PZ-0.7,PX+3,7.6,PZ+0.7,FN CC(0,3))
-18710     ELSE
-18720       CALL TUBE(O,-2,-3.5,9,PX,-3.5,PZ,0.7)
-18730       CALL BX(O,PX-3,-7.6,PZ-0.7,PX+3,-3.6,PZ+0.7,FN CC(0,3))
-18740     END IF
-18750   NEXT Q
-18760 END PROC
+18610   CALL BKREAR(O)
+18620 END PROC
 18800 ' ... and the front wheel's spokes (in the front's coordinates)
 18900 PROC BIKEFR(O)
-18910   TBT=FN CC(0,10)
-18920   CALL SPOKES(O,6,11,-WA)
-18930 END PROC
+18910   CALL WHEEL(O,6,11,-WA)
+18920 END PROC
 19000 ' places the bicycle's objects at its position and heading (upright: the objects 510 .. 513, the spokes and the pedals are built again each frame; leaning, falling,
 19010 ' sliding or lying: the one tilted object 514, see PLACELEAN)
 19100 PROC PLACEBIKE
@@ -848,8 +805,8 @@
 19220   ' the spokes and the pedals depend on the wheel angle WA and the crank angle CA only: a bicycle that stands still keeps its meshes
 19230   IF WA<>PWA OR CA<>PCA THEN
 19240     PWA=WA:PCA=CA:CNB=CNB+1
-19250     M3D OBJECT 512,28,235:CALL BIKEREAR(512)
-19260     M3D OBJECT 513,28,235:CALL BIKEFR(513)
+19250     M3D OBJECT 512,29,235:CALL BIKEREAR(512)
+19260     M3D OBJECT 513,29,235:CALL BIKEFR(513)
 19270   END IF
 19280   M3D OBJPOS 512,BX,BY,BZ,BH
 19290   M3D OBJPOS 511,FX,FY,BZ,BH+BSA
@@ -876,11 +833,14 @@
 19780 END PROC
 19800 ' the whole bicycle in one object (514), rolled by the lean LA (radians) with the front wheel turned by SD degrees
 19900 PROC BUILDLEAN(LA,SD)
-19910   LOCAL Y1,Y2
+19910   LOCAL Y1,Y2,P0,P1,ZC
 19920   XRS=SIN(LA):XRC=COS(LA):XFS=SIN(SD*PI/180):XFC=COS(SD*PI/180)
-19930   Y1=-2*XFS+12*XFC:Y2=-2*XFS-12*XFC
-19940   XLF=-MIN(0,MIN(31*XRC-Y1*XRS,MIN(31*XRC-Y2*XRS,-1.4*ABS(XRS))))
-19950   M3D OBJECT 514,28,235
+19930   Y1=-6.4*XFS+10.4*XFC:Y2=-6.4*XFS-10.4*XFC
+19932   ' lifted so that nothing is in the ground: the grips, the tyres, the pedals' outer ends (6.6 out, 0.6 below the axle) and the front wheel's lowest point
+19934   P0=(8.4+5.5*SIN(-CA))*XRC-6.6*XRS:P1=(8.4+5.5*SIN(-CA-PI))*XRC+6.6*XRS
+19936   ZC=11*XRC-6*XFS*XRS-11*SQR(XFS*XFS*XRS*XRS+XRC*XRC)-0.7*ABS(XFC*XRS)
+19940   XLF=-MIN(0,MIN(MIN(31.7*XRC-Y1*XRS,MIN(31.7*XRC-Y2*XRS,-0.7*ABS(XRS))),MIN(ZC,MIN(P0,P1))))
+19950   M3D OBJECT 514,29,235
 19960   XON=-1:XFR=0
 19970   CALL BIKEFRAME(514):CALL BIKEREAR(514)
 19980   XFR=-1
@@ -897,7 +857,8 @@
 20170   M3D OBJPOS 514,BX,BY,BZ,BH
 20180 END PROC
 20200 ' a bicycle cannot stand by itself. BST: 0 upright (ridden, or rolling on without a rider for WFALL seconds), 1 leaning against the house (the start), 3 falling over (the lean BLN
-20210 ' grows to 90 degrees, to the side BLS), 4 sliding on its side and turning (BYW) while it slows down (WSLIDE), 5 lying, 6 being picked up (E: the lean goes back to 0 in the time of getting on).
+20210 ' grows to 90 degrees, to the side BLS), 4 sliding on its side and turning (BYW) while it slows down (WSLIDE), 5 lying, 6 being picked up (E: the lean goes back to 0 in the time of getting on),
+20215 ' 7 on its kickstand (owner, 2026-12-04: John got off at rest; the stand comes down in 0.35 s, KSA 0 .. 1, and the bicycle leans from KLN0 to KSL to the left; it does not fall over).
 20220 ' A slide goes straight on in the direction BSD while the bicycle turns about itself.
 20300 PROC BIKEFALL(DT)
 20310   LOCAL A
@@ -912,14 +873,16 @@
 20400       BRT=BRT+DT
 20410       IF BRT>=WFALL THEN
 20420         BST=3:BLN=0:BLW=0.4:BLS=1:IF (INT(BX+BY) AND 1)<>0 THEN BLS=-1
-20430         BSTR=BLS*55:BDR=-1
+20430         BSTR=-BLS*20:BDR=-1
 20440       END IF
 20450     END IF
 20460   END IF
 20470   IF BST=3 THEN
 20480     BLW=BLW+9*DT:BLN=BLN+BLW*DT
-20490     IF BLN>=1.5708 THEN
-20500       BLN=1.5708:BST=4:BSD=BH:BDR=-1
+20485     ' the cranks turn as it falls, so that the pedal on the lower side comes up (CA towards -BLS * 90 degrees)
+20486     A=-BLS*PI/2-CA:A=A-2*PI*INT(A/(2*PI)+0.5):CA=CA+A*MIN(1,8*DT)
+20490     IF BLN>=FN BKLMAX(0) THEN
+20500       BLN=FN BKLMAX(0):BST=4:BSD=BH:BDR=-1
 20510       A=BX-JX:IF A*A+(BY-JY)*(BY-JY)<490000 THEN CALL SND(4)
 20520     END IF
 20530   END IF
@@ -931,10 +894,11 @@
 20590     IF ABS(BV)<1 THEN BV=0:BYW=0:BST=5
 20600   END IF
 20610   IF BST=6 THEN
-20620     A=MIN(1,MT/0.45):BLN=BLN0*(1-A):BSTR=BSTR0*(1-A)
-20630     IF A>=1 THEN BST=0:BRT=0:BLN=0
+20620     A=MIN(1,MT/0.45):BLN=BLN0*(1-A):BSTR=BSTR0*(1-A):KSA=KSA0*(1-MIN(1,A*2))
+20630     IF A>=1 THEN BST=0:BRT=0:BLN=0:KSA=0
 20640   END IF
-20650   IF BST=1 OR BST=5 OR BST=6 THEN BV=0
+20645   IF BST=7 AND KSA<1 THEN KSA=MIN(1,KSA+DT/0.35):A=KSA*KSA*(3-2*KSA):BLN=KLN0+(KSL-KLN0)*A:BDR=-1
+20650   IF BST=1 OR BST=5 OR BST=6 OR BST=7 THEN BV=0
 20660 END PROC
 20700 ' a bicycle cannot stand by itself (owner, 2026-11-27): when John has come to a standstill on it (not pedalling, not rolling) he puts a foot on the ground, on the side he was steering
 20710 ' to (right by default), and the bicycle leans that way. FD 0 .. 1 is how far the foot is down (it takes 0.3 s), FDS the side (+1 left, -1 right), FDL the lean in radians; the
@@ -1072,7 +1036,7 @@
 22239         CALL LIMB(520,HIPX,SG*3.8+FSY,HIPZ,PX-0.5,SG*5.6,PZ+4.2,14.8)
 22240         CALL SHOE(520,PX-3.5,SG*5.6,PZ+0.8)
 22241       END IF
-22250       GXL=-2:GYL=SG*10
+22250       GXL=-4.6:GYL=SG*9.9
 22260       GX=12+GXL*COS(BSA*PI/180)-GYL*SIN(BSA*PI/180)-12:GY=GXL*SIN(BSA*PI/180)+GYL*COS(BSA*PI/180)
 22270       PLX0=-0.4:PLY0=SG*0.9:PLZ0=-0.3:LH=2.3:TBT=390:TBU=390
 22275       ' the handlebar is rolled with the bicycle: a grip moves sideways and down on the other side
@@ -1660,9 +1624,9 @@
 31344     IF NI>=0 THEN IF NEAR=0 OR (ITX(NI)-JX)*(ITX(NI)-JX)+(ITY(NI)-JY)*(ITY(NI)-JY)<DX*DX+DY*DY THEN NIP=-1
 31345     IF KU<>0 AND NIP<>0 AND NI>=0 THEN CALL PICKUP:KU=0:NIP=0
 31346     IF KU<>0 AND HEN<>0 THEN CALL HOUSEUSE
-31350     IF KU<>0 AND NEAR AND (BST=0 OR BST=1 OR BST=5) THEN
+31350     IF KU<>0 AND NEAR AND (BST=0 OR BST=1 OR BST=5 OR BST=7) THEN
 31360       MODE=2:MT=0:MFX=JX:MFY=JY:MFZ=JZ:CALL SND(2)
-31370       IF BST>0 THEN BST=6:BLN0=BLN:BSTR0=BSTR
+31370       IF BST>0 THEN BST=6:BLN0=BLN*BLS:BLS=1:BSTR0=BSTR:KSA0=KSA
 31380     END IF
 31390   END IF
 31400   IF MODE=2 THEN
@@ -1679,6 +1643,7 @@
 31510     M3D THINGPOS 0,JX,JY,JZ
 31520     IF KU<>0 THEN
 31530       MODE=3:MT=0:MFX=BX:MFY=BY:MFZ=BZ
+31535       IF ABS(BV)<20 THEN BST=7:BV=0:KSA=0:BLS=1:BLN=FDL:KLN0=FDL:BSTR=BSA:BDR=-1
 31540       DX=-SIN(BH*PI/180)*38:DY=COS(BH*PI/180)*38
 31550       M3D THINGPOS 0,BX,BY,BZ:M3D THINGMOVE 0,DX,DY
 31560       MGX=M3D("TX",0):MGY=M3D("TY",0):MGZ=M3D("TZ",0)
@@ -1832,7 +1797,7 @@
 34110   JX=0:JY=-172:JH=270:JV=0:CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY)
 34120   BX=130:BY=-214:BH=0:BV=0:BS=0:BSA=0:BZ=FN FLR(BX,BY):WA=0:CA=0:ST=1
 34130   ' the bicycle leans against the south fence of the yard, on the outside, east of the gate, the handlebar turned towards the fence (bike state 1, see BIKEFALL)
-34140   BST=1:BLN=0.35:BLS=1:BSTR=50:BRT=0:BYW=0:BSD=0:BDR=-1:BVIS=-1:BLW=0:BLN0=0:BSTR0=0:IF NOT NOLOAD THEN CALL WLOAD
+34140   BST=1:BLN=0.35:BLS=1:BSTR=50:BRT=0:BYW=0:BSD=0:BDR=-1:BVIS=-1:BLW=0:BLN0=0:BSTR0=0:KSA=0:KSA0=0:KLN0=0:IF NOT NOLOAD THEN CALL WLOAD
 34150   M3D THINGPOS 0,JX,JY,JZ:M3D THINGPOS 1,BX,BY,BZ
 34160   CMINIT=0:CMB=0:CMT=0:CMIDLE=0:CMNEXT=7:CMHOLD=0:CMAZ=0:CMEL=0:CMIN=0:CMLASTB=0:CMPC=-1:DWI=0:ZOI=0:CDI=0:CZI=0:CZM=0:CLP=0:NSL=0:MODE=0:BL=0:UT=0:PROT=0:CMF=0:MT=0:PH=0:KTS=0:KFA=0:KFD=0:KRA=0:KSH=0:KLT=0:EXH=0:ST=1:STD=0:TK=0:CYW=JH:CO=0:CP=0:KU=0:UL=0:BL=0:NEAR=0:MSGT=0:MB=0
 34170   CALL SAY("WALK WITH W A S D. THE BICYCLE LEANS AGAINST THE FENCE OUTSIDE THE GATE, TO THE EAST: STAND NEAR IT AND PRESS E.")
@@ -1997,6 +1962,7 @@
 36560     END IF
 36570     IF C$="bike" THEN
 36580       BX=VAL(W$(1)):BY=VAL(W$(2)):BH=VAL(W$(3)):BZ=FN FLR(BX,BY):BV=0:BST=0:BRT=0:BLN=0:BDR=-1:M3D THINGPOS 1,BX,BY,BZ
+36585       IF W$(4)="stand" THEN BST=7:KSA=1:BLS=1:BLN=KSL:KLN0=KSL:BSTR=0
 36590     END IF
 36600     IF C$="wait" THEN
 36610       N=INT(VAL(W$(1))*60)
@@ -2019,7 +1985,7 @@
 36780     IF C$="chunks" THEN CALL CHUNKSTAT(JX,JY)
 36790     IF C$="sweep" THEN CALL SWEEPCAM(VAL(W$(1)),VAL(W$(2)))
 36800     IF C$="state" THEN
-36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS;" shlt=";SHLT;" cmr=";INT(CMRL);" cws=";CWS;" svol=";INT(SVOL*100);" bmo=";BMO
+36810       PRINT "state mode=";MODE;" bl=";INT(BL*100);" ut=";INT(UT);" jx=";INT(JX);" jy=";INT(JY);" jz=";INT(JZ+0.5);" jh=";INT(JH);" jv=";INT(JV);" bst=";BST;" nj=";CNJ;" nh=";CNH;" nb=";CNB;" cmb=";CMB;" clit=";CLIT;" wvs=";WVS;" awg=";INT(AWG*10);" hly=";INT(HLY);" hlp=";INT(HLP);" brp=";INT(BRP*100);" bx=";INT(BX);" by=";INT(BY);" bz=";INT(BZ+0.5);" bh=";INT(BH);" bv=";INT(BV);" st=";INT(ST*100);" gh=";INT(FN HT(JX,JY));" sf=";FN SURF(JX,JY,JZ);" cmf=";CMF;" cmg=";INT(CMZ-FN HT(CMX,CMY));" vlv=";VLV;" tod=";INT(DAYH*100);" amb=";INT(M3D("AMBIENT")*100+0.5);" lamp=";LAMPON;" dyn=";INT(DYN*100);" fd=";INT(FD*100);" fds=";FDS;" shlt=";SHLT;" cmr=";INT(CMRL);" cws=";CWS;" svol=";INT(SVOL*100);" bmo=";BMO;" ksa=";INT(KSA*100);" bln=";INT(BLN*BLS*100)
 36820     END IF
 36821     IF C$="catch" THEN TQ=VAL(W$(1)):PROT=0:DRX(TQ)=JX+VAL(W$(2)):DRY(TQ)=JY:DRM(TQ)=3:DRI(TQ)=0:DRL(TQ)=0:DSX(TQ)=JX:DSY(TQ)=JY:DRBM(TQ)=1:DRZ(TQ)=FN HT(JX,JY)+190
 36822     IF C$="scanat" THEN PROT=0:DRM(0)=1:DRBM(0)=1:DRTM(0)=60:DRX(0)=JX-300*COS(GT*0.5):DRY(0)=JY-300*SIN(GT*0.7)
@@ -2066,6 +2032,10 @@
 37042       TQ=TIMER:FOR JBI=1 TO VAL(W$(1)):BJ1=-1:CALL BUILDJOHN(VAL(W$(2)),JBI*0.1,1):NEXT JBI
 37043       PRINT "jbench ms per build ";INT((TIMER-TQ)*100000/VAL(W$(1)))/100
 37044     END IF
+37045     IF C$="bbench" THEN
+37046       TQ=TIMER:FOR JBI=1 TO VAL(W$(1)):KSA=1:CALL BUILDLEAN(KSL,0):NEXT JBI:PRINT "bbench ms per tilted build ";INT((TIMER-TQ)*100000/VAL(W$(1)))/100
+37047       TQ=TIMER:FOR JBI=1 TO VAL(W$(1)):M3D OBJECT 512,29,235:CALL BIKEREAR(512):M3D OBJECT 513,29,235:CALL BIKEFR(513):NEXT JBI:PRINT "bbench ms per wheels build ";INT((TIMER-TQ)*100000/VAL(W$(1)))/100
+37048     END IF
 37050     IF C$="clp" THEN CLP=VAL(W$(1)):CMINIT=0
 37060     IF C$="pop" THEN CALL POPTEST(VAL(W$(1)),VAL(W$(2)))
 37070     IF C$="zoom" THEN CZM=VAL(W$(1)):CMINIT=0
@@ -2100,7 +2070,7 @@
 38180 ' the limit John and the bicycle are kept inside (far away: the world is made of chunks as you go, see CHUNKS); TYW = -1: a tree gets a random yaw
 38190 WLIM=50000:TYW=-1:WZ=-12:MTLIM=120:SLLIM=22:WSTAND=45
 38200 ' the bicycle without a rider: it rolls on upright for WFALL seconds, then falls over and slides on its side (deceleration WSLIDE units a second squared); XON / XFR: tilt on
-38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:NHB=0:HBN=0:DHQ=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
+38210 BKL=0:CGI=0:CGT=0:CMX=0:CMY=0:CMZ=0:CMVX=0:CMVY=0:CMVZ=0:CMYW=0:CMPT=0:CMF=0:CMFT=0:CMFV=0:CMFS=0:CMRL=0:CMRV=0:SHLT=0:BMO=0:NHB=0:HBN=0:DHQ=0:SVOL=0:CWS=0:CWT=0:GBT=0:GV=0:CMWY=0:CMWP=0:CMPX=0:CMPY=0:CMPZ=0:CMPX0=0:CMPY0=0:CMPZ0=0:CMTVX=0:CMTVY=0:CMTVZ=0:CMPI=0:CMPK=0:CMDUR=0:CMAZR=0:HLY=0:HLP=0:BRP=0:HQY=0:HQP=0:HKEY=99999:HOX=0:HOY=0:HOZ=0:BJ1=-1:BJ2=0:BJ3=0:BJ4=0:BJ5=0:BJ6=0:BJ7=0:PWA=-99999:PCA=-99999:CNJ=0:CNH=0:CNB=0:HCX=0:HCY=0:HCZ=0:HYS=0:HYC=1:HPS=0:HPC=1:WFALL=3:WSLIDE=120:KSA=0:KSA0=0:KLN0=0:KSL=0.14:XON=0:XFR=0:XRS=0:XRC=1:XFS=0:XFC=1:XLF=0
 38213 SKYT=1:SKHU=8:DAYHU=-1:SKLAT=50:SUX=0:SUY=0:SUZ=1:MOX=0:MOY=0:MOZ=-1:MOF=0:SUA=0:SKLST=0:SKE=0:SKN=0:SKU=0
 38214 DAYN=276:IF ENV$("G1987_DATE")<>"" THEN DAYN=VAL(ENV$("G1987_DATE"))
 38215 DYN=0:LENSON=0:DAYH=10:DAYSEC=1440:DAYLV=-1:LAMPON=0:DAYA=1:IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
@@ -2896,7 +2866,7 @@
 51560 END PROC
 51600 PROC WSAVE
 51610   OPEN WDIR$+"/player.dat" FOR OUTPUT AS #6
-51620   PRINT #6,JX:PRINT #6,JY:PRINT #6,JH:PRINT #6,BX:PRINT #6,BY:PRINT #6,SXY:PRINT #6,DAYH:PRINT #6,DAYN
+51620   PRINT #6,JX:PRINT #6,JY:PRINT #6,JH:PRINT #6,BX:PRINT #6,BY:PRINT #6,SXY:PRINT #6,DAYH:PRINT #6,DAYN:PRINT #6,BH
 51630   CLOSE #6
 51635   CALL ITEMSAVE
 51640 END PROC
@@ -2915,13 +2885,15 @@
 52030       OPEN WDIR$+"/player.dat" FOR INPUT AS #6
 52040       INPUT #6,JX:INPUT #6,JY:INPUT #6,JH:INPUT #6,BX:INPUT #6,BY:IF NOT EOF(6) THEN INPUT #6,SXY
 52045       IF NOT EOF(6) THEN INPUT #6,DAYH
-52046       IF NOT EOF(6) THEN INPUT #6,DAYN
+52046       IF NOT EOF(6) THEN INPUT #6,DAYN:IF NOT EOF(6) THEN INPUT #6,BH
 52047       IF ENV$("G1987_TIME")<>"" THEN DAYH=VAL(ENV$("G1987_TIME"))
 52048       IF ENV$("G1987_DATE")<>"" THEN DAYN=VAL(ENV$("G1987_DATE"))
 52050       CLOSE #6
 52060       IF NOT FN SAFESPOT(JX,JY) THEN JX=0:JY=-172:JH=270
 52070       IF NOT FN SAFESPOT(BX,BY) THEN BX=130:BY=-214
 52080       CALL TERRAINJUMP(JX,JY):JZ=FN FLR(JX,JY):BZ=FN FLR(BX,BY)
+52085       ' the bicycle stands on its kickstand where it was left (owner, 2026-12-04)
+52086       BST=7:KSA=1:BLS=1:BLN=KSL:KLN0=KSL:BSTR=0:BDR=-1
 52090     END IF
 52095     CALL ITEMLOAD
 52100   END IF
@@ -3352,11 +3324,11 @@
 60422     IF LENSON=0 THEN LENSON=-1:M3D OBJSHOW 515,1:M3D OBJSHOW 516,1
 60424     C=COS(BH*PI/180):S=SIN(BH*PI/180)
 60426     L=40+215*DYN:M3D OBJLIGHT 515,L:M3D OBJLIGHT 516,L
-60428     M3D OBJPOS 515,BX+12*C-S*26*SIN(FDL),BY+12*S+C*26*SIN(FDL),BZ,BH+BSA:M3D OBJPOS 516,BX-S*30*SIN(FDL),BY+C*30*SIN(FDL),BZ,BH
+60428     M3D OBJPOS 515,BX+12*C-S*24.8*SIN(FDL),BY+12*S+C*24.8*SIN(FDL),BZ,BH+BSA:M3D OBJPOS 516,BX-S*24.8*SIN(FDL),BY+C*24.8*SIN(FDL),BZ,BH
 60430     IF DYN>0.02 THEN
 60432       DX=COS((BH+BSA)*PI/180):DY=SIN((BH+BSA)*PI/180)
-60434       M3D LAMP 0,BX+12*C+DX*6,BY+12*S+DY*6,BZ+25,1000+2000*DYN,255*LA*DYN,DX,DY,-0.14,24
-60436       M3D LAMP 1,BX-18*C,BY-18*S,BZ+30,260,150*LA*DYN
+60434       M3D LAMP 0,BX+12*C+DX*4.5,BY+12*S+DY*4.5,BZ+24.8,1000+2000*DYN,255*LA*DYN,DX,DY,-0.14,24
+60436       M3D LAMP 1,BX-29.8*C,BY-29.8*S,BZ+24.8,260,150*LA*DYN
 60438       LAMPON=-1
 60440     ELSE
 60442       IF LAMPON THEN M3D LAMP 0,0,0,0,1,0:M3D LAMP 1,0,0,0,1,0:LAMPON=0
@@ -3371,11 +3343,11 @@
 60510 PROC BUILDLENS
 60520   LOCAL I,A,J,B,C,T$
 60521   T$="013032457476015054237276026064137175"
-60530   M3D OBJECT 515,52,255:M3D VERTEX 515,4.4,0,26
-60540   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 515,4.4,2.3*COS(A),26+2.3*SIN(A):NEXT I
+60530   M3D OBJECT 515,52,255:M3D VERTEX 515,4.3,0,24.8
+60540   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 515,4.3,1.45*COS(A),24.8+1.45*SIN(A):NEXT I
 60550   FOR I=1 TO 8:M3D FACE 515,0,I,1+(I MOD 8),FN CC(0,15):NEXT I
-60560   M3D OBJECT 516,52,255:M3D VERTEX 516,-16.4,0,30
-60570   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 516,-16.4,1.4*COS(A),30+1.4*SIN(A):NEXT I
+60560   M3D OBJECT 516,52,255:M3D VERTEX 516,-29.5,0,24.4
+60570   FOR I=0 TO 7:A=I*PI/4:M3D VERTEX 516,-29.5,1*COS(A),24.4+1*SIN(A):NEXT I
 60580   FOR I=1 TO 8:M3D FACE 516,0,I,1+(I MOD 8),FN CC(1,14):NEXT I
 60590   M3D OBJSHOW 515,0:M3D OBJSHOW 516,0
 60591   ' the glowing shades of the house lamps the camera drone powers (objects 524 .. 527): a little box, glowing (flag 32), the warm pale of hue 13
@@ -5195,3 +5167,131 @@
 79810 PROC CUFF(O,X,Y,Z,A,B)
 79820   TBT=390:CALL TUBE(O,KX+(X-KX)*A,KY+(Y-KY)*A,KZ+(Z-KZ)*A,KX+(X-KX)*B,KY+(Y-KY)*B,KZ+(Z-KZ)*B,2.05)
 79830 END PROC
+80000 ' ------------------------------------------------------------------------------------------------ the bicycle after the owner's sheets
+80010 ' (owner, 2026-12-04: residue/image_ddc31ca0.jpg, a German touring bicycle of the 1980s) a dark red frame with a level top tube and a red fork, chrome fenders, a rear carrier with the tail
+80020 ' lamp, a round chrome headlamp and a bottle dynamo on the fork, a pump on the seat tube, a one-legged kickstand on the left, swept-back bars with black grips and brake levers, a bell,
+80030 ' a black saddle on springs, the chain and the derailleur on the right. The wheels are pictures on discs that turn (396: the tan-wall tyre, the silver rim, 36 spokes, two amber
+80040 ' reflectors; 397: the chainring), see-through between the spokes (the objects 512 .. 514 are masked); a disc on each side of the wheel, the far one mirrored, so the spokes cross.
+80050 ' KSA: the kickstand, 0 folded .. 1 down (the upright frame 510 always has it folded; the tilted bicycle 514 shows it as KSA says), KSL the lean on the stand (radians, to the left)
+80100 ' a vertex through the tilt while XON is set (see PXV); VXUV the same with picture coordinates
+80110 PROC VX3(O,X,Y,Z)
+80120   IF XON THEN CALL PXV(O,X,Y,Z) ELSE M3D VERTEX O,X,Y,Z
+80130 END PROC
+80200 PROC VXUV(O,X,Y,Z,U,V)
+80210   LOCAL XX,YY
+80220   IF XON=0 THEN M3D VERTEX O,X,Y,Z,U,V:EXIT PROC
+80230   XX=X:YY=Y
+80240   IF XFR THEN XX=12+X*XFC-Y*XFS:YY=X*XFS+Y*XFC
+80250   M3D VERTEX O,XX,YY*XRC+Z*XRS,Z*XRC-YY*XRS+XLF,U,V
+80260 END PROC
+80300 ' the pictures: 396 the wheel (64 x 64 over 22 x 22 units: tread, tan wall, rim, the 18 spokes of one side laced across, the hub, two reflectors), 397 the chainring (32 x 32 over 7.8 units: teeth, ring, five arms)
+80310 PROC MKBIKEPICS
+80320   LOCAL X,Y,D,C,I,A,E,S
+80330   GFX CLEAR 0:S=64/22
+80340   FOR Y=0 TO 63:FOR X=0 TO 63:D=SQR((X-31.5)*(X-31.5)+(Y-31.5)*(Y-31.5))/S:C=0:IF D<=11 THEN C=FN CC(0,2):IF D<10.3 THEN C=FN CC(13,13):IF D<8.95 THEN C=FN CC(0,13):IF D<8.3 THEN C=0
+80350     IF C THEN GFX PSET X,Y,C
+80360   NEXT X:NEXT Y
+80370   FOR I=0 TO 17:A=I*PI/9+0.17:E=A+0.52:IF (I AND 1) THEN E=A-0.52
+80380     GFX LINE INT(31.5+1.3*S*COS(A)+0.5),INT(31.5+1.3*S*SIN(A)+0.5),INT(31.5+8.4*S*COS(E)+0.5),INT(31.5+8.4*S*SIN(E)+0.5),FN CC(0,11):NEXT I
+80390   FOR Y=24 TO 39:FOR X=10 TO 53:D=ABS(X-31.5)/S:IF ABS(Y-31.5)<=1.75 AND D>=4.6 AND D<=7.3 THEN C=FN CC(2,14):IF ABS(Y-31.5)>1.2 OR D<4.9 OR D>7 THEN C=FN CC(2,8)
+80392     IF ABS(Y-31.5)<=1.75 AND D>=4.6 AND D<=7.3 THEN GFX PSET X,Y,C
+80394     IF D<1.4 AND ABS(Y-31.5)/S<1.4 THEN GFX PSET X,Y,FN CC(0,12)
+80396   NEXT X:NEXT Y
+80398   CALL W3K_GRAB(396,64,64)
+80399   CALL MKCHAINRING
+80400 END PROC
+80500 PROC MKCHAINRING
+80510   LOCAL X,Y,D,C,A,S
+80520   GFX CLEAR 0:S=32/7.8
+80530   FOR Y=0 TO 31:FOR X=0 TO 31:D=SQR((X-15.5)*(X-15.5)+(Y-15.5)*(Y-15.5))/S:A=ATAN2(Y-15.5,X-15.5)+PI:C=0
+80540     IF D<=3.9 AND D>3.45 THEN IF (INT(A*20/PI) AND 1)=0 THEN C=FN CC(0,10)
+80550     IF D<=3.45 AND D>2.7 THEN C=FN CC(0,12)
+80560     IF D<=2.7 AND ABS(A*5/(2*PI)-INT(A*5/(2*PI)+0.5))<0.06 THEN C=FN CC(0,11)
+80570     IF D<0.9 THEN C=FN CC(0,8)
+80580     IF C THEN GFX PSET X,Y,C
+80590   NEXT X:NEXT Y
+80595   CALL W3K_GRAB(397,32,32)
+80599 END PROC
+80600 ' a picture disc in the plane y = Y about (CX,CZ), half size R, turned by ANG (radians), picture TX (397 is 32 wide, else 64); MI <> 0 mirrors the picture (the far side of a wheel)
+80610 PROC PICDISC(O,CX,Y,CZ,R,ANG,TX,MI)
+80620   LOCAL K,A,B,U,V,RR,W
+80630   B=M3D("VERTS",O):RR=R*1.41421:W=64:IF TX=397 THEN W=32
+80640   FOR K=0 TO 3:A=ANG+PI/4+K*PI/2:U=W:IF K=1 OR K=2 THEN U=0
+80650     V=0:IF K>=2 THEN V=W
+80660     IF MI THEN U=W-U
+80670     CALL VXUV(O,CX+RR*COS(A),Y,CZ+RR*SIN(A),U,V):NEXT K
+80680   M3D QUAD O,B,B+1,B+2,B+3,TX
+80690 END PROC
+80700 ' a wheel that turns: the two discs and the hub (the tread is the ring in the frame / the front)
+80710 PROC WHEEL(O,CX,CZ,ANG)
+80720   CALL PICDISC(O,CX,0.75,CZ,11,ANG,396,0):CALL PICDISC(O,CX,-0.75,CZ,11,ANG,396,-1)
+80730   CALL BX(O,CX-1,-1.9,CZ-1,CX+1,1.9,CZ+1,FN CC(0,12))
+80740 END PROC
+80800 ' a chrome fender: an arc of radius R about (CX,CZ) from the angle A1 to A2 (degrees: 0 forward, 90 up), half width W, with lips 0.5 deep on both sides
+80810 PROC FENDER(O,CX,CZ,R,A1,A2,W)
+80820   LOCAL N,I,A,B,C,S
+80830   N=INT((A2-A1)/15+0.5):B=M3D("VERTS",O)
+80840   FOR I=0 TO N:A=(A1+(A2-A1)*I/N)*PI/180:C=COS(A):S=SIN(A)
+80850     CALL VX3(O,CX+R*C,W,CZ+R*S):CALL VX3(O,CX+R*C,-W,CZ+R*S):CALL VX3(O,CX+(R-0.5)*C,W,CZ+(R-0.5)*S):CALL VX3(O,CX+(R-0.5)*C,-W,CZ+(R-0.5)*S):NEXT I
+80860   FOR I=0 TO N-1:A=B+I*4
+80870     M3D QUAD O,A,A+1,A+5,A+4,FN CC(0,10):M3D QUAD O,A,A+4,A+6,A+2,FN CC(0,8):M3D QUAD O,A+1,A+3,A+7,A+5,FN CC(0,8):NEXT I
+80880 END PROC
+80900 ' a round lamp along x: 8 sides from X1 (radius R1) to X2 (radius R2) about (Y,Z), both ends closed
+80910 PROC CYLX(O,X1,X2,Y,Z,R1,R2,TX)
+80920   LOCAL K,A,B
+80930   B=M3D("VERTS",O)
+80940   FOR K=0 TO 7:A=K*PI/4:CALL VX3(O,X1,Y+R1*COS(A),Z+R1*SIN(A)):NEXT K
+80950   FOR K=0 TO 7:A=K*PI/4:CALL VX3(O,X2,Y+R2*COS(A),Z+R2*SIN(A)):NEXT K
+80960   FOR K=0 TO 7:M3D QUAD O,B+K,B+((K+1) AND 7),B+8+((K+1) AND 7),B+8+K,TX:NEXT K
+80970   M3D QUAD O,B,B+1,B+2,B+3,TX:M3D QUAD O,B+3,B+4,B+7,B,TX:M3D QUAD O,B+4,B+5,B+6,B+7,TX
+80980   M3D QUAD O,B+8,B+9,B+10,B+11,TX:M3D QUAD O,B+11,B+12,B+15,B+8,TX:M3D QUAD O,B+12,B+13,B+14,B+15,TX
+80990 END PROC
+81000 ' the frame's parts: the tubes, the saddle, the pump, the kickstand, the carrier with the tail lamp, the drive on the right, the rear fender and the rear tyre
+81100 PROC BKFRAME(O)
+81110   LOCAL Q,SG,FX,FY,FZ,T
+81120   TBT=FN CC(1,8)
+81130   CALL TUBE(O,-2,0,9,-8.9,0,27.5,0.72):CALL TUBE(O,-8.7,0,27,12.1,0,27,0.66):CALL TUBE(O,12.3,0,22.8,11.5,0,29.8,0.85):CALL TUBE(O,-2,0,9,12.2,0,23.8,0.75)
+81140   FOR Q=0 TO 1:SG=1-2*Q
+81150     TBT=FN CC(1,8):CALL TUBE(O,-2,SG*1,9,-17,SG*2.4,11,0.45):CALL TUBE(O,-8.6,SG*1.4,26,-17,SG*2.6,11,0.42)
+81160     TBT=FN CC(0,10):CALL TUBE(O,-12.8,SG*1.9,28.3,-12.8,SG*1.9,29.7,0.5):TBT=FN CC(0,9):CALL TUBE(O,-12.8,SG*1.9,28.5,-6.6,SG*0.6,29.9,0.18)
+81170     TBT=FN CC(0,11):CALL TUBE(O,-9.6,SG*3,25.6,-28.2,SG*3,25.6,0.28):CALL TUBE(O,-9.6,SG,25.6,-28.2,SG,25.6,0.24):CALL TUBE(O,-27.6,SG*3,25.6,-17.3,SG*2.8,11.3,0.26):CALL TUBE(O,-22,SG*3,25.6,-17.3,SG*2.8,11.3,0.24)
+81180     CALL TUBE(O,-9.6,SG*3,25.6,-8.7,SG*1.1,25.8,0.24):CALL TUBE(O,-17,SG*2.3,11,-28.6,SG*1.4,9.9,0.18):CALL TUBE(O,-17,SG*2.3,11,-27.1,SG*1.4,16.9,0.18)
+81190   NEXT Q
+81200   CALL TUBE(O,-9.6,-3,25.6,-9.6,3,25.6,0.26):CALL TUBE(O,-19,-3,25.6,-19,3,25.6,0.24):CALL TUBE(O,-28.2,-3,25.6,-28.2,3,25.6,0.28)
+81210   TBT=FN CC(0,12):CALL TUBE(O,-8.9,0,27.5,-9.6,0,29.4,0.45):CALL TUBE(O,-1.8,0,12.4,-6.3,0,24.4,0.55):TBT=FN CC(0,2):CALL TUBE(O,-1.6,0,11.6,-1.9,0,12.6,0.6)
+81220   CALL BX(O,-13.8,-2.8,29.6,-9.4,2.8,31,FN CC(0,2)):CALL BX(O,-9.4,-1.3,30,-5.2,1.3,31,FN CC(0,2)):CALL BX(O,-10.2,-0.8,28.9,-8.9,0.8,29.6,FN CC(0,9))
+81230   CALL BX(O,-2.9,-1.8,8.1,-1.1,1.8,9.9,FN CC(0,9)):CALL BX(O,-29.4,-1.3,23.4,-28,1.3,25.4,FN CC(1,3))
+81240   ' the drive on the right (-y): the sprockets, the derailleur, the chain
+81250   CALL BX(O,-18.6,-3.5,9.3,-15.4,-2.5,12.7,FN CC(0,7)):CALL BX(O,-17.4,-3.6,5.8,-15.6,-2.7,9.2,FN CC(0,9))
+81260   TBT=FN CC(0,4):CALL TUBE(O,-2,-3.1,12.8,-17,-3.1,12.6,0.28):CALL TUBE(O,-2,-3.1,5.2,-16.4,-3.1,6.8,0.28)
+81270   ' the kickstand on the left: from its foot under the chainstay, folded along it or down to the ground (KSA only in the tilted bicycle)
+81280   T=0:IF XON THEN T=KSA*KSA*(3-2*KSA)
+81290   FX=-13.8+5.4*T:FY=2.2+2.8*T:FZ=10.3-9.3*T:TBT=FN CC(0,10):CALL TUBE(O,-5.2,1.6,8.8,FX,FY,FZ,0.42)
+81300   CALL FENDER(O,-17,11,12,40,200,1.2):TBT=FN CC(0,2):CALL RING(O,-17,0,11,10.3)
+81310 END PROC
+81400 ' the front's parts (the front's coordinates): the fork, the stem, the bars, the grips, the levers, the bell, the headlamp, the dynamo, the fender and the front tyre
+81500 PROC BKFRONT(O)
+81510   LOCAL Q,SG
+81520   CALL BX(O,-0.4,-2.9,22,1.4,2.9,22.8,FN CC(1,8))
+81530   FOR Q=0 TO 1:SG=1-2*Q
+81540     TBT=FN CC(1,8):CALL TUBE(O,0.5,SG*2.5,22.2,2.2,SG*2.5,16.8,0.5):CALL TUBE(O,2.2,SG*2.5,16.8,6,SG*2.5,11,0.45)
+81550     TBT=FN CC(0,12):CALL TUBE(O,1.4,0,31.2,1.4,SG*3.5,31.3,0.4):CALL TUBE(O,1.4,SG*3.5,31.3,0.2,SG*7,31.8,0.4):CALL TUBE(O,0.2,SG*7,31.8,-2.6,SG*9.2,32,0.4)
+81560     TBT=FN CC(0,2):CALL TUBE(O,-2.6,SG*9.2,32,-6.4,SG*10.4,31.7,0.62)
+81570     TBT=FN CC(0,11):CALL TUBE(O,-2.2,SG*9.4,31.4,-5.6,SG*11.1,30.6,0.22):CALL TUBE(O,6,SG*2.3,11,16.6,SG*1.7,6.1,0.18)
+81580   NEXT Q
+81590   TBT=FN CC(0,12):CALL TUBE(O,-0.5,0,29.6,0,0,30.8,0.5):CALL TUBE(O,0,0,30.8,1.4,0,31.2,0.45):CALL BX(O,0.2,4.6,31.9,1.8,6,33,FN CC(0,13))
+81600   TBT=FN CC(0,9):CALL TUBE(O,0.6,0,22.6,1.7,0,23.8,0.3):CALL CYLX(O,1.2,4.2,0,24.8,1.1,1.6,FN CC(0,12))
+81610   TBT=FN CC(0,12):CALL TUBE(O,0.2,-3.6,21.4,1.1,-2,19.7,0.7):TBT=FN CC(0,3):CALL TUBE(O,1.1,-2,19.7,1.4,-1,19.1,0.35)
+81620   CALL FENDER(O,6,11,12,-35,165,1.4):TBT=FN CC(0,2):CALL RING(O,6,0,11,10.3)
+81630 END PROC
+81700 ' the parts that turn, built again each frame: the rear wheel, the chainring, the cranks and the pedals (with amber reflectors front and back) ...
+81710 PROC BKREAR(O)
+81720   LOCAL A,PX,PZ,Q,SG,Y1,Y2,Y3,Y4
+81730   CALL WHEEL(O,-17,11,-WA):CALL PICDISC(O,-2,-2.9,9,3.9,-CA,397,0)
+81740   FOR Q=0 TO 1:SG=1-2*Q
+81750     A=-(CA+Q*PI):PX=-2+5.5*COS(A):PZ=9+5.5*SIN(A)
+81760     TBT=FN CC(0,11):CALL TUBE(O,-2,SG*3.5,9,PX,SG*3.5,PZ,0.55)
+81770     Y1=MIN(SG*3.7,SG*6.6):Y2=MAX(SG*3.7,SG*6.6):Y3=MIN(SG*4,SG*6.3):Y4=MAX(SG*4,SG*6.3):CALL BX(O,PX-2.1,Y1,PZ-0.6,PX+2.1,Y2,PZ+0.6,FN CC(0,6))
+81780     CALL BX(O,PX-2.35,Y3,PZ-0.45,PX-2.1,Y4,PZ+0.45,FN CC(2,14)):CALL BX(O,PX+2.1,Y3,PZ-0.45,PX+2.35,Y4,PZ+0.45,FN CC(2,14))
+81790   NEXT Q
+81800 END PROC
