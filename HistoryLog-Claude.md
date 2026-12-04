@@ -13,12 +13,6 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **A window behind the chimney, flickering wallpaper (2026-12-04, owner after playtesting `c73090c`: "At the current save position, John is looking at a window that seems to have some drawing issue: There are things covering the view to outside, flickering (competetive overdrawing or something).")**
-  - Cause: `wallwin()` in `house.c` placed windows of the west wall (side 2) where the outside chimney stands (`features()`, dy/2 - 4 .. dy/2 + 4); `win_hole()` leaves such a window painted (no hole), and since `1d534cf` / `7f04397` the room's wallpaper (0.04 dm in front of the layer) also lay over the painted window (frame 0.15, glass 0.25 dm): the two fought in the depth buffer. 310 of the test houses of `housetest1` had such a window.
-  - `house.c`: `wallwin()` moves a west window beside the chimney with 2 dm to spare (to the side it was on, else the other, else it is left out); `iwallpaper()` leaves out the painted windows with their frames as well. The houses' west windows move a little in every world (nothing is saved of them: type + seed decide them).
-  - `housetest1`: check 11 (no window on the west wall over the chimney; fails with the old `house.c`: 1 failure, 310 houses).
-  - Checked: the owner's save copied into the scratchpad (his world folder untouched), Xvfb screenshots with `G1987_FREECAM` from John's place before and after (now the field and the sky through the window; from outside, the window beside the chimney is open); `housetest1`, `m3dtest1`, `game1987test.sh`; backup `chimney-window`.
-
 ## Log
 
 ### 7a6cb67 — 2026-10-17 13:32:27 +0200 — "Introduced Claude to the project"
@@ -2839,3 +2833,11 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 - Play command `bbench n` (the tilted bicycle and the turning wheels n times, ms a build); `state` prints `ksa` and `bln`. `game1987test.sh` test 33 (on the stand and staying, folded when taken, a rolling dismount falls and lies at 60 .. 75 degrees).
 - Docs: `docs/1987.md` ("The bicycle after the owner's sheets", line map rows 78000 .. 80000, object table, the falling states, play commands), `man/engine1999-1987.6` (the kickstand), palette tables regenerated (no new entries), roadmap item 92 "Bicycle", `SESSION.md`.
 - Checked: Xvfb screenshots (side, front, back, three-quarter, riding, on the stand, fallen); `bbench 300` (two runs each, the old program from the backup with the same command added): tilted 2.04 / 2.15 ms against 1.03 / 1.14, wheels 0.09 against 0.07; backup `pre-bike`, `bike-kickstand`; `game1987test.sh` EXIT 0 (with test 33), `palette1987.py --check`.
+
+### 1a23412 — 2026-12-04 06:38:26 +0100 — "Window near chimney fix, created by Claude Code"
+7 files, +40/-12. Owner tested it, merged `feature/1987-demo-game` into `main`, pushed, tagged `v0.7.57`.
+- A window behind the chimney, flickering wallpaper (2026-12-04, owner after playtesting `c73090c`: "At the current save position, John is looking at a window that seems to have some drawing issue: There are things covering the view to outside, flickering (competetive overdrawing or something).")
+- Cause: `wallwin()` in `house.c` placed windows of the west wall (side 2) where the outside chimney stands (`features()`, dy/2 - 4 .. dy/2 + 4); `win_hole()` leaves such a window painted (no hole), and since `1d534cf` / `7f04397` the room's wallpaper (0.04 dm in front of the layer) also lay over the painted window (frame 0.15, glass 0.25 dm): the two fought in the depth buffer. 310 of the test houses of `housetest1` had such a window.
+- `house.c`: `wallwin()` moves a west window beside the chimney with 2 dm to spare (to the side it was on, else the other, else it is left out); `iwallpaper()` leaves out the painted windows with their frames as well. The houses' west windows move a little in every world (nothing is saved of them: type + seed decide them).
+- `housetest1`: check 11 (no window on the west wall over the chimney; fails with the old `house.c`: 1 failure, 310 houses).
+- Checked: the owner's save copied into the scratchpad (his world folder untouched), Xvfb screenshots with `G1987_FREECAM` from John's place before and after (now the field and the sky through the window; from outside, the window beside the chimney is open); `housetest1`, `m3dtest1`, `game1987test.sh`; backup `chimney-window`.
