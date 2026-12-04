@@ -316,6 +316,7 @@ static void test_gen( void ) {
                 if ( w->side < 2 && ( w->pos - w->w / 2 < 0 || w->pos + w->w / 2 > h.lx + h.ai + 4 ) ) { bad = 7; }
                 if ( ( w->side == 4 || w->side == 5 || w->side == 6 ) != ( t == 2 && w->side >= 4 && w->side <= 6 ) ) { bad = 8; }
                 if ( w->side >= 7 && t != 5 ) { bad = 8; }
+                if ( w->side == 2 && fabs( w->pos - h.dy / 2 ) < 4 + w->w / 2 ) { bad = 11; }          // (no window behind the chimney on the west wall, owner 2026-12-04)
             }
             if ( t == 2 && ( h.ai < 45 || h.ai > 55 || h.ay < 50 || h.ay > 65 || h.rm[0][6].type != 10 ) ) { bad = 9; }
             if ( t == 5 && ( h.exx1 < HOUSE_TW + 4 || h.exx2 > h.lx - HOUSE_TW - 4 || h.rm[0][6].type != 11 || h.bw < 8 ) ) { bad = 9; }

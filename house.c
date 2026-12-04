@@ -111,7 +111,17 @@ static void wallwin( gen_t* g, int f, int side, double a1, double a2, double w, 
         }
     }
     for ( int p = 0; p < n; ++p ) {
-        addwin( g, f, side, a1 + ( a2 - a1 ) * ( p + 0.5 ) / n, w2, s2, h2, k2 );
+        double pp = a1 + ( a2 - a1 ) * ( p + 0.5 ) / n;
+        if ( side == 2 ) {                  // the chimney on the west wall (features(): dy/2 - 4 .. dy/2 + 4): a window beside it with 2 dm to spare, never behind it (owner, 2026-12-04:
+            double cy = g->h->dy / 2, gap = 6 + w2 / 2;                         // one looked out at the chimney's bricks, half of the window painted, flickering under the wallpaper)
+            if ( fabs( pp - cy ) < gap ) {
+                bool lo = cy - gap - w2 / 2 >= a1 + 2, hi = cy + gap + w2 / 2 <= a2 - 2;
+                if ( lo && ( !hi || pp < cy ) ) { pp = cy - gap; }
+                else if ( hi ) { pp = cy + gap; }
+                else { continue; }
+            }
+        }
+        addwin( g, f, side, pp, w2, s2, h2, k2 );
     }
 }
 
@@ -1946,6 +1956,14 @@ static void irect_uv( mb_t* b, int axis, double pl, double c1, double c2, double
 static void iwallpaper( mb_t* b, int f, int axis, double pl, double off, double a1, double a2, double z1, double z2, int mat, double T ) {
     hrect_t hl[24], rc[96];
     int nh = ilayer_holes( b->h, f, axis, pl, a1, a2, z1, hl );
+    for ( int i = 0; i < b->h->nwin && nh < 24; ++i ) {                     // (and the painted windows with their frames: the paper 0.1 dm behind them flickered, owner 2026-12-04)
+        const hwin_t* w = &b->h->win[i];
+        if ( w->floor != f || ( w->kind != 0 && w->kind != 1 ) || win_hole( b->h, w ) ) { continue; }
+        double wp;
+        int sd = win_side( b->h, w, &wp );
+        if ( sd < 0 || axis != ( sd < 2 ? 1 : 0 ) || fabs( pl - wp ) >= 1.3 ) { continue; }
+        hl[nh].c1 = w->pos - w->w / 2 - 0.8; hl[nh].c2 = w->pos + w->w / 2 + 0.8; hl[nh].z1 = b->h->flz[f] + w->sill - 0.8; hl[nh].z2 = b->h->flz[f] + w->head + 0.8; ++nh;
+    }
     int n = rect_cut( a1, a2, z1, z2, hl, nh, rc, 96 );
     for ( int i = 0; i < n; ++i ) {
         irect_uv( b, axis, pl + off, rc[i].c1, rc[i].c2, rc[i].z1, rc[i].z2, mat, ( rc[i].c1 - a1 ) / T, ( rc[i].c2 - a1 ) / T, ( z2 - rc[i].z1 ) / T, ( z2 - rc[i].z2 ) / T );
