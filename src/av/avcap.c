@@ -41,6 +41,7 @@ static int          avcap_rate = 0, avcap_channels = 0, avcap_maxframes = 0;  //
 static int          avcap_format = AVF_WAV;
 static int          avcap_astate = CAP_OFF;
 static uint64_t     avcap_lost = 0;
+static uint64_t     avcap_pending = 0;      // atomic: frames lost since the last block that got through (it carries them: avmsg_t.lost)
 static avpool_t     avcap_pool;             // taken from by the audio callback only
 
 static int          avcap_vw = 0, avcap_vh = 0;    // atomic words: the size of the screen's picture (0: no video source)
@@ -49,11 +50,12 @@ static int          avcap_vstate = CAP_OFF;
 static int          avcap_movie = 0;        // the video capture that runs is a movie (its sound is the audio capture that runs)
 static unsigned     avcap_vsession = 0;     // + 1 at each begin of a video capture
 static uint64_t     avcap_vlost = 0;
-static avpool_t*    avcap_vpool = 0;        // taken from by the screen thread only (replaced by a bigger one when the picture grew; never freed)
+static uint64_t     avcap_vlostbase = 0;    // avcap_vlost when the running capture began
+static avpool_t*    avcap_vpool = 0;        // taken from by the thread that fills the frames only (replaced by a bigger one when the picture grew; never freed)
 static avpool_t* volatile avcap_oldpools[16];   // (the retired ones: kept, frames on their way still point to them; volatile: the stores stay)
 static int          avcap_noldpools = 0;
 static int          avcap_cw = 0, avcap_chh = 0;   // atomic words: the size of the running video capture's frames
-static unsigned     avcap_vseen = 0;        // (the screen thread's own: the session it paces, the time of its next frame)
+static unsigned     avcap_vseen = 0;        // (the pacing thread's own: the session it paces, the time of its next frame)
 static uint64_t     avcap_vnext = 0;
 
 void avcap_set_audio_source( int rate, int channels, int maxframes ) {
@@ -182,6 +184,7 @@ bool avcap_audio_begin( const char* name, char* used, size_t usedsize, const cha
         snprintf( used, usedsize, "%s", fn );
     }
     // on only now: every block of the callback has a timestamp after the one of the AVM_AUDIO_OPEN (it is taken after the state is read)
+    __atomic_store_n( &avcap_pending, 0U, __ATOMIC_RELEASE );
     __atomic_store_n( &avcap_astate, CAP_ON, __ATOMIC_RELEASE );
     return true;
 }
@@ -215,8 +218,10 @@ void avcap_audio_feed( const float* samples, int frames, uint64_t t ) {
         avmsg_t* m = avpool_get( &avcap_pool, AVM_AUDIO );
         if ( m == 0 ) {
             __atomic_add_fetch( &avcap_lost, (uint64_t) frames, __ATOMIC_ACQ_REL );
+            __atomic_add_fetch( &avcap_pending, (uint64_t) frames, __ATOMIC_ACQ_REL );
             return;
         }
+        m->lost = __atomic_exchange_n( &avcap_pending, 0U, __ATOMIC_ACQ_REL );     // (the AV thread puts as much silence before it)
         if ( t != 0 && rate > 0 ) {
             m->mt = t + done * UINT64_C(1000000000) / (uint64_t) rate;    // (the time of the piece's first sample; m->t stays the posting time)
         }
@@ -349,9 +354,11 @@ bool avcap_video_begin( const char* name, bool audio, char* used, size_t usedsiz
     __atomic_store_n( &avcap_movie, audio ? 1 : 0, __ATOMIC_RELEASE );
     __atomic_store_n( &avcap_cw, w, __ATOMIC_RELEASE );
     __atomic_store_n( &avcap_chh, h, __ATOMIC_RELEASE );
+    __atomic_store_n( &avcap_vlostbase, __atomic_load_n( &avcap_vlost, __ATOMIC_ACQUIRE ), __ATOMIC_RELEASE );
     __atomic_add_fetch( &avcap_vsession, 1U, __ATOMIC_ACQ_REL );
     // on only now: every frame and block has a timestamp after the one of the AVM_VIDEO_OPEN
     if ( audio ) {
+        __atomic_store_n( &avcap_pending, 0U, __ATOMIC_RELEASE );
         __atomic_store_n( &avcap_astate, CAP_ON, __ATOMIC_RELEASE );
     }
     __atomic_store_n( &avcap_vstate, CAP_ON, __ATOMIC_RELEASE );
@@ -367,7 +374,11 @@ bool avcap_video_end( void ) {
     if ( movie ) {
         __atomic_store_n( &avcap_astate, CAP_STOPPING, __ATOMIC_RELEASE );
     }
-    av_post( avmsg_new( AVM_VIDEO_CLOSE ) );
+    avmsg_t* cm = avmsg_new( AVM_VIDEO_CLOSE );
+    if ( cm != 0 ) {
+        cm->lost = __atomic_load_n( &avcap_vlost, __ATOMIC_ACQUIRE ) - __atomic_load_n( &avcap_vlostbase, __ATOMIC_ACQUIRE );
+    }
+    av_post( cm );
     __atomic_store_n( &avcap_movie, 0, __ATOMIC_RELEASE );
     if ( movie ) {
         __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
@@ -396,6 +407,10 @@ bool avcap_video_due( bool* first ) {
         avcap_vnext = now + period;                 // (more than a frame late: no catching up)
     }
     return true;
+}
+
+void avcap_video_dropped( uint64_t n ) {
+    __atomic_add_fetch( &avcap_vlost, n, __ATOMIC_ACQ_REL );
 }
 
 avmsg_t* avcap_video_take( void ) {

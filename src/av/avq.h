@@ -57,6 +57,7 @@ typedef enum _avmsg_kind_t {
     AVM_VIDEO,              // a frame of the video stream: w, h, data = w * h ARGB pixels
     AVM_VIDEO_CLOSE,        // ends the video stream
     AVM_SYNC,               // nothing to do; the consumer notes its seq as handled (av_flush())
+    AVM_LAYERS,             // a snapshot of a screen's layers (avcomp.h): copied by a host's capture thread, composed by the compose thread
 } avmsg_kind_t;
 
 typedef struct _avmsg_t avmsg_t;
@@ -77,6 +78,8 @@ struct _avmsg_t {
     int             repeat;     // (the AV thread's writers: how many times a frame is written)
     uint64_t        delay;      // audio: ns from the block's time until it is heard (for producers whose blocks carry the callback's time)
     uint64_t        mt;         // audio: the time its first sample sounds on the program's timeline (0: t); the queue sorts by t (the posting)
+    uint64_t        lost;       // AVM_VIDEO_CLOSE: the frames of the stream dropped on their way to the AV thread (the producers' count);
+                                // AVM_AUDIO: the frames of sound lost right before this block (the producer's pool was empty)
     size_t          cap;        // pooled messages: the size of the data buffer (len is what is used of it)
     struct _avpool_t* pool;     // 0, or the pool that avmsg_free() gives the message (with its buffer) back to
 };

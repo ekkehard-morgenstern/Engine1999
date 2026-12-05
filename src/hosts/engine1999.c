@@ -1472,7 +1472,7 @@ static bool host_picture_op( int op, const double* a, const char* s, size_t slen
     return ok;
 }
 
-// SCREENSHOT [file$]: the picture of the composed layers as a 24 bit BMP (shot.h): the screen thread composes it, this thread writes it through the I/O layer
+// SCREENSHOT [file$]: the picture of the composed layers as a 24 bit BMP (shot.h): the compose thread makes it (avcomp.h), this thread writes it through the I/O layer
 // (so the policy, drivers and the default extension work as for GFX SAVE); no name: shot-YYYYMMDD-HHMMSS-n.bmp in the current directory
 // -- the 3D sector renderer (w3d.h) ---------------------------------------------------------------
 

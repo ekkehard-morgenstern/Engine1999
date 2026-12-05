@@ -46,6 +46,7 @@
 #include "shot.h"
 #include "av.h"
 #include "avcap.h"
+#include "avcomp.h"
 
 #define NLAYERS 5
 #define LAY_BG          0
@@ -93,7 +94,7 @@ static void cleanup_layers( void ) {
 static void lay3d_settle( void ) {
     int want = __atomic_load_n( &lay3d_under, __ATOMIC_ACQUIRE );
     if ( want < 0 || layers[want].vis || lay3d_place < 0 ) {
-        lay3d_place = want;
+        __atomic_store_n( &lay3d_place, want, __ATOMIC_RELEASE );   // (the capture thread reads it)
     }
 }
 
@@ -120,40 +121,6 @@ static void draw_layers( SDL_Renderer* renderer ) {
     for ( int i=0; i < n; ++i ) {
         sdllay_draw_texture( ord[i] == LAY_3D ? &lay3d : &layers[ord[i]], renderer );
     }
-}
-
-// -- screenshots (shot.h) ---------------------------------------------------------------------------------------
-
-// the composed picture of the layers as they are now (the screen thread only: it owns the layer memories)
-static void sdlscr_shot_compose( uint32_t* out, uint32_t backdrop ) {
-    shot_layer_t sl[NLAYERS + 1];
-    int ord[NLAYERS + 1];
-    int n = layer_order( ord );
-    for ( int i=0; i < n; ++i ) {
-        const sdllayer_t* l = ord[i] == LAY_3D ? &lay3d : &layers[ord[i]];
-        sl[i].mem = l->memory; sl[i].pal = l->palette; sl[i].argb = l->argb; sl[i].enabled = !l->disabled; sl[i].priority = (uint8_t) i;
-    }
-    shot_compose( sl, n, backdrop, out );
-}
-
-// the screenshot key: the picture goes to the AV thread (av.h), which writes it, so the screen thread never waits for the disk
-static void sdlscr_shot_key( uint32_t backdrop ) {
-    avmsg_t* m = avmsg_new( AVM_SHOT );
-    char name[80];
-    if ( m == 0 ) {
-        return;
-    }
-    m->w = SHOT_WIDTH; m->h = SHOT_HEIGHT;
-    m->len = sizeof(uint32_t) * SHOT_WIDTH * SHOT_HEIGHT;
-    m->data = malloc( m->len );
-    shot_autoname( name, sizeof(name), time( 0 ), shot_nextnumber() );
-    m->name = strdup( name );
-    if ( m->data == 0 || m->name == 0 ) {
-        avmsg_free( m );
-        return;
-    }
-    sdlscr_shot_compose( (uint32_t*) m->data, backdrop );
-    av_post( m );
 }
 
 // the capture keys (roadmap item 83, owner's choice of 2026-12-05): Ctrl + left Shift + left Alt with A (audio capture), V (video capture),
@@ -192,29 +159,6 @@ static bool sdlscr_capturekey( const SDL_KeyboardEvent* k ) {
         default:
             return false;
     }
-}
-
-// a frame of a video capture (avcap.h), when one is due: composed of the layers like a screenshot, into a pooled message (the screen thread
-// never allocates for it and never waits: no pooled message, no frame); only when the picture changed since the last frame (the AV thread
-// holds a frame until the next one comes)
-static void sdlscr_capture_frame( bool changed, uint32_t bg ) {
-    static bool dirty = true;
-    static uint32_t lastbg = 0;
-    bool first = false;
-    if ( changed || bg != lastbg ) {
-        dirty = true;
-    }
-    if ( !avcap_video_due( &first ) || ( !dirty && !first ) ) {
-        return;
-    }
-    avmsg_t* m = avcap_video_take();
-    if ( m == 0 ) {
-        return;                                     // (stays dirty: the next due frame tries again)
-    }
-    lastbg = bg;
-    sdlscr_shot_compose( (uint32_t*) m->data, bg );
-    avcap_video_post( m );
-    dirty = false;
 }
 
 static void print_sdlerror( const char* scope ) {
@@ -256,6 +200,183 @@ static SDL_mutex* sdlscr_inputmtx = 0;
 #define SDLSCR_INPUTQUEUE_SIZE  16
 
 static sdlscr_inputmsg_t*   sdlscr_inputqueue[SDLSCR_INPUTQUEUE_SIZE];
+
+// -- the capture thread (screenshots, video captures) ---------------------------------------------------------
+// Owner's design (2026-12-05): the screen thread does no work for a capture: it only counts the presses of the screenshot key and marks the
+// time in which it converts the layers. The capture thread runs beside it and copies the layers and their palettes (a snapshot, AVM_LAYERS)
+// for the compose thread (avcomp.h), which composes them and hands the picture on (to the AV thread, or to the SCREENSHOT statement):
+//   - a video frame when one is due (avcap_video_due(), 30 a second) and the screen converted the layers since the last copy;
+//   - a picture for each press of the screenshot key, and one for each SCREENSHOT request (shot_wanted()).
+// No locks: while the screen thread converts, it renders the tiles, the text and the sprites into their layers' memories, so it makes
+// sdlscr_convseq odd before and even after (two atomic stores); the capture thread copies only between them and copies again when the number
+// changed under it (a sequence lock: the writer never waits). What the program writes meanwhile may be torn, as on the screen. The layer
+// memories are never freed while the thread runs (it is ended before cleanup_layers()). The snapshots come from a pool that the capture thread
+// fills itself the first time it needs one; an empty pool (the composer is behind) drops a video frame (counted) and delays a screenshot.
+static uint64_t     sdlscr_convseq = 0;         // atomic: odd while the screen thread converts the layers
+static unsigned     sdlscr_shotkeys = 0;        // atomic: presses of the screenshot key (the screen thread counts, the capture thread takes)
+static SDL_Thread*  sdlcap_thr = 0;
+static int          sdlcap_stop = 0;            // atomic
+static avpool_t     sdlcap_pool;                // the snapshots (taken from by the capture thread only)
+
+#define SDLCAP_NPIX     ( (size_t) SHOT_WIDTH * (size_t) SHOT_HEIGHT )
+#define SDLCAP_SNAPS    3
+#define SDLCAP_ALIGN(x) ( ( (x) + 15U ) & ~(size_t) 15U )
+#define SDLCAP_SIZE     ( SDLCAP_ALIGN( sizeof(avsnap_t) ) + NLAYERS * SDLCAP_ALIGN( 256U * sizeof(uint32_t) + SDLCAP_NPIX ) + SDLCAP_NPIX * sizeof(uint32_t) )
+
+// the layers from the back to the front as layer_order() gives them, read beside the screen thread
+static int sdlcap_order( int* out ) {
+    int under = __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE );
+    int n = 0;
+    for ( int pri=0; pri < NLAYERS; ++pri ) {
+        for ( int j=0; j < NLAYERS; ++j ) {
+            if ( __atomic_load_n( &layers[j].priority, __ATOMIC_RELAXED ) == (uint8_t) pri ) {
+                if ( j == under ) {
+                    out[n++] = LAY_3D;
+                }
+                out[n++] = j;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+// which layers are on, their order and the place of the 3D layer: a change of these changes the picture without a conversion
+static uint64_t sdlcap_key( void ) {
+    uint64_t k = (uint64_t)( __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE ) + 1 ) & 15U;
+    for ( int j=0; j < NLAYERS; ++j ) {
+        k = k << 5 | (uint64_t)( __atomic_load_n( &layers[j].priority, __ATOMIC_RELAXED ) & 15U ) << 1 | ( __atomic_load_n( &layers[j].disabled, __ATOMIC_ACQUIRE ) ? 1U : 0U );
+    }
+    return k << 1 | ( __atomic_load_n( &lay3d.disabled, __ATOMIC_ACQUIRE ) ? 1U : 0U );
+}
+
+// copies the layers into m (purpose AVSNAP_*); false when the screen thread converted them during every try. *pseq: the conversion copied
+static bool sdlcap_copy( avmsg_t* m, int purpose, uint64_t* pseq ) {
+    uint8_t* base = (uint8_t*) m->data;
+    avsnap_t* sn = (avsnap_t*) m->data;
+    for ( int tries=0; tries < 8; ++tries ) {
+        uint64_t s1 = __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE );
+        if ( ( s1 & 1U ) != 0 ) {
+            struct timespec ts = { 0, 500000L };   // (the screen thread converts: 0.5 ms)
+            nanosleep( &ts, 0 );
+            continue;
+        }
+        int ord[NLAYERS + 1];
+        int n = sdlcap_order( ord );
+        memset( sn, 0, sizeof(*sn) );
+        sn->purpose = purpose;
+        sn->n = n;
+        sn->backdrop = __atomic_load_n( &sdlscr_bgcol, __ATOMIC_ACQUIRE );
+        size_t off = SDLCAP_ALIGN( sizeof(avsnap_t) );
+        for ( int i=0; i < n; ++i ) {
+            const sdllayer_t* l = ord[i] == LAY_3D ? &lay3d : &layers[ord[i]];
+            avsnap_layer_t* sl = &sn->lay[i];
+            sl->enabled = !__atomic_load_n( &l->disabled, __ATOMIC_ACQUIRE );
+            if ( !sl->enabled ) {
+                continue;
+            }
+            if ( l->argb != 0 ) {
+                if ( off + SDLCAP_NPIX * sizeof(uint32_t) > m->cap ) { sl->enabled = false; continue; }
+                memcpy( base + off, l->argb, SDLCAP_NPIX * sizeof(uint32_t) );
+                sl->argb = off;
+                off += SDLCAP_ALIGN( SDLCAP_NPIX * sizeof(uint32_t) );
+            } else {
+                if ( l->memory == 0 || off + 256U * sizeof(uint32_t) + SDLCAP_NPIX > m->cap ) { sl->enabled = false; continue; }
+                memcpy( base + off, l->palette, 256U * sizeof(uint32_t) );
+                sl->pal = off;
+                memcpy( base + off + 256U * sizeof(uint32_t), l->memory, SDLCAP_NPIX );
+                sl->mem = off + 256U * sizeof(uint32_t);
+                off += SDLCAP_ALIGN( 256U * sizeof(uint32_t) + SDLCAP_NPIX );
+            }
+        }
+        m->len = off;
+        __atomic_thread_fence( __ATOMIC_ACQUIRE );
+        if ( __atomic_load_n( &sdlscr_convseq, __ATOMIC_RELAXED ) == s1 ) {
+            *pseq = s1;
+            return true;
+        }
+    }
+    return false;
+}
+
+// a snapshot for the compose thread; false when there is no pooled message or no clean copy (nothing posted)
+static bool sdlcap_snap( int purpose, uint64_t* pseq ) {
+    if ( sdlcap_pool.count == 0 && !avpool_fill( &sdlcap_pool, SDLCAP_SNAPS, SDLCAP_SIZE ) && sdlcap_pool.count == 0 ) {
+        return false;
+    }
+    avmsg_t* m = avpool_get( &sdlcap_pool, AVM_LAYERS );
+    if ( m == 0 ) {
+        return false;
+    }
+    if ( !sdlcap_copy( m, purpose, pseq ) ) {
+        avmsg_free( m );
+        return false;
+    }
+    m->t = avq_now();                               // (the time of the copy)
+    return avcomp_post( m );
+}
+
+static int sdlcap_main( void* arg ) {
+    (void) arg;
+    unsigned keys = __atomic_load_n( &sdlscr_shotkeys, __ATOMIC_ACQUIRE );
+    uint64_t lastseq = UINT64_MAX;                  // (the conversion of the last video frame: none yet)
+    uint32_t lastbg = 0;                            // (its backdrop: a new one is drawn by the screen thread without converting a layer)
+    uint64_t lastkey = 0;                           // (its layers on and off, their order: sdlcap_key())
+    while ( !__atomic_load_n( &sdlcap_stop, __ATOMIC_ACQUIRE ) ) {
+        uint64_t seq = 0;
+        if ( keys != __atomic_load_n( &sdlscr_shotkeys, __ATOMIC_ACQUIRE ) && sdlcap_snap( AVSNAP_SHOTKEY, &seq ) ) {
+            ++keys;                                 // (one picture a press; a failed one is tried again)
+        }
+        if ( shot_wanted() && !avcomp_shot_busy() ) {
+            sdlcap_snap( AVSNAP_SHOT, &seq );
+        }
+        bool first = false;
+        if ( avcap_video_due( &first ) ) {
+            uint32_t bg = __atomic_load_n( &sdlscr_bgcol, __ATOMIC_ACQUIRE );
+            uint64_t key = sdlcap_key();
+            if ( first || __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE ) != lastseq || bg != lastbg || key != lastkey ) {
+                if ( sdlcap_snap( AVSNAP_VIDEO, &seq ) ) {
+                    lastseq = seq;
+                    lastbg = bg;
+                    lastkey = key;
+                } else {
+                    avcap_video_dropped( 1 );       // (the next due frame tries again)
+                }
+            }
+        }
+        struct timespec ts = { 0, 2000000L };       // 2 ms
+        nanosleep( &ts, 0 );
+    }
+    return 0;
+}
+
+// starts the compose and the capture thread (the screen thread, after the layers were made); false: no captures
+static bool sdlcap_start( void ) {
+    if ( !avcomp_start() ) {
+        return false;
+    }
+    __atomic_store_n( &sdlcap_stop, 0, __ATOMIC_RELEASE );
+    sdlcap_thr = SDL_CreateThread( sdlcap_main, "sdlcap", 0 );
+    if ( sdlcap_thr == 0 ) {
+        avcomp_stop();
+        return false;
+    }
+    return true;
+}
+
+// ends them (the screen thread, before the layers are freed)
+static void sdlcap_end( void ) {
+    if ( sdlcap_thr != 0 ) {
+        __atomic_store_n( &sdlcap_stop, 1, __ATOMIC_RELEASE );
+        SDL_WaitThread( sdlcap_thr, 0 );
+        sdlcap_thr = 0;
+    }
+    avcomp_stop();                                  // (every snapshot is back in the pool now)
+    if ( sdlcap_pool.count > 0 ) {
+        avpool_retire( &sdlcap_pool );
+    }
+    memset( &sdlcap_pool, 0, sizeof(sdlcap_pool) );
+}
 static int                  sdlscr_iqr = 0;
 static int                  sdlscr_iqw = 0;
 
@@ -644,7 +765,9 @@ static int sdlscr_worker( void* arg ) {
 
     // confirm init ok
     sdlscr_initok = true;
-    avcap_set_video_source( SHOT_WIDTH, SHOT_HEIGHT );     // (video captures: the composed picture of the layers)
+    if ( sdlcap_start() ) {                                // (the capture and the compose thread: screenshots and video captures)
+        avcap_set_video_source( SHOT_WIDTH, SHOT_HEIGHT );
+    }
     sdlev_raise( SDLEV_SCREENWORKERINITDONE );
 
     // 1/60 s; lts/lastTick: due time of the current frame
@@ -861,7 +984,12 @@ static int sdlscr_worker( void* arg ) {
         sdllay_snapshot( &layers[0], NLAYERS ); sdllay_snapshot( &lay3d, 1 ); lay3d_settle();
         bool changed = sdllay_needsredraw( &layers[0], NLAYERS ) || sdllay_needsredraw( &lay3d, 1 );
         if ( changed ) {
-            if ( !sdllay_to_texture_many( &layers[0], NLAYERS ) || !sdllay_to_texture( &lay3d ) ) {
+            // (odd while the layers are converted: the capture thread copies them only between conversions; see "the capture thread")
+            __atomic_store_n( &sdlscr_convseq, __atomic_load_n( &sdlscr_convseq, __ATOMIC_RELAXED ) + 1U, __ATOMIC_RELAXED );
+            __atomic_thread_fence( __ATOMIC_RELEASE );
+            bool convok = sdllay_to_texture_many( &layers[0], NLAYERS ) && sdllay_to_texture( &lay3d );
+            __atomic_store_n( &sdlscr_convseq, __atomic_load_n( &sdlscr_convseq, __ATOMIC_RELAXED ) + 1U, __ATOMIC_RELEASE );
+            if ( !convok ) {
                 break;
             }
         }
@@ -869,14 +997,8 @@ static int sdlscr_worker( void* arg ) {
             SDL_Delay( (Uint32) sdlscr_dbgdelay );
             if ( sdlscr_dbgnosnap ) { sdllay_snapshot( &layers[0], NLAYERS ); sdllay_snapshot( &lay3d, 1 ); }
         }
-        if ( shotkey ) {
-            sdlscr_shot_key( sdlscr_bgcol );
-        }
-        sdlscr_capture_frame( changed, sdlscr_bgcol );
-        if ( shot_wanted() ) {                  // SCREENSHOT of a program: the picture goes to the program's thread (shot_grab())
-            static uint32_t shotbuf[SHOT_WIDTH * SHOT_HEIGHT];
-            sdlscr_shot_compose( shotbuf, sdlscr_bgcol );
-            shot_serve( shotbuf );
+        if ( shotkey ) {                        // (the capture thread makes the picture)
+            __atomic_add_fetch( &sdlscr_shotkeys, 1U, __ATOMIC_RELEASE );
         }
         if ( changed || !sdlscr_keepsbackbuffer ) {
             uint32_t c = sdlscr_bgcol;
@@ -934,6 +1056,7 @@ static int sdlscr_worker( void* arg ) {
     sdlscr_initok = false;
     avcap_video_end();                          // (no more frames: a video capture or movie ends here)
     avcap_set_video_source( 0, 0 );
+    sdlcap_end();                               // (before the layers are freed)
     sdljoy_shutdown();
 
 /* ERR5: */ cleanup_layers();
@@ -1644,7 +1767,7 @@ bool sdlscr_palette_setbyname( int layer, int index, const char* name, bool rese
 }
 
 void sdlscr_setbackdrop( uint32_t argb ) {
-    sdlscr_bgcol = argb;
+    __atomic_store_n( &sdlscr_bgcol, argb, __ATOMIC_RELEASE );
     sdllay_set_modified( &layers[LAY_BG] );
 }
 

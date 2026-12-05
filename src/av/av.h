@@ -104,6 +104,15 @@ typedef enum _av_counter_t {
 
 bool av_post( avmsg_t* m );                         // any thread: hands m to the AV thread (started on first use); false (m freed) when shut down
 bool av_flush( unsigned timeout_ms );               // waits until every message posted before is handled; false after the timeout
+
+// Late messages (owner's design, 2026-12-05): every message carries the time it was made (ns, avq_now()); a stage of the capture (the compose
+// thread, the AV thread) that gets a frame or a block of sound when the clock has gone on by more than the allowed lag drops it: the picture
+// stays as it was (the frame before is held longer) and the sound is replaced by as much silence, so the file keeps its time. 0: nothing is
+// dropped for lateness (the tests post messages with times in the past). Default AV_MAXLAG_DEFAULT.
+#define AV_MAXLAG_DEFAULT   ( UINT64_C(500000000) )     // 0.5 s
+void av_set_maxlag( uint64_t ns );
+uint64_t av_maxlag( void );
+bool av_late( uint64_t t );                         // the clock is more than the allowed lag past t
 void av_shutdown( void );                           // handles what is queued, closes the open streams, ends the thread (a later av_post() starts it again)
 bool av_running( void );                            // the thread is there
 

@@ -34,13 +34,14 @@
 /*
 Screenshots (roadmap item 82; no SDL, no VM, no I/O except shot_write_file()). The screen thread owns the layer memories, so the picture is always composed
 there: shot_compose() draws the layers (8 bit pictures with an ARGB palette each) over the backdrop, in priority order, with the same alpha blending as the
-renderer, into a 640 x 300 buffer of opaque ARGB pixels. Two ways to get a picture out of the screen thread, both without locks:
+renderer, into a 640 x 300 buffer of opaque ARGB pixels. Two ways to get a picture out of the layers, both without locks:
 
-  - A program's SCREENSHOT [file$]: the program thread calls shot_grab() (it asks the screen thread by an atomic word and waits, at most about 1 s, until the
-    screen thread has composed the picture into the slot's buffer and says so) and writes the BMP itself with the I/O layer (policy, drivers), so a file name
-    outside the program's folder is asked about in the program's thread as everywhere else. The screen thread only copies pixels (well below a millisecond).
-  - The screenshot key (PrtScr): the screen thread composes into a message and posts it to the AV thread (av.h), which writes
-    shot-YYYYMMDD-HHMMSS-n.bmp in the current directory, so the screen thread never waits for the disk.
+  - A program's SCREENSHOT [file$]: the program thread calls shot_grab() (it asks by an atomic word and waits, at most about 1 s, until the
+    picture was composed into the slot's buffer and says so) and writes the BMP itself with the I/O layer (policy, drivers), so a file name
+    outside the program's folder is asked about in the program's thread as everywhere else. In the window the capture thread copies the layers
+    when it sees the request and the compose thread (avcomp.h) composes and serves them; the screen thread does nothing for it.
+  - The screenshot key (PrtScr): the screen thread counts the press; the capture and the compose thread make the picture and post it to the AV
+    thread (av.h), which writes shot-YYYYMMDD-HHMMSS-n.bmp in the current directory.
 The console host's render thread (conrender.h) serves the same requests with the picture of its text screen (its size follows the terminal).
 
 The picture is the composed layers, not the window (no scaling, no letterbox bars, the mouse pointer sprite is in it when it is shown).

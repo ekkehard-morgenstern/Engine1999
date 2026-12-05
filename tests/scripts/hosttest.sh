@@ -157,8 +157,13 @@ probe() {           # file: "codec|type|width|height ... duration" of ffprobe
     ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of compact=p=0:nk=1 "$1" | tr '\n' ' '
 }
 probecheck() {      # file, least seconds, "movie" if it must have sound
+    i=0             # (ffmpeg runs at nice 10: on a busy machine it may still be finishing the file; up to 20 s)
+    while [ $i -lt 20 ]; do
+        p=$(probe "$1" 2> /dev/null)
+        case "$p" in *"h264|video"*) break;; esac
+        sleep 1; i=$((i + 1))
+    done
     [ -s "$1" ] || { echo "FAILED: hosttest (no capture file $1; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
-    p=$(probe "$1")
     case "$p" in *"h264|video|1280|600"*) ;; *) echo "FAILED: hosttest ($1 is no H.264 picture of 1280 x 600: $p)"; exit 1;; esac
     if [ "$3" = movie ]; then
         case "$p" in *"aac|audio"*) ;; *) echo "FAILED: hosttest ($1 has no AAC sound: $p)"; exit 1;; esac

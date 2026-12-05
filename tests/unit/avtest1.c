@@ -36,6 +36,8 @@
 #include "wav.h"
 #include "bmp.h"
 #include "avcap.h"
+#include "avcomp.h"
+#include "shot.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -717,6 +719,131 @@ static void test_avcap_video( void ) {
     unsetenv( "ENGINE1999_FFMPEG" );
 }
 
+// late messages (owner's design, 2026-12-05): a frame or a block of sound that comes more than the allowed lag after its time is dropped; the
+// picture before it is held, the sound is replaced by silence of its length; the report tells how many frames were dropped
+static void test_late( void ) {
+    char name[700], fn[800];
+    check( av_maxlag() == 0, "the lag check is off for the tests with times in the past" );
+    av_set_maxlag( 200U * MS );
+    uint64_t now = avq_now(), t0 = now - 1000U * MS;
+    check( av_late( now - 300U * MS ) && !av_late( now - 50U * MS ), "av_late(): 300 ms ago is late, 50 ms ago is not" );
+    avmsg_t* m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/late.bmp", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 10; m->format = AVV_BMP; m->t = t0;
+    m->rate = 8000; m->channels = 1;
+    av_post( m );
+    post_frame_at( 11, 8, 4, t0 + 5U * MS );       // late: dropped
+    post_block_at( 8000, 800, t0 + 10U * MS );     // late: 800 frames of silence
+    post_frame_at( 22, 8, 4, now );                 // in time
+    post_block_at( 8000, 800, now );
+    m = avmsg_new( AVM_VIDEO_CLOSE );
+    m->t = now + 100U * MS; m->lost = 2;            // (2 more dropped on the way)
+    av_post( m );
+    { struct timespec ts = { 0, 150000000L }; nanosleep( &ts, 0 ); }   // (the flush's own message must sort after the closing's time)
+    check( av_flush( 3000 ), "flush after the late messages" );
+    snprintf( fn, sizeof(fn), "%s/late-000001.bmp", tdir );
+    check( bmp_blue( fn ) == 22, "the late frame is not in the file, the one in time takes its slots" );
+    check( strstr( lastreport, "3 dropped" ) != 0, "the report counts the dropped frames (1 late + 2 on the way)" );
+    if ( strstr( lastreport, "3 dropped" ) == 0 ) printf( "  report: %s\n", lastreport );
+    check( strstr( lastreport, "filled with silence" ) != 0, "... and the late sound filled with silence" );
+    snprintf( fn, sizeof(fn), "%s/late.wav", tdir );
+    size_t len = 0;
+    uint8_t* d = slurp( fn, &len );
+    bool quiet = d != 0 && len >= WAV_HEADER + 2U * 880U, loud = false;
+    for ( size_t i=0; quiet && i < 880; ++i ) {
+        if ( rd16( d + WAV_HEADER + 2U * i ) != 0 ) quiet = false;
+    }
+    for ( size_t i=WAV_HEADER; d != 0 && i + 1 < len; i += 2 ) {
+        if ( rd16( d + i ) != 0 ) loud = true;
+    }
+    check( quiet && loud, "the late block is silence, the block in time is sound" );
+    check( len > WAV_HEADER + 2U * 8000U, "the sound keeps its time (about 1.1 s)" );
+    free( d );
+    av_set_maxlag( 0 );
+
+    // sound the producer lost (its pool was empty) is filled in exactly, also when it is too short for the gap of the times (0.1 s)
+    t0 = avq_now() - 5000U * MS;
+    m = avmsg_new( AVM_AUDIO_OPEN );
+    snprintf( name, sizeof(name), "%s/lost.wav", tdir );
+    m->name = strdup( name ); m->rate = 8000; m->channels = 1; m->t = t0;
+    av_post( m );
+    post_block_at( 8000, 800, t0 + 10U * MS );
+    m = avmsg_new( AVM_AUDIO );
+    m->t = t0 + 160U * MS; m->lost = 400;           // (0.05 s lost before it: under the slack of the times)
+    m->len = sizeof(float) * 800; m->data = calloc( 800, sizeof(float) );
+    av_post( m );
+    post_close_at( AVM_AUDIO_CLOSE, t0 + 300U * MS );
+    check( av_flush( 3000 ), "flush after the lost sound" );
+    snprintf( fn, sizeof(fn), "%s/lost.wav", tdir );
+    check( fsize( fn ) == WAV_HEADER + 2 * ( 800 + 400 + 800 ), "the 400 lost frames are filled with silence" );
+    check( strstr( lastreport, "audio capture saved" ) != 0 && strstr( lastreport, "filled with silence" ) != 0, "the audio report tells the filled sound" );
+}
+
+// a snapshot of one palette layer (all pixels index 1) and the backdrop
+static avmsg_t* snap_msg( int purpose, uint32_t color, uint64_t t ) {
+    size_t npix = (size_t) SHOT_WIDTH * SHOT_HEIGHT, off = 256;
+    avmsg_t* m = avmsg_new( AVM_LAYERS );
+    m->len = off + 1024U + npix;
+    m->data = calloc( 1U, m->len );
+    m->t = t;
+    avsnap_t* sn = (avsnap_t*) m->data;
+    sn->purpose = purpose; sn->n = 1; sn->backdrop = 0xFF000000U;
+    sn->lay[0].enabled = true; sn->lay[0].pal = off; sn->lay[0].mem = off + 1024U;
+    ((uint32_t*)( (uint8_t*) m->data + off ))[1] = color;
+    memset( (uint8_t*) m->data + off + 1024U, 1, npix );
+    return m;
+}
+
+static uint32_t grabbed[SHOT_WIDTH * SHOT_HEIGHT];
+static int grabbed_ok = 0;
+static void* grabber( void* arg ) {
+    (void) arg;
+    int w = 0, h = 0;
+    __atomic_store_n( &grabbed_ok, shot_grab_size( grabbed, SHOT_WIDTH * SHOT_HEIGHT, &w, &h ) && w == SHOT_WIDTH && h == SHOT_HEIGHT ? 1 : 2, __ATOMIC_RELEASE );
+    return 0;
+}
+
+// the compose thread: SCREENSHOT is served, a video snapshot becomes a frame, a late one is dropped
+static void test_compose( void ) {
+    const char* err = 0;
+    char name[700];
+    check( avcomp_start() && avcomp_start(), "the compose thread starts (a second start does nothing)" );
+    pthread_t th;
+    pthread_create( &th, 0, grabber, 0 );
+    for ( int i=0; i < 500 && !shot_wanted(); ++i ) { struct timespec ts = { 0, 1000000L }; nanosleep( &ts, 0 ); }
+    check( shot_wanted() && !avcomp_shot_busy(), "a SCREENSHOT request waits" );
+    check( avcomp_post( snap_msg( AVSNAP_SHOT, 0xFF00FF00U, avq_now() ) ) && avcomp_shot_busy(), "its snapshot is on the way" );
+    pthread_join( th, 0 );
+    check( grabbed_ok == 1 && grabbed[0] == 0xFF00FF00U && grabbed[SHOT_WIDTH * SHOT_HEIGHT - 1] == 0xFF00FF00U, "the composed picture is served" );
+    for ( int i=0; i < 200 && avcomp_shot_busy(); ++i ) { struct timespec ts = { 0, 1000000L }; nanosleep( &ts, 0 ); }
+    check( !avcomp_shot_busy(), "... and the request is done" );
+
+    setenv( "ENGINE1999_FFMPEG", "none", 1 );
+    avcap_set_video_source( SHOT_WIDTH, SHOT_HEIGHT );
+    avcap_set_video_format( "bmp", &err );
+    snprintf( name, sizeof(name), "%s/comp", tdir );
+    check( avcap_video_begin( name, false, 0, 0, &err ), "a video capture of the composed picture" );
+    av_set_maxlag( 200U * MS );
+    uint64_t lost = avcap_video_lost();
+    avcomp_post( snap_msg( AVSNAP_VIDEO, 0xFF000033U, avq_now() - 1000U * MS ) );   // late: dropped
+    for ( int i=0; i < 500 && avcap_video_lost() == lost; ++i ) { struct timespec ts = { 0, 1000000L }; nanosleep( &ts, 0 ); }
+    check( avcap_video_lost() == lost + 1, "a late snapshot is dropped and counted" );
+    avcomp_post( snap_msg( AVSNAP_VIDEO, 0xFF000044U, avq_now() ) );
+    struct timespec ts = { 0, 100000000L };
+    nanosleep( &ts, 0 );
+    avcap_video_end();
+    check( av_flush( 3000 ), "flush after the composed video" );
+    snprintf( name, sizeof(name), "%s/comp-000001.bmp", tdir );
+    check( bmp_blue( name ) == 0x44, "the snapshot in time is the first frame" );
+    check( strstr( lastreport, "1 dropped" ) != 0, "the report counts the dropped snapshot" );
+    av_set_maxlag( 0 );
+    avcomp_stop();
+    check( !avcomp_post( snap_msg( AVSNAP_VIDEO, 0, avq_now() ) ), "after the stop nothing is taken" );
+    avcap_set_video_format( "mp4", &err );
+    avcap_set_video_source( 0, 0 );
+    unsetenv( "ENGINE1999_FFMPEG" );
+}
+
 static void cleanup( void ) {
     DIR* d = opendir( tdir );
     if ( d != 0 ) {
@@ -739,6 +866,7 @@ int main( void ) {
         printf( "avtest1: can't make a folder in %s\n", tmp != 0 ? tmp : "/tmp" );
         return 1;
     }
+    av_set_maxlag( 0 );                             // (most tests post messages with times in the past; test_late() switches it on)
     test_sort();
     test_many();
     test_wav();
@@ -752,6 +880,8 @@ int main( void ) {
     test_avcap();
     test_video();
     test_avcap_video();
+    test_late();
+    test_compose();
     av_shutdown();
     cleanup();
     printf( "avtest1: %d checks, %d failure(s)\n", total, failures );

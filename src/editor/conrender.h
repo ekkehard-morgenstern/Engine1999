@@ -34,7 +34,7 @@
 /*
 The console host's render thread (roadmap item 83 step 4, owner's design point 5 of 2026-11-08): while engine1999c runs in screen mode, a thread of
 its own draws the text screen that the terminal shows (txtscr_render_cells(): the Engine's 8 x 12 font, the start palette) into pictures, as the
-window's screen thread composes its layers, and hands them on:
+window's capture and compose threads make its pictures, and hands them on:
   - to a program's SCREENSHOT (it serves the request slot of shot.h; the picture is as big as the screen: columns * 8 x rows * 12 pixels, at most
     SHOT_MAXW x SHOT_MAXH);
   - to a video capture (avcap.h: it is the video source; a frame when one is due and the picture changed since the last one).

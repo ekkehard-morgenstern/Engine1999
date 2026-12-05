@@ -43,9 +43,12 @@ counted) and posts it. avcap_audio_end() switches the capture off and posts AVM_
 ended (END CAPTURE, the stop key) or the Engine ends (av_shutdown()), also after the program that began it has ended.
 
 Video: the screen tells the size of its picture with avcap_set_video_source(). avcap_video_begin() posts AVM_VIDEO_OPEN (30 fps) and switches the
-capture on; from then on the screen thread asks avcap_video_due() every frame and, when a frame is due (and the picture changed since the last
-one), composes the layers into a pooled message of avcap_video_take() and posts it with avcap_video_post(); an empty pool (the encoder is behind)
-drops the frame (counted; the AV thread holds the previous one longer). avcap_video_end() switches it off and posts AVM_VIDEO_CLOSE.
+capture on. The frames are made outside the thread that shows the picture (owner's design, 2026-12-05): in the window a capture thread asks
+avcap_video_due() and, when a frame is due and the picture changed, copies the layers (AVM_LAYERS) for the compose thread (avcomp.h), which
+composes them into a pooled message of avcap_video_take() and posts it with avcap_video_post(); in the console host its render thread does
+both (conrender.h). An empty pool (the encoder is behind) or a frame that came too late (av_late()) is dropped and counted
+(avcap_video_dropped(); the AV thread holds the previous one longer, and the report line tells how many). avcap_video_end() switches it off
+and posts AVM_VIDEO_CLOSE with the count of its frames that were dropped on the way.
 A movie (avcap_video_begin() with audio) is both at once in one file: the audio capture runs too and its blocks go into the movie; ending
 either part (avcap_audio_end() or avcap_video_end()) ends the movie. One video capture at a time; an audio capture of its own may run beside a
 video capture (two files).
@@ -81,12 +84,15 @@ bool avcap_video_begin( const char* name, bool audio, char* used, size_t usedsiz
 bool avcap_video_end( void );               // false if none was running (ends a movie's sound too)
 bool avcap_video_active( void );
 bool avcap_movie_active( void );
-uint64_t avcap_video_lost( void );          // frames lost because the pool was empty
+uint64_t avcap_video_lost( void );          // frames dropped on their way to the AV thread (all captures together)
+void avcap_video_dropped( uint64_t n );     // any stage before the AV thread: n frames of the running capture were dropped
 
-// the screen thread only: is a frame due now (true at most 30 times a second while a video capture runs; *first: the first one of a capture)?
+// the one thread that paces the frames (the window's capture thread, the console's render thread): is a frame due now (true at most 30
+// times a second while a video capture runs; *first: the first one of a capture)?
 bool avcap_video_due( bool* first );
-avmsg_t* avcap_video_take( void );          // a pooled AVM_VIDEO message of the running capture's size (w, h, len set: the source's size when it began;
-                                            // data to fill), 0 when the pool is empty
+// the one thread that fills the frames (the window's compose thread, the console's render thread): a pooled AVM_VIDEO message of the running
+// capture's size (w, h, len set: the source's size when it began; data to fill), 0 when the pool is empty (counted as dropped)
+avmsg_t* avcap_video_take( void );
 void avcap_video_post( avmsg_t* m );
 
 #endif

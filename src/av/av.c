@@ -36,6 +36,7 @@
 #include <fcntl.h>
 #include <strings.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 
 extern char** environ;
 
@@ -62,6 +63,21 @@ uint64_t av_count( av_counter_t c ) {
 
 static void av_inc( av_counter_t c, uint64_t n ) {
     __atomic_add_fetch( &av_counters[c], n, __ATOMIC_ACQ_REL );
+}
+
+static uint64_t     av_lag = AV_MAXLAG_DEFAULT;    // atomic word (av_set_maxlag())
+
+void av_set_maxlag( uint64_t ns ) {
+    __atomic_store_n( &av_lag, ns, __ATOMIC_RELEASE );
+}
+
+uint64_t av_maxlag( void ) {
+    return __atomic_load_n( &av_lag, __ATOMIC_ACQUIRE );
+}
+
+bool av_late( uint64_t t ) {
+    uint64_t lag = av_maxlag();
+    return lag > 0 && avq_now() > t + lag;
 }
 
 void av_set_report( void (*fn)( void* ud, const char* line ), void* ud ) {
@@ -272,6 +288,7 @@ static bool av_spawn( char* const* argv, int* fds, int nin, pid_t* ppid ) {
     if ( rc != 0 ) {
         return false;
     }
+    setpriority( PRIO_PROCESS, (id_t) pid, 10 );   // (the encoder yields to the Engine's threads: the game keeps its frame rate, the encoder catches up later)
     *ppid = pid;
     return true;
 }
@@ -477,12 +494,16 @@ static void av_audio_close( void ) {
     if ( !av_audio_open || av_audio_movie ) {
         return;                                     // (a movie's sound ends with its picture: av_video_close())
     }
-    uint64_t frames = av_audio_frames;
+    uint64_t frames = av_audio_frames, pad = av_audio_pad;
     int rate = av_audio_rate;
     bool piped = av_asink == AS_PIPE;
     if ( av_audio_finish() ) {
         av_inc( AVC_STREAMS, 1 );
-        av_reportf( "audio capture saved: %s (%.1f s)", av_audio_name, rate > 0 ? (double) frames / (double) rate : 0.0 );
+        char extra[100] = "";
+        if ( pad > 0 && rate > 0 ) {
+            snprintf( extra, sizeof(extra), "; %.1f s of lost sound filled with silence", (double) pad / (double) rate );
+        }
+        av_reportf( "audio capture saved: %s (%.1f s%s)", av_audio_name, rate > 0 ? (double) frames / (double) rate : 0.0, extra );
     } else {
         av_inc( AVC_ERRORS, 1 );
         av_reportf( "audio capture %s: can't write the file%s", av_audio_name, piped ? " (ffmpeg failed)" : "" );
@@ -611,7 +632,13 @@ static bool av_audio_block( avmsg_t* m ) {
             }
         }
         av_audio_first = av_audio_frames;
-    } else if ( mt > av_audio_t1 ) {
+    } else {
+        if ( m->lost > 0 && m->lost < (uint64_t) AV_MAXPAD * rate ) {     // (lost right before it, as the producer counted: exactly as much silence)
+            av_audio_pad += m->lost;
+            av_audio_silence( m->lost );
+        }
+    }
+    if ( av_audio_t1 != 0 && mt > av_audio_t1 && av_audio_frames != av_audio_first ) {
         uint64_t have = av_audio_frames - av_audio_first;                   // frames since the first block
         uint64_t due = av_ns_to_frames( mt - av_audio_t1, av_audio_rate );  // where this block belongs
         uint64_t slack = rate / 10U > 3U * frames ? rate / 10U : 3U * frames;  // (the callback's own jitter: 0.1 s or three blocks)
@@ -619,6 +646,12 @@ static bool av_audio_block( avmsg_t* m ) {
             av_audio_pad += due - have;
             av_audio_silence( due - have );
         }
+    }
+    if ( av_late( m->t ) ) {                        // (too late: as much silence instead, the stream keeps its time)
+        av_inc( AVC_DROPPED, 1 );
+        av_audio_pad += frames;
+        av_audio_silence( frames );
+        return false;
     }
     if ( av_asink == AS_PIPE ) {
         if ( av_feeder_failed( &av_afeed ) ) {
@@ -650,16 +683,16 @@ enum { VS_NONE = 0, VS_BMP, VS_PIPE };
 typedef struct _av_vfmtinfo_t {
     const char* name;
     const char* ext;
-    const char* vargs[14];      // ffmpeg's video options
+    const char* vargs[18];      // ffmpeg's video options
     const char* aargs[8];       // ... and those of a movie's sound
 } av_vfmtinfo_t;
 
 static const av_vfmtinfo_t av_vformats[AVV_N] = {
-    { "MP4",  ".mp4",  { "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", 0 },
+    { "MP4",  ".mp4",  { "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-pix_fmt", "yuv420p", "-threads", "2", "-movflags", "+faststart", 0 },
                        { "-c:a", "aac", "-b:a", "192k", 0 } },
-    { "MKV",  ".mkv",  { "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", 0 },
+    { "MKV",  ".mkv",  { "-c:v", "libx264", "-preset", "superfast", "-crf", "18", "-pix_fmt", "yuv420p", "-threads", "2", 0 },
                        { "-c:a", "flac", 0 } },
-    { "WEBM", ".webm", { "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "30", 0 },
+    { "WEBM", ".webm", { "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "30", "-threads", "2", 0 },
                        { "-c:a", "libopus", "-b:a", "160k", "-ar", "48000", 0 } },
     { "BMP",  ".bmp",  { 0 }, { 0 } },
 };
@@ -698,6 +731,7 @@ static int          av_video_w = 0, av_video_h = 0, av_video_fps = 0;
 static uint64_t     av_video_t0 = 0;
 static uint64_t     av_video_slot = 0;              // the next slot that has no frame yet
 static uint64_t     av_video_n = 0;                 // frames in the file
+static uint64_t     av_video_lost = 0;              // frames dropped: too late here, and on their way (AVM_VIDEO_CLOSE)
 static avmsg_t*     av_vpend = 0;                   // the newest frame: written once the next one (or the closing) tells how long it stays
 
 // slots of the stream whose time is before t
@@ -794,7 +828,11 @@ static void av_video_close_at( uint64_t t ) {
         snprintf( extra + l, sizeof(extra) - l, "; %.1f s of lost sound filled with silence", (double) apad / (double) arate );
     }
     double secs = av_video_fps > 0 ? (double) av_video_n / (double) av_video_fps : 0.0;
-    av_reportf( "%s capture saved: %s%s (%.1f s, %" PRIu64 " frames%s)", what, av_video_name, bmp ? "-000001.bmp ..." : "", secs, av_video_n, extra );
+    char lost[60] = "";
+    if ( av_video_lost > 0 ) {
+        snprintf( lost, sizeof(lost), ", %" PRIu64 " dropped", av_video_lost );
+    }
+    av_reportf( "%s capture saved: %s%s (%.1f s, %" PRIu64 " frames%s%s)", what, av_video_name, bmp ? "-000001.bmp ..." : "", secs, av_video_n, lost, extra );
 }
 
 static void av_video_close( void ) {
@@ -825,7 +863,7 @@ static void av_video_start( const avmsg_t* m ) {
     av_video_w = m->w; av_video_h = m->h;
     av_video_fps = m->fps > 0 ? m->fps : 0;
     av_video_t0 = m->t;
-    av_video_slot = 0; av_video_n = 0;
+    av_video_slot = 0; av_video_n = 0; av_video_lost = 0;
     av_video_err = false;
     av_video_movie = movie;
     const char* what = movie ? "movie" : "video";
@@ -927,6 +965,11 @@ static bool av_video_frame( avmsg_t* m ) {
         av_video_emit( m, 1 );
         return true;
     }
+    if ( av_late( m->t ) ) {                        // (too late: the held frame stays longer)
+        ++av_video_lost;
+        av_inc( AVC_DROPPED, 1 );
+        return false;
+    }
     uint64_t n = av_video_slots_before( m->t );     // (slots before this frame: the held one shows in them)
     if ( av_vpend != 0 ) {                          // (the first frame also takes the slots before it: nothing else was there)
         av_video_emit( av_vpend, n > av_video_slot ? n - av_video_slot : 0U );
@@ -944,7 +987,7 @@ static bool av_handle( avmsg_t* m ) {
         case AVM_AUDIO_CLOSE:   av_audio_close(); return false;
         case AVM_VIDEO_OPEN:    av_video_start( m ); return false;
         case AVM_VIDEO:         return av_video_frame( m );
-        case AVM_VIDEO_CLOSE:   av_video_close_at( m->t ); return false;
+        case AVM_VIDEO_CLOSE:   av_video_lost += av_video_open ? m->lost : 0U; av_video_close_at( m->t ); return false;
         case AVM_SYNC:          __atomic_store_n( &av_synced, m->seq + 1U, __ATOMIC_RELEASE ); return false;
         default:                av_inc( AVC_DROPPED, 1 ); return false;
     }
