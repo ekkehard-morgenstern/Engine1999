@@ -60,14 +60,14 @@ endif
 
 # -- where things are ---------------------------------------------------------------------------
 #
-# The sources are in src/<area>/ (common basic io sound gfx 3d input editor sdl hosts), the tests in tests/unit/ (automated, make check)
+# The sources are in src/<area>/ (common basic io sound av gfx 3d input editor sdl hosts), the tests in tests/unit/ (automated, make check)
 # and tests/manual/ (interactive); every object, the library, the test programs and the generated version.h go to build/ (git-ignored).
 # The two hosts engine1999 and engine1999c are linked into the top folder. Headers are included by their bare name ("bastok.h"): every
 # source folder is on the include path, and the compiler writes the header dependencies of each object (build/*.d, -MMD).
 
 B=build
 .DEFAULT_GOAL=all
-SRCDIRS=src/common src/basic src/io src/sound src/gfx src/3d src/input src/editor src/sdl src/hosts
+SRCDIRS=src/common src/basic src/io src/sound src/av src/gfx src/3d src/input src/editor src/sdl src/hosts
 TESTDIRS=tests/unit tests/manual
 vpath %.c $(SRCDIRS) $(TESTDIRS)
 vpath %.h $(SRCDIRS)
@@ -85,7 +85,7 @@ $(B):
 -include $(wildcard $(B)/*.d)
 
 # the automated tests (make check runs them from the top folder: build/vmtest1 ...), the interactive test programs, those of them that need SDL2
-CHECKTESTS=poltest1 vmtest1 repltest1 ansitest1 txttest1 asmtest1 synthtest1 iotest1 gfxtest1 buildtest1 contest1 keytest1 scrtest1 libtest1 uitest1 synhltest1 fonttest1 joytest1 w3dtest1 shottest1 jsontest1 noisetest1 housetest1 worldtest1 m3dtest1 gltest1 m3dgltest1
+CHECKTESTS=poltest1 vmtest1 repltest1 ansitest1 txttest1 asmtest1 synthtest1 iotest1 gfxtest1 buildtest1 contest1 keytest1 scrtest1 libtest1 uitest1 synhltest1 fonttest1 joytest1 w3dtest1 shottest1 avtest1 jsontest1 noisetest1 housetest1 worldtest1 m3dtest1 gltest1 m3dgltest1
 MANUALTESTS=sdltest1 sdltest2 sdltest3 sdltest4 basictest1 basictest2 testcomp1 gl3dtest1
 SDLTESTS=sdltest1 sdltest2 sdltest3 sdltest4 gltest1 m3dgltest1 gl3dtest1
 TESTPROGS=$(CHECKTESTS) $(MANUALTESTS)
@@ -117,7 +117,7 @@ vmref:
 vmref-check:
 	perl tools/instref.pl --check
 
-BASEMOD=glload.o m3dgl.o sdlevent.o sdllayer.o sdlmain.o sdlscreen.o textscreen.o tilescreen.o sprscreen.o sprpath.o policy.o 8x12font1.o sdlaudio.o synth.o mml.o printusing.o clipboard.o sdlutil.o \
+BASEMOD=glload.o m3dgl.o sdlevent.o sdllayer.o sdlmain.o sdlscreen.o textscreen.o tilescreen.o sprscreen.o sprpath.o policy.o 8x12font1.o sdlaudio.o synth.o mml.o printusing.o clipboard.o sdlutil.o avq.o av.o wav.o \
 		basic.o baspgm.o baslin.o bastok.o bascomp.o nodetype.o codegen.o cgenctl.o cgendecl.o cgenprog.o vars.o runtime.o vm.o basfiles.o iodev.o gfxcore.o gfxops.o w3d.o w3dworld.o m3d.o m3dsoft.o m3dworld.o json.o jsonops.o noise.o roadnet.o house.o randseed.o world.o bmp.o shot.o gfxfile.o basbuild.o baslib.o cgenlib.o basrepl.o basdebug.o ansi.o palette.o keyseq.o keystate.o cursors.o mouse.o joy.o sdljoy.o sdlkeys.o scredit.o conscr.o fulledit.o vmasm.o monitor.o font.o ui.o synhl.o
 
 LIBMOD=$(addprefix $(B)/,$(BASEMOD))
@@ -258,7 +258,7 @@ man-check: engine1999 engine1999c
 # -- check and dist (packaging, roadmap item 66) ---------------------------------------------------------
 # make check: all automated tests (the programs of CHECKTESTS, no display needed) and the man pages check; prints one line per test, the output of
 # a failing one, and fails if any failed. Run it in the build directory.
-CHECKTESTS=poltest1 vmtest1 repltest1 ansitest1 txttest1 asmtest1 synthtest1 iotest1 gfxtest1 buildtest1 contest1 keytest1 scrtest1 libtest1 uitest1 synhltest1 fonttest1 joytest1 w3dtest1 shottest1 jsontest1 noisetest1 housetest1 worldtest1 m3dtest1 gltest1 m3dgltest1
+CHECKTESTS=poltest1 vmtest1 repltest1 ansitest1 txttest1 asmtest1 synthtest1 iotest1 gfxtest1 buildtest1 contest1 keytest1 scrtest1 libtest1 uitest1 synhltest1 fonttest1 joytest1 w3dtest1 shottest1 avtest1 jsontest1 noisetest1 housetest1 worldtest1 m3dtest1 gltest1 m3dgltest1
 
 check: $(addprefix $(B)/,$(CHECKTESTS)) engine1999 engine1999c
 	@fail=0; log=$$(mktemp); \

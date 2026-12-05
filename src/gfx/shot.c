@@ -27,6 +27,7 @@
 */
 
 #include "shot.h"
+#include "bmp.h"
 
 // -- composing ----------------------------------------------------------------------------------------------
 
@@ -82,33 +83,7 @@ void shot_autoname( char* buf, size_t size, time_t t, unsigned n ) {
 }
 
 bool shot_encode( const uint32_t* argb, uint8_t** pout, size_t* plen ) {
-    size_t stride = (size_t) SHOT_WIDTH * 3U;
-    stride = ( stride + 3U ) & ~(size_t) 3U;
-    size_t datasz = stride * (size_t) SHOT_HEIGHT, off = 14U + 40U;
-    uint8_t* o = (uint8_t*) calloc( 1U, off + datasz );
-    if ( o == 0 ) {
-        return false;
-    }
-    uint32_t total = (uint32_t)( off + datasz );
-    o[0] = 'B'; o[1] = 'M';
-    o[2] = (uint8_t) total; o[3] = (uint8_t)( total >> 8 ); o[4] = (uint8_t)( total >> 16 ); o[5] = (uint8_t)( total >> 24 );
-    o[10] = (uint8_t) off;
-    o[14] = 40;
-    o[18] = (uint8_t) SHOT_WIDTH; o[19] = (uint8_t)( SHOT_WIDTH >> 8 );
-    o[22] = (uint8_t) SHOT_HEIGHT; o[23] = (uint8_t)( SHOT_HEIGHT >> 8 );
-    o[26] = 1; o[28] = 24;
-    o[34] = (uint8_t) datasz; o[35] = (uint8_t)( datasz >> 8 ); o[36] = (uint8_t)( datasz >> 16 ); o[37] = (uint8_t)( datasz >> 24 );
-    o[38] = 0x13; o[39] = 0x0B; o[42] = 0x13; o[43] = 0x0B;        // 2835 pixels per metre
-    for ( int y=0; y < SHOT_HEIGHT; ++y ) {
-        uint8_t* row = o + off + stride * (size_t)( SHOT_HEIGHT - 1 - y );
-        const uint32_t* src = argb + (size_t) y * SHOT_WIDTH;
-        for ( int x=0; x < SHOT_WIDTH; ++x ) {
-            row[3*x] = (uint8_t) src[x]; row[3*x+1] = (uint8_t)( src[x] >> 8 ); row[3*x+2] = (uint8_t)( src[x] >> 16 );
-        }
-    }
-    *pout = o;
-    *plen = off + datasz;
-    return true;
+    return bmp_encode24( SHOT_WIDTH, SHOT_HEIGHT, argb, pout, plen );
 }
 
 bool shot_write_file( const char* name, const uint32_t* argb, const char** err ) {

@@ -31,6 +31,7 @@
 #include <unistd.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include "av.h"
 #include "basrepl.h"
 #include "basdebug.h"
 #include "gfxops.h"
@@ -2125,6 +2126,7 @@ static void usage( FILE* out, const char* prog ) {
 }
 
 int main( int argc, char** argv ) {
+    atexit( av_shutdown );                  // the AV thread (av.h) writes what is queued and closes open captures at the end
     if ( embedded_program_start != 0 ) {
         return con_run_embedded( argc, argv );
     }

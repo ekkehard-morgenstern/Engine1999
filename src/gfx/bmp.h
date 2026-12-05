@@ -55,6 +55,9 @@ void bmp_free( bmp_image_t* img );
 // 8 bits per pixel, bottom-up, a 256 entry palette (the alpha of an entry goes into the reserved byte); the result is malloc()ed
 bool bmp_encode8( int w, int h, const uint8_t* idx, const uint32_t pal[256], uint8_t** pout, size_t* plen );
 
+// 24 bits per pixel, bottom-up, no palette (the alpha of the pixels is ignored); argb is w * h pixels, top row first; the result is malloc()ed
+bool bmp_encode24( int w, int h, const uint32_t* argb, uint8_t** pout, size_t* plen );
+
 // the nearest entry of pal[first..255] to an opaque color (RGB distance, entries that are fully transparent are skipped);
 // a pixel with alpha < 128 is entry 0
 int bmp_nearest( const uint32_t pal[256], int first, uint32_t argb );

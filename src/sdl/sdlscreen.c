@@ -44,6 +44,7 @@
 #include "scrdrv.h"
 #include "clipboard.h"
 #include "shot.h"
+#include "av.h"
 
 #define NLAYERS 5
 #define LAY_BG          0
@@ -134,44 +135,24 @@ static void sdlscr_shot_compose( uint32_t* out, uint32_t backdrop ) {
     shot_compose( sl, n, backdrop, out );
 }
 
-typedef struct _sdlscr_shotjob_t {
-    uint32_t*   pix;
-    char        name[80];
-} sdlscr_shotjob_t;
-
-// the screenshot key: a short-lived thread writes the file, so the screen thread never waits for the disk
-static int sdlscr_shot_writer( void* arg ) {
-    sdlscr_shotjob_t* job = (sdlscr_shotjob_t*) arg;
-    const char* err = 0;
-    if ( shot_write_file( job->name, job->pix, &err ) ) {
-        fprintf( stderr, "screenshot saved: %s\n", job->name );
-    } else {
-        fprintf( stderr, "screenshot %s: %s\n", job->name, err );
-    }
-    free( job->pix );
-    free( job );
-    return 0;
-}
-
+// the screenshot key: the picture goes to the AV thread (av.h), which writes it, so the screen thread never waits for the disk
 static void sdlscr_shot_key( uint32_t backdrop ) {
-    sdlscr_shotjob_t* job = (sdlscr_shotjob_t*) calloc( 1U, sizeof(*job) );
-    if ( job == 0 ) {
+    avmsg_t* m = avmsg_new( AVM_SHOT );
+    char name[80];
+    if ( m == 0 ) {
         return;
     }
-    job->pix = (uint32_t*) malloc( sizeof(uint32_t) * SHOT_WIDTH * SHOT_HEIGHT );
-    if ( job->pix == 0 ) {
-        free( job );
+    m->w = SHOT_WIDTH; m->h = SHOT_HEIGHT;
+    m->len = sizeof(uint32_t) * SHOT_WIDTH * SHOT_HEIGHT;
+    m->data = malloc( m->len );
+    shot_autoname( name, sizeof(name), time( 0 ), shot_nextnumber() );
+    m->name = strdup( name );
+    if ( m->data == 0 || m->name == 0 ) {
+        avmsg_free( m );
         return;
     }
-    sdlscr_shot_compose( job->pix, backdrop );
-    shot_autoname( job->name, sizeof(job->name), time( 0 ), shot_nextnumber() );
-    SDL_Thread* th = SDL_CreateThread( sdlscr_shot_writer, "screenshot", job );
-    if ( th == 0 ) {
-        free( job->pix );
-        free( job );
-        return;
-    }
-    SDL_DetachThread( th );
+    sdlscr_shot_compose( (uint32_t*) m->data, backdrop );
+    av_post( m );
 }
 
 static void print_sdlerror( const char* scope ) {

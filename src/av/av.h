@@ -1,0 +1,82 @@
+/*
+    Engine1999 - A 2D games engine written in C
+    Copyright (C) 2026  Ekkehard Morgenstern
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+    ADDITIONAL PERMISSION (GPLv3 section 7): the Engine1999 Runtime Exception
+        applies. Programs written in the built-in programming language, and
+        executables made from them with BUILD, do not fall under this license
+        as the exception describes (see the file LICENSE-EXCEPTION).
+
+    CONTACT INFO:
+        E-Mail: ekkehard@ekkehardmorgenstern.de
+        Mail: Ekkehard Morgenstern, Mozartstr. 1, D-76744 Woerth am Rhein,
+              Germany, Europe
+*/
+
+#ifndef AV_H
+#define AV_H   1
+
+#include "stdtypes.h"
+#include "avq.h"
+
+/*
+The AV thread (roadmap item 83, owner's design of 2026-11-08; no SDL, no VM): screenshots and audio / video captures are written by one thread of
+their own, so neither the screen thread nor the audio callback nor the program ever waits for a disk or an encoder. Producers fill a message
+(avmsg_new(), avq.h), attach malloc()ed data and hand it over with av_post(); from then on the message belongs to the AV thread, which frees it.
+The thread is started by the first av_post() (so a program that never captures has no thread) and polls its queue every few milliseconds
+(nanosleep(): no mutex, no condition variable; docs/display-engine.md "Threading").
+
+What the thread does with the messages (avq.h has the kinds):
+  - AVM_SHOT: a 24 bit BMP of the pixels, name or shot-YYYYMMDD-HHMMSS-n.bmp in the current directory.
+  - AVM_AUDIO_OPEN / AVM_AUDIO / AVM_AUDIO_CLOSE: one audio stream at a time, written as a 16 bit WAV file (name or audio-YYYYMMDD-HHMMSS-n.wav).
+  - AVM_VIDEO_OPEN / AVM_VIDEO / AVM_VIDEO_CLOSE: one video stream at a time, written as a sequence of 24 bit BMP files <base>-000001.bmp ...
+    (base: the name without its extension, or video-YYYYMMDD-HHMMSS-n).
+  Opening a stream that is open closes it first; blocks or frames of a stream that is not open are dropped (and counted).
+  (Step 1 of item 83. Coming: piping the streams to ffmpeg for MP4 / WAV / PNG, the producers in the audio callback and the screen thread, the
+  BASIC statements and keys, held messages that the security policy has to ask about.)
+
+The thread writes plain files with stdio (it never uses the I/O layer, which belongs to the program's thread); what it did and what failed goes to
+the report function (default: a line on stderr).
+*/
+
+// counters (any thread may read them; they only grow)
+typedef enum _av_counter_t {
+    AVC_SHOTS = 0,          // pictures saved
+    AVC_AUDIOFRAMES,        // audio frames written
+    AVC_VIDEOFRAMES,        // video frames written
+    AVC_STREAMS,            // streams closed (audio and video)
+    AVC_DROPPED,            // messages dropped (no stream open, wrong size)
+    AVC_ERRORS,             // files that could not be written
+    AVC_N
+} av_counter_t;
+
+bool av_post( avmsg_t* m );                         // any thread: hands m to the AV thread (started on first use); false (m freed) when shut down
+bool av_flush( unsigned timeout_ms );               // waits until every message posted before is handled; false after the timeout
+void av_shutdown( void );                           // handles what is queued, closes the open streams, ends the thread (a later av_post() starts it again)
+bool av_running( void );                            // the thread is there
+
+uint64_t av_count( av_counter_t c );
+// where the thread's lines go ("screenshot saved: ...", errors); 0 = stderr. Set it before the first av_post().
+void av_set_report( void (*fn)( void* ud, const char* line ), void* ud );
+
+// helpers for producers: a copy of the pixels as an AVM_SHOT / AVM_VIDEO message (name may be 0); false when out of memory or shut down
+bool av_post_shot( const uint32_t* argb, int w, int h, const char* name );
+bool av_post_frame( const uint32_t* argb, int w, int h );
+
+// "<prefix>-YYYYMMDD-HHMMSS-n<ext>" for the time t (local time) and a running number (atomic, shared by all names)
+void av_autoname( char* buf, size_t size, const char* prefix, const char* ext, time_t t );
+
+#endif

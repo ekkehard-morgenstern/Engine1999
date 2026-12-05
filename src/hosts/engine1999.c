@@ -26,6 +26,7 @@
               Germany, Europe
 */
 #include <stdarg.h>
+#include "av.h"
 #include "sdlmain.h"
 #include "sdlscreen.h"
 #include "sdlevent.h"
@@ -2580,6 +2581,7 @@ static int run_embedded( int argc, char** argv ) {
 }
 
 int main( int argc, char** argv ) {
+    atexit( av_shutdown );                  // the AV thread (av.h) writes what is queued and closes open captures at the end
 
     if ( embedded_program_start != 0 ) {
         return run_embedded( argc, argv );

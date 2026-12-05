@@ -2,6 +2,7 @@
 -Isrc/basic
 -Isrc/io
 -Isrc/sound
+-Isrc/av
 -Isrc/gfx
 -Isrc/3d
 -Isrc/input

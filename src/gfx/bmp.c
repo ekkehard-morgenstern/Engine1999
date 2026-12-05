@@ -220,6 +220,35 @@ bool bmp_encode8( int w, int h, const uint8_t* idx, const uint32_t pal[256], uin
     return true;
 }
 
+bool bmp_encode24( int w, int h, const uint32_t* argb, uint8_t** pout, size_t* plen ) {
+    if ( w < 1 || h < 1 || w > BMP_MAXDIM || h > BMP_MAXDIM ) {
+        return false;
+    }
+    size_t stride = ( (size_t) w * 3U + 3U ) & ~(size_t) 3U, datasz = stride * (size_t) h, off = 14U + 40U;
+    uint8_t* o = (uint8_t*) calloc( 1, off + datasz );
+    if ( o == 0 ) {
+        return false;
+    }
+    o[0] = 'B'; o[1] = 'M';
+    wr32( o + 2, (uint32_t)( off + datasz ) );
+    wr32( o + 10, (uint32_t) off );
+    wr32( o + 14, 40 );
+    wr32( o + 18, (uint32_t) w ); wr32( o + 22, (uint32_t) h );
+    wr16( o + 26, 1 ); wr16( o + 28, 24 );
+    wr32( o + 34, (uint32_t) datasz );
+    wr32( o + 38, 2835 ); wr32( o + 42, 2835 );
+    for ( int y=0; y < h; ++y ) {
+        uint8_t* row = o + off + stride * (size_t)( h - 1 - y );
+        const uint32_t* src = argb + (size_t) y * (size_t) w;
+        for ( int x=0; x < w; ++x ) {
+            row[3*x] = (uint8_t) src[x]; row[3*x+1] = (uint8_t)( src[x] >> 8 ); row[3*x+2] = (uint8_t)( src[x] >> 16 );
+        }
+    }
+    *pout = o;
+    *plen = off + datasz;
+    return true;
+}
+
 // -- colors ------------------------------------------------------------------------------------------
 
 int bmp_nearest( const uint32_t pal[256], int first, uint32_t argb ) {
