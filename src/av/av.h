@@ -45,11 +45,18 @@ What the thread does with the messages (avq.h has the kinds):
     (16 bit), the other formats by piping the raw samples (32 bit floats) into ffmpeg, which encodes them as they come (no WAV file first).
     Without ffmpeg (not in PATH, or ENGINE1999_FFMPEG=none) the stream is written as a WAV file instead (the name gets ".wav") and the report
     says so. The name is the message's (name or audio-YYYYMMDD-HHMMSS-n.<ext>).
-  - AVM_VIDEO_OPEN / AVM_VIDEO / AVM_VIDEO_CLOSE: one video stream at a time, written as a sequence of 24 bit BMP files <base>-000001.bmp ...
-    (base: the name without its extension, or video-YYYYMMDD-HHMMSS-n).
-  Opening a stream that is open closes it first; blocks or frames of a stream that is not open are dropped (and counted).
-  (Step 1 of item 83. Coming: piping the streams to ffmpeg for MP4 / WAV / PNG, the producers in the audio callback and the screen thread, the
-  BASIC statements and keys, held messages that the security policy has to ask about.)
+  - AVM_VIDEO_OPEN / AVM_VIDEO / AVM_VIDEO_CLOSE: one video stream at a time in the message's format (AVV_*): MP4 / MKV / WEBM by piping the
+    raw frames (32 bit BGRA) into ffmpeg (shown twice as big, with sharp pixels), BMP as a sequence of 24 bit BMP files <base>-000001.bmp ...
+    (base: the name without its extension); without ffmpeg the BMP sequence too, with a report. The file has a constant frame rate (fps):
+    frame k shows the newest frame posted before the time t0 + k / fps (t0: the opening's time), so frames are repeated or left out as their
+    timestamps say. A stream with fps 0 writes every frame once.
+    A movie (an AVM_VIDEO_OPEN with rate and channels): the AVM_AUDIO blocks go into the same file (MP4 / MKV / WEBM: one ffmpeg, the picture on
+    its standard input, the sound on its file descriptor 3) or, as BMP, into <base>.wav; the sound begins with silence until its first block
+    is heard (block time + delay), so picture and sound are in step; AVM_VIDEO_CLOSE ends both.
+  Every audio stream fills blocks that were lost (a producer's pool was empty, more than 0.1 s missing) with silence, so its time stays true.
+  Opening a stream that is open closes it first; blocks or frames of a stream that is not open are dropped (and counted). A pipe into ffmpeg is
+  written by a feeder thread of its own, so the AV thread never waits for ffmpeg; the feeder frees what it wrote (pooled messages go back to the
+  producer's pool: a slow ffmpeg makes the producers drop, never wait).
 
 The thread writes plain files with stdio (it never uses the I/O layer, which belongs to the program's thread); what it did and what failed goes to
 the report function (default: a line on stderr).
@@ -66,9 +73,21 @@ typedef enum _av_format_t {
     AVF_N
 } av_format_t;
 
+// video file formats (VIDEO FORMAT a$, avcap.h)
+typedef enum _av_vformat_t {
+    AVV_MP4 = 0,            // H.264 (+ AAC) through ffmpeg
+    AVV_MKV,                // H.264 (+ FLAC)
+    AVV_WEBM,               // VP9 (+ Opus)
+    AVV_BMP,                // a BMP sequence (+ WAV), by the AV thread
+    AVV_N
+} av_vformat_t;
+
 int av_format_find( const char* name );             // "WAV", "flac", ... (case ignored) -> AVF_*, -1 if unknown; also the extensions (".mp3", "aac")
 const char* av_format_ext( int f );                 // ".wav", ".flac", ...
 const char* av_format_name( int f );                // "WAV", "FLAC", ...
+int av_vformat_find( const char* name );            // "MP4", ".mkv", "webm", "BMP" (case ignored) -> AVV_*, -1 if unknown
+const char* av_vformat_ext( int f );                // ".mp4", ...
+const char* av_vformat_name( int f );               // "MP4", ...
 // the ffmpeg program: ENGINE1999_FFMPEG (a path; "none" or "0": none), else "ffmpeg" in PATH; false if there is none (buf gets "")
 bool av_ffmpeg_path( char* buf, size_t size );
 
@@ -76,7 +95,7 @@ bool av_ffmpeg_path( char* buf, size_t size );
 typedef enum _av_counter_t {
     AVC_SHOTS = 0,          // pictures saved
     AVC_AUDIOFRAMES,        // audio frames written
-    AVC_VIDEOFRAMES,        // video frames written
+    AVC_VIDEOFRAMES,        // video frames written (a repeated frame counts as often as it is in the file)
     AVC_STREAMS,            // streams closed (audio and video)
     AVC_DROPPED,            // messages dropped (no stream open, wrong size)
     AVC_ERRORS,             // files that could not be written

@@ -30,6 +30,7 @@
 #define AVCAP_H   1
 
 #include "stdtypes.h"
+#include "avq.h"
 
 /*
 Starting and stopping captures (roadmap item 83; no SDL, no VM): the one place that the statements (BEGIN AUDIO CAPTURE ..., the host's program
@@ -40,6 +41,14 @@ and then switches the capture on; from then on the audio callback hands every bl
 message from a pool (no malloc() in the callback; a block bigger than a pooled buffer is split; when the pool is empty the block is lost and
 counted) and posts it. avcap_audio_end() switches the capture off and posts AVM_AUDIO_CLOSE. One audio capture at a time; it runs until it is
 ended (END CAPTURE, the stop key) or the Engine ends (av_shutdown()), also after the program that began it has ended.
+
+Video: the screen tells the size of its picture with avcap_set_video_source(). avcap_video_begin() posts AVM_VIDEO_OPEN (30 fps) and switches the
+capture on; from then on the screen thread asks avcap_video_due() every frame and, when a frame is due (and the picture changed since the last
+one), composes the layers into a pooled message of avcap_video_take() and posts it with avcap_video_post(); an empty pool (the encoder is behind)
+drops the frame (counted; the AV thread holds the previous one longer). avcap_video_end() switches it off and posts AVM_VIDEO_CLOSE.
+A movie (avcap_video_begin() with audio) is both at once in one file: the audio capture runs too and its blocks go into the movie; ending
+either part (avcap_audio_end() or avcap_video_end()) ends the movie. One video capture at a time; an audio capture of its own may run beside a
+video capture (two files).
 */
 
 void avcap_set_audio_source( int rate, int channels, int maxframes );  // the audio device: its rate, channels and the most frames of a callback (0, 0, 0: none)
@@ -56,6 +65,27 @@ bool avcap_audio_end( void );               // false if none was running
 bool avcap_audio_active( void );
 uint64_t avcap_audio_lost( void );          // frames lost because the pool was empty (all captures together)
 
-void avcap_audio_feed( const float* samples, int frames );        // the audio callback: frames * channels interleaved samples
+// the audio callback: frames * channels interleaved samples; t: the time (avq_now()'s clock) at which the first sample sounds on the
+// timeline of the program's events (the audio clock of sdlaudio), 0: now. A movie places the sound by these times (its picture by the
+// times of its frames), so a note and a picture that the program gave at the same moment are together in the file, whatever the latency
+// of the audio device.
+void avcap_audio_feed( const float* samples, int frames, uint64_t t );
+
+void avcap_set_video_source( int w, int h );                        // the screen: the size of its picture (0, 0: none)
+bool avcap_set_video_format( const char* name, const char** err );  // VIDEO FORMAT a$: "MP4", "MKV", "WEBM", "BMP" (case ignored)
+int avcap_video_format( void );                                     // AVV_* (av.h); AVV_MP4 at the start
+// begins a video capture (audio: a movie, with the sound) into the file (0 or "": video- / movie-YYYYMMDD-HHMMSS-n.<ext>); the names as for
+// avcap_audio_begin() with the video formats' extensions. false with *err when one is running, there is no picture (or, for a movie, no
+// audio device or an audio capture runs).
+bool avcap_video_begin( const char* name, bool audio, char* used, size_t usedsize, const char** err );
+bool avcap_video_end( void );               // false if none was running (ends a movie's sound too)
+bool avcap_video_active( void );
+bool avcap_movie_active( void );
+uint64_t avcap_video_lost( void );          // frames lost because the pool was empty
+
+// the screen thread only: is a frame due now (true at most 30 times a second while a video capture runs; *first: the first one of a capture)?
+bool avcap_video_due( bool* first );
+avmsg_t* avcap_video_take( void );          // a pooled AVM_VIDEO message (w, h, len set; data to fill), 0 when the pool is empty
+void avcap_video_post( avmsg_t* m );
 
 #endif

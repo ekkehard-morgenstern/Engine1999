@@ -49,10 +49,11 @@ clock as sdlutil_getnsec()), so the audio and video streams of a capture share o
 typedef enum _avmsg_kind_t {
     AVM_NONE = 0,
     AVM_SHOT,               // a picture to save as one image: w, h, data = w * h ARGB pixels; name or 0 (generated)
-    AVM_AUDIO_OPEN,         // starts the audio stream: rate, channels; name or 0
+    AVM_AUDIO_OPEN,         // starts the audio stream: rate, channels, format (AVF_*), delay; name or 0
     AVM_AUDIO,              // a block of the audio stream: data = frames * channels float samples (-1..1, interleaved), len = bytes
     AVM_AUDIO_CLOSE,        // ends the audio stream
-    AVM_VIDEO_OPEN,         // starts the video stream: w, h, fps; name or 0
+    AVM_VIDEO_OPEN,         // starts the video stream: w, h, fps, format (AVV_*); name or 0. With rate and channels (> 0) and delay: a movie, the
+                            // audio stream goes into the same file (AVM_AUDIO blocks; its AVM_VIDEO_CLOSE ends both)
     AVM_VIDEO,              // a frame of the video stream: w, h, data = w * h ARGB pixels
     AVM_VIDEO_CLOSE,        // ends the video stream
     AVM_SYNC,               // nothing to do; the consumer notes its seq as handled (av_flush())
@@ -72,7 +73,10 @@ struct _avmsg_t {
     int             rate;       // audio: frames a second
     int             channels;   // audio: 1 or 2
     int             fps;        // video: frames a second (a hint for the encoder)
-    int             format;     // AVM_AUDIO_OPEN: the file format (AVF_*, av.h)
+    int             format;     // AVM_AUDIO_OPEN: the file format (AVF_*, av.h); AVM_VIDEO_OPEN: AVV_*
+    int             repeat;     // (the AV thread's writers: how many times a frame is written)
+    uint64_t        delay;      // audio: ns from the block's time until it is heard (for producers whose blocks carry the callback's time)
+    uint64_t        mt;         // audio: the time its first sample sounds on the program's timeline (0: t); the queue sorts by t (the posting)
     size_t          cap;        // pooled messages: the size of the data buffer (len is what is used of it)
     struct _avpool_t* pool;     // 0, or the pool that avmsg_free() gives the message (with its buffer) back to
 };

@@ -156,30 +156,65 @@ static void sdlscr_shot_key( uint32_t backdrop ) {
     av_post( m );
 }
 
-// the capture keys (roadmap item 83, owner's choice of 2026-12-05): Ctrl + left Shift + left Alt with A (audio capture), S (stop every capture);
-// V (video) and M (movie) follow with the video capture. The keys are the Engine's (not the program's); true when the key was one of them.
+// the capture keys (roadmap item 83, owner's choice of 2026-12-05): Ctrl + left Shift + left Alt with A (audio capture), V (video capture),
+// M (movie: video and audio in one file), S (stop every capture). The keys are the Engine's (not the program's); true when the key was one of them.
 static bool sdlscr_capturekey( const SDL_KeyboardEvent* k ) {
     Uint16 mod = k->keysym.mod;
     if ( ( mod & KMOD_CTRL ) == 0 || ( mod & KMOD_LSHIFT ) == 0 || ( mod & KMOD_LALT ) == 0 ) {
         return false;
     }
+    const char* err = 0;
     switch ( k->keysym.sym ) {
         case SDLK_a:
-            if ( !k->repeat ) {
-                const char* err = 0;
-                if ( !avcap_audio_begin( 0, 0, 0U, &err ) ) {
-                    av_reportf( "audio capture: %s", err );
-                }
+            if ( !k->repeat && !avcap_audio_begin( 0, 0, 0U, &err ) ) {
+                av_reportf( "audio capture: %s", err );
+            }
+            return true;
+        case SDLK_v:
+            if ( !k->repeat && !avcap_video_begin( 0, false, 0, 0U, &err ) ) {
+                av_reportf( "video capture: %s", err );
+            }
+            return true;
+        case SDLK_m:
+            if ( !k->repeat && !avcap_video_begin( 0, true, 0, 0U, &err ) ) {
+                av_reportf( "movie capture: %s", err );
             }
             return true;
         case SDLK_s:
-            if ( !k->repeat && !avcap_audio_end() ) {
-                av_reportf( "capture: none is running" );
+            if ( !k->repeat ) {
+                bool v = avcap_video_end();         // (a movie with its sound)
+                bool a = avcap_audio_end();
+                if ( !v && !a ) {
+                    av_reportf( "capture: none is running" );
+                }
             }
             return true;
         default:
             return false;
     }
+}
+
+// a frame of a video capture (avcap.h), when one is due: composed of the layers like a screenshot, into a pooled message (the screen thread
+// never allocates for it and never waits: no pooled message, no frame); only when the picture changed since the last frame (the AV thread
+// holds a frame until the next one comes)
+static void sdlscr_capture_frame( bool changed, uint32_t bg ) {
+    static bool dirty = true;
+    static uint32_t lastbg = 0;
+    bool first = false;
+    if ( changed || bg != lastbg ) {
+        dirty = true;
+    }
+    if ( !avcap_video_due( &first ) || ( !dirty && !first ) ) {
+        return;
+    }
+    avmsg_t* m = avcap_video_take();
+    if ( m == 0 ) {
+        return;                                     // (stays dirty: the next due frame tries again)
+    }
+    lastbg = bg;
+    sdlscr_shot_compose( (uint32_t*) m->data, bg );
+    avcap_video_post( m );
+    dirty = false;
 }
 
 static void print_sdlerror( const char* scope ) {
@@ -609,6 +644,7 @@ static int sdlscr_worker( void* arg ) {
 
     // confirm init ok
     sdlscr_initok = true;
+    avcap_set_video_source( SHOT_WIDTH, SHOT_HEIGHT );     // (video captures: the composed picture of the layers)
     sdlev_raise( SDLEV_SCREENWORKERINITDONE );
 
     // 1/60 s; lts/lastTick: due time of the current frame
@@ -836,6 +872,7 @@ static int sdlscr_worker( void* arg ) {
         if ( shotkey ) {
             sdlscr_shot_key( sdlscr_bgcol );
         }
+        sdlscr_capture_frame( changed, sdlscr_bgcol );
         if ( shot_wanted() ) {                  // SCREENSHOT of a program: the picture goes to the program's thread (shot_grab())
             static uint32_t shotbuf[SHOT_WIDTH * SHOT_HEIGHT];
             sdlscr_shot_compose( shotbuf, sdlscr_bgcol );
@@ -895,6 +932,8 @@ static int sdlscr_worker( void* arg ) {
 
     // cleanup
     sdlscr_initok = false;
+    avcap_video_end();                          // (no more frames: a video capture or movie ends here)
+    avcap_set_video_source( 0, 0 );
     sdljoy_shutdown();
 
 /* ERR5: */ cleanup_layers();

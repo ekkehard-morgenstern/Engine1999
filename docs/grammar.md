@@ -736,10 +736,11 @@ screenshot-stmt := SCREENSHOT [ str-expr ] .
 ```
 
 > Captures (roadmap item 83; extension words BEGIN, CAPTURE, AUDIO, VIDEO; window host only): BEGIN AUDIO CAPTURE [file$] records what the Engine
-> plays into a file (no name: audio-YYYYMMDD-HHMMSS-n.\<ext\> in the current directory; the format is AUDIO FORMAT's or the file's extension; WAV by
-> the Engine itself, FLAC / OGG / MP3 / OPUS / M4A piped into ffmpeg, WAV when there is none). END ... CAPTURE ends it (no word and ALL: every
-> capture). BEGIN VIDEO / AUDIO VIDEO CAPTURE and VIDEO FORMAT are parsed but not available yet. The keys Ctrl + left Shift + left Alt + A
-> begin an audio capture, + S stop the captures.
+> plays, BEGIN VIDEO CAPTURE [file$] what it shows, BEGIN AUDIO VIDEO CAPTURE [file$] both in one file (a movie, in step); the file name or a
+> generated audio- / video- / movie-YYYYMMDD-HHMMSS-n.\<ext\> in the current directory. AUDIO FORMAT a$: WAV (default, by the Engine), FLAC / OGG /
+> MP3 / OPUS / M4A (through ffmpeg). VIDEO FORMAT a$: MP4 (default), MKV, WEBM (through ffmpeg, 30 fps, 1280 x 600), BMP (a BMP sequence; also
+> without ffmpeg). END ... CAPTURE ends it (no word and ALL: every capture; either part ends a movie). The keys Ctrl + left Shift + left Alt
+> + A / V / M begin an audio capture / a video capture / a movie, + S stops them all.
 
 ```ebnf
 capture-kind := AUDIO [ VIDEO ] | VIDEO .

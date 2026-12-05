@@ -92,7 +92,7 @@ static void sdlaud_callback( void* userdata, Uint8* stream, int len ) {
     synth_render_timed( &sdlaud_synth, (float*) stream, frames, (uint64_t) t0, SDLAUD_BLOCK );
     sdlaud_frames += (uint64_t) frames;
     SDL_UnlockMutex( sdlaud_mtx );
-    avcap_audio_feed( (const float*) stream, frames );     // an audio capture (avcap.h): a copy of what is played goes to the AV thread
+    avcap_audio_feed( (const float*) stream, frames, (uint64_t) t0 );      // an audio capture (avcap.h): a copy of what is played goes to the AV thread, with its time
 }
 
 static bool sdlaud_init_sdl( void ) {

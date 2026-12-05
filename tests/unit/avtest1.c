@@ -241,10 +241,10 @@ static void test_thread( void ) {
     check( av_count( AVC_AUDIOFRAMES ) == 8000, "8000 audio frames counted" );
     check( av_count( AVC_DROPPED ) == 1, "the block after the close is dropped" );
 
-    // a video stream: 5 frames of 32 x 16, the name's extension is dropped
+    // a video stream without timing (fps 0): 5 frames of 32 x 16 written as they come, the name's extension is dropped
     m = avmsg_new( AVM_VIDEO_OPEN );
     snprintf( name, sizeof(name), "%s/clip.mp4", tdir );
-    m->name = strdup( name ); m->w = 32; m->h = 16; m->fps = 30;
+    m->name = strdup( name ); m->w = 32; m->h = 16; m->fps = 0; m->format = AVV_BMP;
     av_post( m );
     uint32_t fr[32 * 16];
     for ( int f=0; f < 5; ++f ) {
@@ -451,10 +451,10 @@ static void test_avcap( void ) {
     check( !avcap_audio_begin( name, 0, 0, &err ) && strcmp( err, "An audio capture is running" ) == 0, "a second one is refused" );
     float blk[3000 * 2];
     for ( int i=0; i < 3000 * 2; ++i ) blk[i] = ( i & 1 ) ? -0.25f : 0.25f;
-    for ( int b=0; b < 4; ++b ) avcap_audio_feed( blk, 3000 );      // (blocks bigger than a pooled buffer of 512 frames are split)
+    for ( int b=0; b < 4; ++b ) avcap_audio_feed( blk, 3000, 0 );      // (blocks bigger than a pooled buffer of 512 frames are split)
     check( avcap_audio_end(), "end the capture" );
     check( !avcap_audio_end(), "ending again: none is running" );
-    avcap_audio_feed( blk, 100 );                                    // (off: ignored)
+    avcap_audio_feed( blk, 100, 0 );                                    // (off: ignored)
     check( av_flush( 3000 ), "flush after avcap" );
     check( fsize( used ) == WAV_HEADER + 12000 * 4, "12000 frames in cap.wav" );
     check( avcap_audio_lost() == 0, "nothing lost" );
@@ -462,12 +462,241 @@ static void test_avcap( void ) {
     snprintf( name, sizeof(name), "%s/cap2.WAV", tdir );
     check( avcap_set_audio_format( "mp3", &err ) && avcap_audio_format() == AVF_MP3, "AUDIO FORMAT mp3" );
     check( avcap_audio_begin( name, used, sizeof(used), &err ) && strstr( used, "cap2.WAV" ) != 0, "a name with a format's extension keeps it" );
-    avcap_audio_feed( blk, 1000 );
+    avcap_audio_feed( blk, 1000, 0 );
     avcap_audio_end();
     av_flush( 3000 );
     check( fsize( used ) == WAV_HEADER + 4000, "... and is written in that format (WAV)" );
     avcap_set_audio_format( "wav", &err );
     avcap_set_audio_source( 0, 0, 0 );
+}
+
+// -- step 3: video, movies -------------------------------------------------------------------------------------
+
+#define MS  UINT64_C(1000000)
+
+static void post_frame_at( uint32_t blue, int w, int h, uint64_t t ) {
+    avmsg_t* m = avmsg_new( AVM_VIDEO );
+    m->w = w; m->h = h; m->t = t;
+    m->len = sizeof(uint32_t) * (size_t) w * (size_t) h;
+    uint32_t* px = (uint32_t*) malloc( m->len );
+    for ( int i=0; i < w * h; ++i ) px[i] = 0xFF000000U | blue;
+    m->data = px;
+    av_post( m );
+}
+
+static void post_block_at( int rate, int frames, uint64_t t ) {
+    avmsg_t* m = avmsg_new( AVM_AUDIO );
+    m->t = t;
+    m->len = sizeof(float) * (size_t) frames;
+    float* s = (float*) malloc( m->len );
+    for ( int i=0; i < frames; ++i ) s[i] = 0.5f * sinf( 2.0f * 3.14159265f * 440.0f * (float) i / (float) rate );
+    m->data = s;
+    av_post( m );
+}
+
+static void post_close_at( avmsg_kind_t kind, uint64_t t ) {
+    avmsg_t* m = avmsg_new( kind );
+    m->t = t;
+    av_post( m );
+}
+
+// the blue of the first pixel of a 24 bit BMP, -1 if none
+static int bmp_blue( const char* name ) {
+    size_t len = 0;
+    uint8_t* d = slurp( name, &len );
+    int b = d != 0 && len > 54 ? d[54] : -1;
+    free( d );
+    return b;
+}
+
+// a line of ffprobe's output for the file (the duration and the kinds of streams), "" without ffprobe
+static void probe( const char* name, char* out, size_t size ) {
+    char cmd[1200];
+    out[0] = '\0';
+    snprintf( cmd, sizeof(cmd), "ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of compact=p=0:nk=1 '%s' 2>/dev/null", name );
+    FILE* p = popen( cmd, "r" );
+    if ( p == 0 ) return;
+    size_t n = fread( out, 1, size - 1, p );
+    out[n] = '\0';
+    for ( size_t i=0; i < n; ++i ) if ( out[i] == '\n' ) out[i] = ' ';
+    pclose( p );
+}
+
+static void test_video( void ) {
+    char name[700], fn[800], buf[1200];
+    check( av_vformat_find( "mp4" ) == AVV_MP4 && av_vformat_find( ".MKV" ) == AVV_MKV && av_vformat_find( "WebM" ) == AVV_WEBM &&
+           av_vformat_find( "bmp" ) == AVV_BMP && av_vformat_find( "avi" ) == -1, "video format names" );
+    check( strcmp( av_vformat_ext( AVV_WEBM ), ".webm" ) == 0 && strcmp( av_vformat_name( AVV_MKV ), "MKV" ) == 0, "extension and name of a video format" );
+
+    // a constant frame rate from the frames' times (30 fps: slots at 0, 33, 67, 100, 133, 167 ms)
+    uint64_t t0 = avq_now() - 5000U * MS;           // (times in the past: later messages of the test sort after them)
+    avmsg_t* m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/cfr.bmp", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 30; m->format = AVV_BMP; m->t = t0;
+    av_post( m );
+    post_frame_at( 10, 8, 4, t0 + 5U * MS );       // A: slot 0 (the first frame also takes the slots before it)
+    post_frame_at( 20, 8, 4, t0 + 10U * MS );      // B: slots 1, 2
+    post_frame_at( 30, 8, 4, t0 + 100U * MS );     // C: slot 3
+    post_frame_at( 40, 8, 4, t0 + 110U * MS );     // D: no slot of its own (E comes before slot 4): left out
+    post_frame_at( 50, 8, 4, t0 + 120U * MS );     // E: slots 4, 5 (held until the closing)
+    post_close_at( AVM_VIDEO_CLOSE, t0 + 200U * MS );
+    check( av_flush( 3000 ), "flush after the timed video stream" );
+    static const int want[7] = { 10, 20, 20, 30, 50, 50, -1 };
+    int good = 0;
+    for ( int f=0; f < 7; ++f ) {
+        snprintf( fn, sizeof(fn), "%s/cfr-%06d.bmp", tdir, f + 1 );
+        if ( bmp_blue( fn ) == want[f] ) ++good;
+    }
+    check( good == 7, "frames repeated and left out by their times: A B B C E E (6 files)" );
+    check( strstr( lastreport, "video capture saved" ) != 0 && strstr( lastreport, "6 frames" ) != 0, "the report counts 6 frames" );
+
+    // a movie as BMP + WAV: silence before the first block (its time 0.5 s, delay 0.1 s) and in the place of lost blocks
+    t0 = avq_now() - 5000U * MS;
+    m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/mov.bmp", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 10; m->format = AVV_BMP; m->t = t0;
+    m->rate = 8000; m->channels = 1; m->delay = 100U * MS;
+    av_post( m );
+    post_frame_at( 70, 8, 4, t0 + 1U * MS );
+    post_block_at( 8000, 800, t0 + 400U * MS );    // heard at 0.5 s: 4000 frames of silence first
+    post_block_at( 8000, 800, t0 + 1400U * MS );   // 1 s after the first one, 0.1 s of sound came: 7200 frames filled in
+    post_close_at( AVM_VIDEO_CLOSE, t0 + 2000U * MS );
+    check( av_flush( 3000 ), "flush after the BMP movie" );
+    snprintf( fn, sizeof(fn), "%s/mov.wav", tdir );
+    check( fsize( fn ) == WAV_HEADER + 2 * ( 4000 + 800 + 7200 + 800 ), "the movie's sound: 0.5 s silence, 0.1 s, 0.9 s silence, 0.1 s" );
+    snprintf( fn, sizeof(fn), "%s/mov-000020.bmp", tdir );
+    check( bmp_blue( fn ) == 70, "20 frames at 10 fps for 2 s" );
+    snprintf( fn, sizeof(fn), "%s/mov-000021.bmp", tdir );
+    check( fsize( fn ) < 0, "... and no more" );
+    check( strstr( lastreport, "movie capture saved" ) != 0 && strstr( lastreport, "mov.wav" ) != 0 && strstr( lastreport, "filled with silence" ) != 0,
+           "the report names the sound file and the filled gap" );
+
+    // a block whose sound begins before the movie's opening (the audio clock may lag the wall clock): the part before it is left out; it is
+    // posted after the opening (its t), so it is not dropped although its time (mt) is earlier
+    t0 = avq_now() - 5000U * MS;
+    m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/trim.bmp", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 10; m->format = AVV_BMP; m->t = t0;
+    m->rate = 8000; m->channels = 1;
+    av_post( m );
+    m = avmsg_new( AVM_AUDIO );
+    m->t = t0 + 10U * MS; m->mt = t0 - 50U * MS;
+    m->len = sizeof(float) * 800; m->data = calloc( 800, sizeof(float) );
+    ((float*) m->data)[400] = 0.5f;                 // (the first sample that stays)
+    av_post( m );
+    post_close_at( AVM_VIDEO_CLOSE, t0 + 100U * MS );
+    check( av_flush( 3000 ), "flush after the trimmed movie" );
+    snprintf( fn, sizeof(fn), "%s/trim.wav", tdir );
+    size_t tlen = 0;
+    uint8_t* td = slurp( fn, &tlen );
+    check( tlen == WAV_HEADER + 2 * 400 && td != 0 && (int16_t) rd16( td + WAV_HEADER ) > 16000, "the 50 ms before the opening are left out" );
+    free( td );
+
+    // without ffmpeg an MP4 video becomes a BMP sequence
+    setenv( "ENGINE1999_FFMPEG", "none", 1 );
+    t0 = avq_now() - 5000U * MS;
+    m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/noff.mp4", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 30; m->format = AVV_MP4; m->t = t0;
+    av_post( m );
+    post_frame_at( 90, 8, 4, t0 + 1U * MS );
+    post_close_at( AVM_VIDEO_CLOSE, t0 + 30U * MS );
+    check( av_flush( 3000 ), "flush after the video without ffmpeg" );
+    snprintf( fn, sizeof(fn), "%s/noff-000001.bmp", tdir );
+    check( bmp_blue( fn ) == 90, "without ffmpeg the MP4 is written as noff-000001.bmp ..." );
+    unsetenv( "ENGINE1999_FFMPEG" );
+
+    if ( !av_ffmpeg_path( buf, sizeof(buf) ) ) {
+        printf( "avtest1: no ffmpeg here, video through ffmpeg is not tested\n" );
+        return;
+    }
+    // movies through ffmpeg: 2 s, picture and sound in one file (MP4: H.264 + AAC, MKV: H.264 + FLAC)
+    static const int fmts[2] = { AVV_MP4, AVV_MKV };
+    for ( int k=0; k < 2; ++k ) {
+        t0 = avq_now() - 5000U * MS;
+        m = avmsg_new( AVM_VIDEO_OPEN );
+        snprintf( name, sizeof(name), "%s/movie%s", tdir, av_vformat_ext( fmts[k] ) );
+        m->name = strdup( name ); m->w = 64; m->h = 32; m->fps = 30; m->format = fmts[k]; m->t = t0;
+        m->rate = 8000; m->channels = 1; m->delay = 0;
+        av_post( m );
+        for ( int f=0; f < 20; ++f ) post_frame_at( (uint32_t)( f * 12 ), 64, 32, t0 + (uint64_t) f * 100U * MS );
+        for ( int b=0; b < 20; ++b ) post_block_at( 8000, 800, t0 + (uint64_t) b * 100U * MS );
+        post_close_at( AVM_VIDEO_CLOSE, t0 + 2000U * MS );
+        check( av_flush( 30000 ), "flush after a movie through ffmpeg" );
+        check( fsize( name ) > 1000, k == 0 ? "ffmpeg wrote movie.mp4" : "ffmpeg wrote movie.mkv" );
+        check( strstr( lastreport, "movie capture saved" ) != 0 && strstr( lastreport, "60 frames" ) != 0, "... 60 frames (2 s at 30 fps)" );
+        probe( name, buf, sizeof(buf) );
+        if ( buf[0] == '\0' ) {
+            printf( "avtest1: no ffprobe here, the movie's streams are not looked at\n" );
+            continue;
+        }
+        // (lines: "h264|video|128|64", "aac|audio", then the duration; the newlines are spaces now)
+        size_t bl = strlen( buf );
+        while ( bl > 0 && buf[bl-1] == ' ' ) buf[--bl] = '\0';
+        char* sp = strrchr( buf, ' ' );
+        double dur = atof( sp != 0 ? sp + 1 : buf );
+        check( strstr( buf, "h264|video|128|64" ) != 0, "an H.264 picture of twice the size" );
+        check( strstr( buf, k == 0 ? "aac|audio" : "flac|audio" ) != 0, k == 0 ? "AAC sound in the MP4" : "FLAC sound in the MKV" );
+        check( dur > 1.9 && dur < 2.2, "about 2 s long" );
+        if ( !( dur > 1.9 && dur < 2.2 ) || strstr( buf, "h264|video|128|64" ) == 0 ) printf( "  ffprobe: %s\n", buf );
+    }
+}
+
+static void test_avcap_video( void ) {
+    const char* err = 0;
+    char used[1200], name[700];
+    bool first = false;
+    setenv( "ENGINE1999_FFMPEG", "none", 1 );
+    avcap_set_video_source( 0, 0 );
+    check( !avcap_video_begin( 0, false, 0, 0, &err ) && strcmp( err, "No video source" ) == 0, "no picture: no video capture" );
+    check( !avcap_video_due( &first ), "no capture: no frame due" );
+    check( !avcap_set_video_format( "avi", &err ) && avcap_video_format() == AVV_MP4, "an unknown video format is refused; MP4 at the start" );
+    avcap_set_video_source( 16, 8 );
+    avcap_set_audio_source( 0, 0, 0 );
+    snprintf( name, sizeof(name), "%s/vcap", tdir );
+    check( !avcap_video_begin( name, true, 0, 0, &err ) && strcmp( err, "No audio device" ) == 0, "a movie needs the audio device" );
+    check( avcap_set_video_format( "bmp", &err ), "VIDEO FORMAT bmp" );
+    check( avcap_video_begin( name, false, used, sizeof(used), &err ) && strstr( used, "/vcap.bmp" ) != 0, "begin a video capture (the format's extension added)" );
+    check( !avcap_video_begin( name, false, 0, 0, &err ) && strcmp( err, "A video capture is running" ) == 0, "a second one is refused" );
+    check( avcap_video_due( &first ) && first, "the first frame is due at once" );
+    check( !avcap_video_due( &first ), "the next one not before 1/30 s" );
+    avmsg_t* m = avcap_video_take();
+    check( m != 0 && m->w == 16 && m->h == 8 && m->len == 16 * 8 * 4 && m->kind == AVM_VIDEO, "a pooled frame of the source's size" );
+    if ( m != 0 ) {
+        for ( int i=0; i < 16 * 8; ++i ) ((uint32_t*) m->data)[i] = 0xFF000077U;
+        avcap_video_post( m );
+    }
+    struct timespec ts = { 0, 40000000L };
+    nanosleep( &ts, 0 );
+    check( avcap_video_due( &first ) && !first, "40 ms later the next frame is due" );
+    check( avcap_video_end() && !avcap_video_active(), "end the video capture" );
+    check( av_flush( 3000 ), "flush after the avcap video" );
+    snprintf( name, sizeof(name), "%s/vcap-000001.bmp", tdir );
+    check( bmp_blue( name ) == 0x77, "the frame is in vcap-000001.bmp" );
+    // a movie: the audio capture runs with it, ending the audio part ends both
+    avcap_set_audio_source( 8000, 1, 400 );
+    snprintf( name, sizeof(name), "%s/mcap.bmp", tdir );
+    check( avcap_video_begin( name, true, used, sizeof(used), &err ), "begin a movie" );
+    check( avcap_movie_active() && avcap_audio_active(), "the movie and its sound are on" );
+    check( !avcap_audio_begin( 0, 0, 0, &err ) && strcmp( err, "An audio capture is running" ) == 0, "no audio capture beside a movie" );
+    float blk[400];
+    for ( int i=0; i < 400; ++i ) blk[i] = 0.25f;
+    avcap_audio_feed( blk, 400, 0 );
+    check( avcap_audio_end() && !avcap_video_active() && !avcap_audio_active(), "END AUDIO CAPTURE ends the movie" );
+    check( av_flush( 3000 ), "flush after the avcap movie" );
+    snprintf( name, sizeof(name), "%s/mcap.wav", tdir );
+    check( fsize( name ) >= WAV_HEADER + 800, "the movie's sound is in mcap.wav" );
+    // an audio capture and a video capture side by side (two files)
+    snprintf( name, sizeof(name), "%s/side.wav", tdir );
+    check( avcap_audio_begin( name, 0, 0, &err ), "an audio capture ..." );
+    snprintf( name, sizeof(name), "%s/side", tdir );
+    check( avcap_video_begin( name, false, 0, 0, &err ), "... and a video capture beside it" );
+    check( avcap_video_end() && avcap_audio_active() && avcap_audio_end(), "each ends on its own" );
+    av_flush( 3000 );
+    avcap_set_video_format( "mp4", &err );
+    avcap_set_audio_source( 0, 0, 0 );
+    avcap_set_video_source( 0, 0 );
+    unsetenv( "ENGINE1999_FFMPEG" );
 }
 
 static void cleanup( void ) {
@@ -503,6 +732,8 @@ int main( void ) {
     av_set_report( report, 0 );
     test_ffmpeg();
     test_avcap();
+    test_video();
+    test_avcap_video();
     av_shutdown();
     cleanup();
     printf( "avtest1: %d checks, %d failure(s)\n", total, failures );

@@ -1513,16 +1513,15 @@ static bool host_capture( int op, const double* a, const char* s, size_t slen, c
     int kind = (int) a[0];
     switch ( op ) {
         case GFXOP_CAPFORMAT:
-            if ( kind == 2 ) {
-                *err = "Video capture is not available yet";
-                return false;
-            }
             if ( strlen( s ) != slen ) {
                 *err = "Illegal argument";
                 return false;
             }
-            return avcap_set_audio_format( s, err );
-        case GFXOP_CAPEND:
+            return kind == 2 ? avcap_set_video_format( s, err ) : avcap_set_audio_format( s, err );
+        case GFXOP_CAPEND:                      // (a movie ends when either of its parts is named)
+            if ( kind & 2 ) {
+                avcap_video_end();
+            }
             if ( kind & 1 ) {
                 avcap_audio_end();
             }
@@ -1533,8 +1532,8 @@ static bool host_capture( int op, const double* a, const char* s, size_t slen, c
             *err = "Unknown statement";
             return false;
     }
-    if ( kind != 1 ) {
-        *err = "Video capture is not available yet";
+    if ( kind < 1 || kind > 3 ) {
+        *err = "Illegal argument";
         return false;
     }
     const char* path = 0;
@@ -1557,7 +1556,8 @@ static bool host_capture( int op, const double* a, const char* s, size_t slen, c
         }
     }
     const char* cerr = 0;
-    if ( !avcap_audio_begin( path, 0, 0U, &cerr ) ) {
+    bool ok = kind == 1 ? avcap_audio_begin( path, 0, 0U, &cerr ) : avcap_video_begin( path, kind == 3, 0, 0U, &cerr );
+    if ( !ok ) {
         snprintf( errbuf, sizeof(errbuf), "%s", cerr != 0 ? cerr : "Can't begin the capture" );
         *err = errbuf;
         return false;

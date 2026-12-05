@@ -33,12 +33,24 @@
 enum { CAP_OFF = 0, CAP_STARTING, CAP_ON, CAP_STOPPING };
 
 #define AVCAP_POOL  64                      // pooled audio messages (64 x 2048 frames is about 3 s of sound waiting for the disk)
+#define AVCAP_VPOOL 12                      // pooled video frames (12 x 750 KB: 0.4 s of pictures waiting for the encoder)
+#define AVCAP_FPS   30                      // the frame rate of video captures
 
 static int          avcap_rate = 0, avcap_channels = 0, avcap_maxframes = 0;  // atomic words
 static int          avcap_format = AVF_WAV;
 static int          avcap_astate = CAP_OFF;
 static uint64_t     avcap_lost = 0;
 static avpool_t     avcap_pool;             // taken from by the audio callback only
+
+static int          avcap_vw = 0, avcap_vh = 0;    // atomic words: the size of the screen's picture (0: no video source)
+static int          avcap_vformat = AVV_MP4;
+static int          avcap_vstate = CAP_OFF;
+static int          avcap_movie = 0;        // the video capture that runs is a movie (its sound is the audio capture that runs)
+static unsigned     avcap_vsession = 0;     // + 1 at each begin of a video capture
+static uint64_t     avcap_vlost = 0;
+static avpool_t     avcap_vpool;            // taken from by the screen thread only
+static unsigned     avcap_vseen = 0;        // (the screen thread's own: the session it paces, the time of its next frame)
+static uint64_t     avcap_vnext = 0;
 
 void avcap_set_audio_source( int rate, int channels, int maxframes ) {
     __atomic_store_n( &avcap_maxframes, maxframes, __ATOMIC_RELEASE );
@@ -68,11 +80,12 @@ uint64_t avcap_audio_lost( void ) {
     return __atomic_load_n( &avcap_lost, __ATOMIC_ACQUIRE );
 }
 
-// the file name and format of a capture (see avcap.h)
-static bool avcap_name( const char* name, int* pfmt, char* out, size_t size ) {
+// the file name and format of a capture (see avcap.h): video selects the video formats (else the audio formats)
+static bool avcap_name( const char* name, int* pfmt, char* out, size_t size, const char* prefix, bool video ) {
     int fmt = *pfmt;
+    const char* fext = video ? av_vformat_ext( fmt ) : av_format_ext( fmt );
     if ( name == 0 || name[0] == '\0' ) {
-        av_autoname( out, size, "audio", av_format_ext( fmt ), time( 0 ) );
+        av_autoname( out, size, prefix, fext, time( 0 ) );
         return true;
     }
     char full[1100];
@@ -94,13 +107,15 @@ static bool avcap_name( const char* name, int* pfmt, char* out, size_t size ) {
     base = base != 0 ? base + 1 : full;
     const char* dot = strrchr( base, '.' );
     if ( dot == 0 || dot == base ) {
-        if ( strlen( full ) + strlen( av_format_ext( fmt ) ) + 1 > size ) {
+        if ( strlen( full ) + strlen( fext ) + 1 > size ) {
             return false;
         }
-        snprintf( out, size, "%s%s", full, av_format_ext( fmt ) );
+        size_t lf = strlen( full );
+        memcpy( out, full, lf );
+        memcpy( out + lf, fext, strlen( fext ) + 1 );
         return true;
     }
-    int f = av_format_find( dot );
+    int f = video ? av_vformat_find( dot ) : av_format_find( dot );
     if ( f >= 0 ) {
         *pfmt = f;
     }
@@ -108,6 +123,17 @@ static bool avcap_name( const char* name, int* pfmt, char* out, size_t size ) {
         return false;
     }
     snprintf( out, size, "%s", full );
+    return true;
+}
+
+// the audio pool: made once (by whichever thread begins first; the starting state keeps others out), never freed
+static bool avcap_audio_pool( int ch, int maxf ) {
+    if ( avcap_pool.count == 0 ) {
+        size_t cap = sizeof(float) * (size_t) ch * (size_t)( maxf > 256 ? maxf : 2048 );
+        if ( !avpool_fill( &avcap_pool, AVCAP_POOL, cap ) && avcap_pool.count == 0 ) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -125,19 +151,15 @@ bool avcap_audio_begin( const char* name, char* used, size_t usedsize, const cha
     }
     int fmt = avcap_audio_format();
     char fn[1100];
-    if ( !avcap_name( name, &fmt, fn, sizeof(fn) ) ) {
+    if ( !avcap_name( name, &fmt, fn, sizeof(fn), "audio", false ) ) {
         __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
         *err = "Illegal argument (file name)";
         return false;
     }
-    // the pool: made once (by whichever thread begins first; the starting state keeps others out), never freed
-    if ( avcap_pool.count == 0 ) {
-        size_t cap = sizeof(float) * (size_t) ch * (size_t)( maxf > 256 ? maxf : 2048 );
-        if ( !avpool_fill( &avcap_pool, AVCAP_POOL, cap ) && avcap_pool.count == 0 ) {
-            __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
-            *err = "Out of memory";
-            return false;
-        }
+    if ( !avcap_audio_pool( ch, maxf ) ) {
+        __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
+        *err = "Out of memory";
+        return false;
     }
     avmsg_t* m = avmsg_new( AVM_AUDIO_OPEN );
     if ( m != 0 ) {
@@ -161,6 +183,9 @@ bool avcap_audio_begin( const char* name, char* used, size_t usedsize, const cha
 }
 
 bool avcap_audio_end( void ) {
+    if ( __atomic_load_n( &avcap_movie, __ATOMIC_ACQUIRE ) ) {
+        return avcap_video_end();                   // (a movie's sound ends with its picture)
+    }
     int expect = CAP_ON;
     if ( !__atomic_compare_exchange_n( &avcap_astate, &expect, CAP_STOPPING, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
         return false;
@@ -170,16 +195,17 @@ bool avcap_audio_end( void ) {
     return true;
 }
 
-void avcap_audio_feed( const float* samples, int frames ) {
+void avcap_audio_feed( const float* samples, int frames, uint64_t t ) {
     if ( __atomic_load_n( &avcap_astate, __ATOMIC_ACQUIRE ) != CAP_ON || frames <= 0 ) {
         return;
     }
-    int ch = __atomic_load_n( &avcap_channels, __ATOMIC_ACQUIRE );
+    int ch = __atomic_load_n( &avcap_channels, __ATOMIC_ACQUIRE ), rate = __atomic_load_n( &avcap_rate, __ATOMIC_ACQUIRE );
     size_t fbytes = sizeof(float) * (size_t)( ch > 0 ? ch : 1 );
     size_t per = avcap_pool.cap / fbytes;
     if ( per == 0 ) {
         return;
     }
+    uint64_t done = 0;
     while ( frames > 0 ) {
         size_t n = (size_t) frames < per ? (size_t) frames : per;
         avmsg_t* m = avpool_get( &avcap_pool, AVM_AUDIO );
@@ -187,10 +213,176 @@ void avcap_audio_feed( const float* samples, int frames ) {
             __atomic_add_fetch( &avcap_lost, (uint64_t) frames, __ATOMIC_ACQ_REL );
             return;
         }
+        if ( t != 0 && rate > 0 ) {
+            m->mt = t + done * UINT64_C(1000000000) / (uint64_t) rate;    // (the time of the piece's first sample; m->t stays the posting time)
+        }
         m->len = n * fbytes;
         memcpy( m->data, samples, m->len );
         av_post( m );
         samples += n * (size_t) ( ch > 0 ? ch : 1 );
         frames -= (int) n;
+        done += n;
     }
+}
+
+// -- video ---------------------------------------------------------------------------------------------------
+
+void avcap_set_video_source( int w, int h ) {
+    __atomic_store_n( &avcap_vh, h, __ATOMIC_RELEASE );
+    __atomic_store_n( &avcap_vw, w, __ATOMIC_RELEASE );
+}
+
+bool avcap_set_video_format( const char* name, const char** err ) {
+    int f = av_vformat_find( name );
+    if ( f < 0 ) {
+        *err = "Unknown video format (MP4, MKV, WEBM, BMP)";
+        return false;
+    }
+    __atomic_store_n( &avcap_vformat, f, __ATOMIC_RELEASE );
+    return true;
+}
+
+int avcap_video_format( void ) {
+    return __atomic_load_n( &avcap_vformat, __ATOMIC_ACQUIRE );
+}
+
+bool avcap_video_active( void ) {
+    return __atomic_load_n( &avcap_vstate, __ATOMIC_ACQUIRE ) == CAP_ON;
+}
+
+bool avcap_movie_active( void ) {
+    return avcap_video_active() && __atomic_load_n( &avcap_movie, __ATOMIC_ACQUIRE ) != 0;
+}
+
+uint64_t avcap_video_lost( void ) {
+    return __atomic_load_n( &avcap_vlost, __ATOMIC_ACQUIRE );
+}
+
+bool avcap_video_begin( const char* name, bool audio, char* used, size_t usedsize, const char** err ) {
+    int w = __atomic_load_n( &avcap_vw, __ATOMIC_ACQUIRE ), h = __atomic_load_n( &avcap_vh, __ATOMIC_ACQUIRE );
+    int rate = __atomic_load_n( &avcap_rate, __ATOMIC_ACQUIRE ), ch = __atomic_load_n( &avcap_channels, __ATOMIC_ACQUIRE );
+    int maxf = __atomic_load_n( &avcap_maxframes, __ATOMIC_ACQUIRE );
+    if ( w <= 0 || h <= 0 ) {
+        *err = "No video source";
+        return false;
+    }
+    if ( audio && ( rate <= 0 || ch <= 0 ) ) {
+        *err = "No audio device";
+        return false;
+    }
+    int expect = CAP_OFF;
+    if ( audio && !__atomic_compare_exchange_n( &avcap_astate, &expect, CAP_STARTING, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
+        *err = "An audio capture is running";
+        return false;
+    }
+    expect = CAP_OFF;
+    if ( !__atomic_compare_exchange_n( &avcap_vstate, &expect, CAP_STARTING, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
+        if ( audio ) {
+            __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
+        }
+        *err = "A video capture is running";
+        return false;
+    }
+    int fmt = avcap_video_format();
+    char fn[1100];
+    const char* fail = 0;
+    size_t frame = sizeof(uint32_t) * (size_t) w * (size_t) h;
+    if ( !avcap_name( name, &fmt, fn, sizeof(fn), audio ? "movie" : "video", true ) ) {
+        fail = "Illegal argument (file name)";
+    } else if ( ( avcap_vpool.count == 0 && !avpool_fill( &avcap_vpool, AVCAP_VPOOL, frame ) && avcap_vpool.count == 0 ) ||
+                avcap_vpool.cap < frame || ( audio && !avcap_audio_pool( ch, maxf ) ) ) {
+        fail = "Out of memory";
+    }
+    avmsg_t* m = fail == 0 ? avmsg_new( AVM_VIDEO_OPEN ) : 0;
+    if ( m != 0 ) {
+        m->name = strdup( fn );
+        m->w = w; m->h = h; m->fps = AVCAP_FPS; m->format = fmt;
+        if ( audio ) {
+            m->rate = rate; m->channels = ch;
+        }
+    }
+    if ( fail == 0 && ( m == 0 || m->name == 0 || !av_post( m ) ) ) {
+        if ( m != 0 && m->name == 0 ) {
+            avmsg_free( m );
+        }
+        fail = "Out of memory";
+    }
+    if ( fail != 0 ) {
+        __atomic_store_n( &avcap_vstate, CAP_OFF, __ATOMIC_RELEASE );
+        if ( audio ) {
+            __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
+        }
+        *err = fail;
+        return false;
+    }
+    if ( used != 0 && usedsize > 0 ) {
+        snprintf( used, usedsize, "%s", fn );
+    }
+    __atomic_store_n( &avcap_movie, audio ? 1 : 0, __ATOMIC_RELEASE );
+    __atomic_add_fetch( &avcap_vsession, 1U, __ATOMIC_ACQ_REL );
+    // on only now: every frame and block has a timestamp after the one of the AVM_VIDEO_OPEN
+    if ( audio ) {
+        __atomic_store_n( &avcap_astate, CAP_ON, __ATOMIC_RELEASE );
+    }
+    __atomic_store_n( &avcap_vstate, CAP_ON, __ATOMIC_RELEASE );
+    return true;
+}
+
+bool avcap_video_end( void ) {
+    int expect = CAP_ON;
+    if ( !__atomic_compare_exchange_n( &avcap_vstate, &expect, CAP_STOPPING, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
+        return false;
+    }
+    bool movie = __atomic_load_n( &avcap_movie, __ATOMIC_ACQUIRE ) != 0;
+    if ( movie ) {
+        __atomic_store_n( &avcap_astate, CAP_STOPPING, __ATOMIC_RELEASE );
+    }
+    av_post( avmsg_new( AVM_VIDEO_CLOSE ) );
+    __atomic_store_n( &avcap_movie, 0, __ATOMIC_RELEASE );
+    if ( movie ) {
+        __atomic_store_n( &avcap_astate, CAP_OFF, __ATOMIC_RELEASE );
+    }
+    __atomic_store_n( &avcap_vstate, CAP_OFF, __ATOMIC_RELEASE );
+    return true;
+}
+
+bool avcap_video_due( bool* first ) {
+    *first = false;
+    if ( __atomic_load_n( &avcap_vstate, __ATOMIC_ACQUIRE ) != CAP_ON ) {
+        return false;
+    }
+    uint64_t now = avq_now(), period = UINT64_C(1000000000) / AVCAP_FPS;
+    unsigned ses = __atomic_load_n( &avcap_vsession, __ATOMIC_ACQUIRE );
+    if ( ses != avcap_vseen ) {
+        avcap_vseen = ses;
+        avcap_vnext = now;
+        *first = true;
+    }
+    if ( now < avcap_vnext ) {
+        return false;
+    }
+    avcap_vnext += period;
+    if ( avcap_vnext <= now ) {
+        avcap_vnext = now + period;                 // (more than a frame late: no catching up)
+    }
+    return true;
+}
+
+avmsg_t* avcap_video_take( void ) {
+    int w = __atomic_load_n( &avcap_vw, __ATOMIC_ACQUIRE ), h = __atomic_load_n( &avcap_vh, __ATOMIC_ACQUIRE );
+    size_t len = sizeof(uint32_t) * (size_t) w * (size_t) h;
+    if ( w <= 0 || h <= 0 || avcap_vpool.cap < len ) {
+        return 0;
+    }
+    avmsg_t* m = avpool_get( &avcap_vpool, AVM_VIDEO );
+    if ( m == 0 ) {
+        __atomic_add_fetch( &avcap_vlost, 1U, __ATOMIC_ACQ_REL );
+        return 0;
+    }
+    m->w = w; m->h = h; m->len = len;
+    return m;
+}
+
+void avcap_video_post( avmsg_t* m ) {
+    av_post( m );
 }

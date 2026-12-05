@@ -52,7 +52,7 @@ cat > "$T/insttest.bas" <<'EOP'
 60 END
 EOP
 cd "$T" || exit 1
-DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" timeout 120 "$ENG" > "$T/win.out" 2>&1 &
+DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" timeout 180 "$ENG" > "$T/win.out" 2>&1 &
 ENGPID=$!
 sleep 3
 DISPLAY=":$N" "$T/xtype" 'LOAD "insttest"
@@ -138,6 +138,73 @@ set -- "$T"/audio-*.wav
 [ -e "$1" ] || { echo "FAILED: hosttest (Ctrl+LShift+LAlt+A made no audio-*.wav; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
 wavcheck "$1" 1
 echo "audio captures: $capmsg, the keys Ctrl+LShift+LAlt+A / S ($(basename "$1")) ok"
+# video captures (roadmap item 83 step 3): a BMP sequence (no ffmpeg needed), then (with ffmpeg) BEGIN VIDEO CAPTURE into an MP4, a movie with
+# its sound (BEGIN AUDIO VIDEO CAPTURE, ended by END VIDEO CAPTURE), the keys Ctrl+LShift+LAlt+V / M / S
+DISPLAY=":$N" "$T/xtype" 'VIDEO FORMAT "bmp"
+BEGIN VIDEO CAPTURE "capq"
+PRINT "one"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 1
+DISPLAY=":$N" "$T/xtype" 'END CAPTURE
+VIDEO FORMAT "mp4"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 3
+shotcheck "$T/capq-000001.bmp"
+nq=$(ls "$T"/capq-*.bmp 2> /dev/null | wc -l)
+[ "$nq" -ge 15 ] || { echo "FAILED: hosttest (the BMP video capture has $nq frames, expected 15 or more; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+vidmsg="BEGIN VIDEO CAPTURE \"capq\" as BMP ($nq frames)"
+probe() {           # file: "codec|type|width|height ... duration" of ffprobe
+    ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height -of compact=p=0:nk=1 "$1" | tr '\n' ' '
+}
+probecheck() {      # file, least seconds, "movie" if it must have sound
+    [ -s "$1" ] || { echo "FAILED: hosttest (no capture file $1; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+    p=$(probe "$1")
+    case "$p" in *"h264|video|1280|600"*) ;; *) echo "FAILED: hosttest ($1 is no H.264 picture of 1280 x 600: $p)"; exit 1;; esac
+    if [ "$3" = movie ]; then
+        case "$p" in *"aac|audio"*) ;; *) echo "FAILED: hosttest ($1 has no AAC sound: $p)"; exit 1;; esac
+        peak=$(ffmpeg -v error -i "$1" -vn -f s16le -ac 1 - | od -An -v -td2 | tr -s ' ' '\n' | awk '{ v = $1 < 0 ? -$1 : $1; if (v > m) m = v } END { print m + 0 }')
+        [ "$peak" -gt 1000 ] || { echo "FAILED: hosttest ($1 has a silent sound track: peak $peak)"; exit 1; }
+    fi
+    dur=$(echo "$p" | awk '{ print $NF }')
+    awk -v d="$dur" -v m="$2" 'BEGIN { exit !(d + 0 >= m) }' || { echo "FAILED: hosttest ($1 lasts $dur s, expected at least $2)"; exit 1; }
+}
+if command -v ffmpeg > /dev/null 2>&1 && command -v ffprobe > /dev/null 2>&1; then
+    DISPLAY=":$N" "$T/xtype" 'BEGIN VIDEO CAPTURE "capv"
+PRINT "two"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 2
+    DISPLAY=":$N" "$T/xtype" 'END VIDEO CAPTURE
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 4
+    probecheck "$T/capv.mp4" 1.5
+    DISPLAY=":$N" "$T/xtype" 'BEGIN AUDIO VIDEO CAPTURE "capm"
+PLAY "T240 O3 L1 A"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 3
+    DISPLAY=":$N" "$T/xtype" 'END VIDEO CAPTURE
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 4
+    probecheck "$T/capm.mp4" 2 movie
+    DISPLAY=":$N" "$T/xtype" "$(printf '\005')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 2
+    DISPLAY=":$N" "$T/xtype" "$(printf '\004')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 4
+    set -- "$T"/video-*.mp4
+    [ -e "$1" ] || { echo "FAILED: hosttest (Ctrl+LShift+LAlt+V made no video-*.mp4; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+    probecheck "$1" 1
+    DISPLAY=":$N" "$T/xtype" "$(printf '\006')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 1
+    DISPLAY=":$N" "$T/xtype" 'PLAY "T240 O3 L1 A"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 3
+    DISPLAY=":$N" "$T/xtype" "$(printf '\004')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 4
+    set -- "$T"/movie-*.mp4
+    [ -e "$1" ] || { echo "FAILED: hosttest (Ctrl+LShift+LAlt+M made no movie-*.mp4; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+    probecheck "$1" 2 movie
+    vidmsg="$vidmsg, \"capv\" MP4, the movie \"capm\" MP4 with sound, the keys Ctrl+LShift+LAlt+V / M / S"
+fi
+echo "video captures: $vidmsg ok"
 # the recording: 32-bit float, stereo (left, right), 44100 Hz. Find the start of the sound, then the amplitudes of 220 Hz and 660 Hz in a window of the first note (0.2 .. 0.7 s)
 # and of the second one (1.2 .. 1.7 s), with the Goertzel algorithm.
 od -An -v -f -w8 "$T/out.raw" | awk '

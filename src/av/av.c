@@ -53,20 +53,8 @@ static pthread_t    av_th;
 static void         (*av_reportfn)( void* ud, const char* line ) = 0;
 static void*        av_reportud = 0;
 
-// the AV thread's own
-static wav_t        av_wav;                         // the audio stream: a WAV file ...
-static int          av_pipefd = -1;                 // ... or the pipe into ffmpeg
-static pid_t        av_pipepid = 0;
-static bool         av_pipeerr = false;
-static uint64_t     av_audio_frames = 0;
-static int          av_audio_rate = 0;
-static int          av_audio_ch = 0;
-static bool         av_audio_open = false;
-static char         av_audio_name[1100];
-static bool         av_video_open = false;
-static char         av_video_base[1100];
-static int          av_video_w = 0, av_video_h = 0;
-static uint64_t     av_video_n = 0;
+// the AV thread's own (the streams: below)
+static wav_t        av_wav;                         // the audio stream's WAV file
 
 uint64_t av_count( av_counter_t c ) {
     return (unsigned) c < AVC_N ? __atomic_load_n( &av_counters[c], __ATOMIC_ACQUIRE ) : 0;
@@ -228,20 +216,38 @@ bool av_ffmpeg_path( char* buf, size_t size ) {
     return false;
 }
 
-// starts ffmpeg with argv, its standard input a new pipe (returned in *pfd, close-on-exec on our side), its standard output /dev/null, in a
-// process group of its own (so a Ctrl+C at the terminal does not stop it) and with the default signal handling; false if it cannot start
-static bool av_spawn( char* const* argv, int* pfd, pid_t* ppid ) {
-    int fds[2];
-    if ( pipe( fds ) != 0 ) {
-        return false;
+// starts ffmpeg with argv; its standard input (and with nin 2 its file descriptor 3) are new pipes whose writing ends go to fds[] (close-on-exec
+// on our side), its standard output /dev/null; in a process group of its own (so a Ctrl+C at the terminal does not stop it) and with the
+// default signal handling; false if it cannot start
+static bool av_spawn( char* const* argv, int* fds, int nin, pid_t* ppid ) {
+    int p[2][2] = { { -1, -1 }, { -1, -1 } };
+    for ( int i=0; i < nin; ++i ) {
+        if ( pipe( p[i] ) != 0 ) {
+            for ( int j=0; j < i; ++j ) {
+                close( p[j][0] ); close( p[j][1] );
+            }
+            return false;
+        }
+        // (the child gets the reading ends as its fd 0 / 3 by dup2(), which clears the flag there; a reading end that is 0 or 3 already
+        // would keep it, so it is moved above them)
+        if ( p[i][0] <= 3 ) {
+            int r = fcntl( p[i][0], F_DUPFD, 10 );
+            if ( r >= 0 ) {
+                close( p[i][0] );
+                p[i][0] = r;
+            }
+        }
+        fcntl( p[i][0], F_SETFD, FD_CLOEXEC );
+        fcntl( p[i][1], F_SETFD, FD_CLOEXEC );
     }
-    fcntl( fds[0], F_SETFD, FD_CLOEXEC );           // (the child gets the read end as its fd 0 by dup2(), which clears the flag there)
-    fcntl( fds[1], F_SETFD, FD_CLOEXEC );
     posix_spawn_file_actions_t fa;
     posix_spawnattr_t at;
     posix_spawn_file_actions_init( &fa );
     posix_spawnattr_init( &at );
-    posix_spawn_file_actions_adddup2( &fa, fds[0], 0 );
+    posix_spawn_file_actions_adddup2( &fa, p[0][0], 0 );
+    if ( nin > 1 ) {
+        posix_spawn_file_actions_adddup2( &fa, p[1][0], 3 );
+    }
     posix_spawn_file_actions_addopen( &fa, 1, "/dev/null", O_WRONLY, 0 );
     sigset_t none, dflt;
     sigemptyset( &none );
@@ -255,12 +261,17 @@ static bool av_spawn( char* const* argv, int* pfd, pid_t* ppid ) {
     int rc = posix_spawn( &pid, argv[0], &fa, &at, argv, environ );
     posix_spawn_file_actions_destroy( &fa );
     posix_spawnattr_destroy( &at );
-    close( fds[0] );
+    for ( int i=0; i < nin; ++i ) {
+        close( p[i][0] );
+        if ( rc != 0 ) {
+            close( p[i][1] );
+        } else {
+            fds[i] = p[i][1];
+        }
+    }
     if ( rc != 0 ) {
-        close( fds[1] );
         return false;
     }
-    *pfd = fds[1];
     *ppid = pid;
     return true;
 }
@@ -298,30 +309,183 @@ static bool av_little_endian( void ) {
     return *(const uint8_t*) &one == 1;
 }
 
-// -- the audio stream (AV thread) ------------------------------------------------------------------------------
+// -- the feeders: one thread per pipe into ffmpeg -------------------------------------------------------------
+// A write into a pipe blocks while ffmpeg is busy; the AV thread must never wait for that (a movie's ffmpeg reads its two pipes when it wants:
+// one blocked writer would stall the other pipe and ffmpeg could wait for it forever). So each pipe has a thread of its own with its own queue
+// (an avq_t: the AV thread pushes, the feeder takes); the AV thread hands it the messages to write and the feeder frees them. Pooled messages go
+// back to their pool from there, so a feeder that falls behind empties the producers' pools and the producers drop (they never wait).
 
-static void av_audio_close( void ) {
-    if ( !av_audio_open ) {
+typedef struct _av_feeder_t {
+    int         fd;             // the pipe's writing end (the feeder closes it when it ends)
+    avq_t       q;
+    pthread_t   th;
+    bool        on;             // (AV thread) the feeder runs
+    int         stop;           // atomic: no more messages come
+    int         err;            // atomic: a write failed (ffmpeg is gone)
+    uint64_t    ord;            // (AV thread) the order of the messages handed over (their t in the feeder's queue)
+} av_feeder_t;
+
+static void* av_feeder_main( void* arg ) {
+    av_feeder_t* f = (av_feeder_t*) arg;
+    sigset_t pipeset;
+    sigemptyset( &pipeset );
+    sigaddset( &pipeset, SIGPIPE );
+    pthread_sigmask( SIG_BLOCK, &pipeset, 0 );
+    for (;;) {
+        int stop = __atomic_load_n( &f->stop, __ATOMIC_ACQUIRE );      // (read before the take: everything handed over before the stop is in the list)
+        avmsg_t* l = avq_take( &f->q );
+        if ( l == 0 ) {
+            if ( stop ) {
+                break;
+            }
+            struct timespec ts = { 0, 2000000L };
+            nanosleep( &ts, 0 );
+            continue;
+        }
+        while ( l != 0 ) {
+            avmsg_t* n = l->next;
+            int reps = l->repeat > 0 ? l->repeat : 1;
+            for ( int r=0; r < reps && !__atomic_load_n( &f->err, __ATOMIC_ACQUIRE ); ++r ) {
+                if ( !av_write_fd( f->fd, l->data, l->len ) ) {
+                    __atomic_store_n( &f->err, 1, __ATOMIC_RELEASE );
+                }
+            }
+            avmsg_free( l );
+            l = n;
+        }
+    }
+    close( f->fd );
+    return 0;
+}
+
+static bool av_feeder_start( av_feeder_t* f, int fd ) {
+    memset( f, 0, sizeof(*f) );
+    f->fd = fd;
+    avq_init( &f->q );
+    if ( pthread_create( &f->th, 0, av_feeder_main, f ) != 0 ) {
+        close( fd );
+        return false;
+    }
+    f->on = true;
+    return true;
+}
+
+// hands m to the feeder (which frees it); m is freed here if the feeder does not run
+static void av_feeder_give( av_feeder_t* f, avmsg_t* m ) {
+    if ( !f->on ) {
+        avmsg_free( m );
         return;
     }
+    m->t = ++f->ord;
+    avq_push( &f->q, m );
+}
+
+static bool av_feeder_failed( av_feeder_t* f ) {
+    return f->on && __atomic_load_n( &f->err, __ATOMIC_ACQUIRE ) != 0;
+}
+
+// the feeder writes what it has, closes its pipe and ends; false if a write failed
+static bool av_feeder_end( av_feeder_t* f ) {
+    if ( !f->on ) {
+        return true;
+    }
+    __atomic_store_n( &f->stop, 1, __ATOMIC_RELEASE );
+    pthread_join( f->th, 0 );
+    f->on = false;
+    return __atomic_load_n( &f->err, __ATOMIC_ACQUIRE ) == 0;
+}
+
+// -- the audio stream (AV thread) ------------------------------------------------------------------------------
+// An audio stream goes into a WAV file, into the feeder of its own ffmpeg, or (in a movie) into the movie's second feeder. Its time is kept true:
+// blocks that were lost (the producer's pool was empty) are filled with silence, and a movie's sound starts with the silence from the opening
+// of the movie until its first block is heard (the block's time plus the device's delay), so picture and sound stay together.
+
+enum { AS_NONE = 0, AS_WAV, AS_PIPE };
+
+static int          av_asink = AS_NONE;
+static av_feeder_t  av_afeed;
+static pid_t        av_apid = 0;                    // the audio stream's own ffmpeg (0: none, or the movie's)
+static bool         av_audio_open = false;
+static bool         av_audio_movie = false;         // a part of the movie (av_video_close() ends it)
+static bool         av_audio_err = false;
+static int          av_audio_rate = 0;
+static int          av_audio_ch = 0;
+static uint64_t     av_audio_delay = 0;             // ns
+static uint64_t     av_audio_t0 = 0;                // movie: the time of the opening (0: no padding at the start)
+static uint64_t     av_audio_t1 = 0;                // the time of the first block (0: none yet)
+static uint64_t     av_audio_frames = 0;            // frames in the file (silence included)
+static uint64_t     av_audio_first = 0;             // av_audio_frames at the first block (the silence before it)
+static uint64_t     av_audio_pad = 0;               // frames of silence filled in for lost blocks
+static char         av_audio_name[1100];
+
+#define AV_MAXPAD   ( 600U )                        // seconds: a longer gap is not filled (a clock jump, a suspended machine)
+
+// writes frames of silence into the stream
+static void av_audio_silence( uint64_t frames ) {
+    while ( frames > 0 ) {
+        size_t n = frames > (uint64_t) av_audio_rate ? (size_t) av_audio_rate : (size_t) frames;     // (at most 1 s a block)
+        size_t len = n * (size_t) av_audio_ch * sizeof(float);
+        if ( av_asink == AS_WAV ) {
+            float zero[1024];
+            memset( zero, 0, sizeof(zero) );
+            size_t per = sizeof(zero) / ( sizeof(float) * (size_t) av_audio_ch ), left = n;
+            while ( left > 0 ) {
+                size_t k = left < per ? left : per;
+                if ( !wav_write( &av_wav, zero, k ) ) {
+                    return;
+                }
+                left -= k;
+            }
+        } else if ( av_asink == AS_PIPE ) {
+            avmsg_t* m = avmsg_new( AVM_AUDIO );
+            if ( m == 0 || ( m->data = calloc( 1U, len ) ) == 0 ) {
+                avmsg_free( m );
+                return;
+            }
+            m->len = len;
+            av_feeder_give( &av_afeed, m );
+        }
+        av_audio_frames += n;
+        frames -= n;
+    }
+}
+
+static uint64_t av_ns_to_frames( uint64_t ns, int rate ) {
+    return ns / UINT64_C(1000000000) * (uint64_t) rate + ns % UINT64_C(1000000000) * (uint64_t) rate / UINT64_C(1000000000);
+}
+
+// closes the stream's file; true when it was written
+static bool av_audio_finish( void ) {
+    bool ok;
+    if ( av_asink == AS_PIPE ) {
+        ok = av_feeder_end( &av_afeed ) && !av_audio_err;
+        if ( av_apid > 0 ) {
+            ok = av_reap( av_apid ) && ok;
+            av_apid = 0;
+        }
+    } else if ( av_asink == AS_WAV ) {
+        ok = wav_close( &av_wav );
+    } else {
+        ok = false;
+    }
+    av_asink = AS_NONE;
     av_audio_open = false;
+    return ok;
+}
+
+static void av_audio_close( void ) {
+    if ( !av_audio_open || av_audio_movie ) {
+        return;                                     // (a movie's sound ends with its picture: av_video_close())
+    }
     uint64_t frames = av_audio_frames;
     int rate = av_audio_rate;
-    bool ok;
-    if ( av_pipefd >= 0 ) {
-        close( av_pipefd );
-        av_pipefd = -1;
-        ok = av_reap( av_pipepid ) && !av_pipeerr;
-        av_pipepid = 0;
-    } else {
-        ok = wav_close( &av_wav );
-    }
-    if ( ok ) {
+    bool piped = av_asink == AS_PIPE;
+    if ( av_audio_finish() ) {
         av_inc( AVC_STREAMS, 1 );
         av_reportf( "audio capture saved: %s (%.1f s)", av_audio_name, rate > 0 ? (double) frames / (double) rate : 0.0 );
     } else {
         av_inc( AVC_ERRORS, 1 );
-        av_reportf( "audio capture %s: can't write the file%s", av_audio_name, av_pipeerr || frames == 0 ? "" : " (ffmpeg failed)" );
+        av_reportf( "audio capture %s: can't write the file%s", av_audio_name, piped ? " (ffmpeg failed)" : "" );
     }
 }
 
@@ -337,18 +501,41 @@ static void av_set_ext( char* name, size_t size, const char* ext ) {
     }
 }
 
+// the state of a new stream (the sink is set by the caller)
+static void av_audio_reset( const avmsg_t* m, bool movie ) {
+    av_audio_frames = 0; av_audio_first = 0; av_audio_pad = 0; av_audio_t1 = 0;
+    av_audio_t0 = movie ? m->t : 0;
+    av_audio_rate = m->rate;
+    av_audio_ch = m->channels;
+    av_audio_delay = m->delay;
+    av_audio_err = false;
+    av_audio_movie = movie;
+}
+
+static void av_audio_args( char** argv, int* pn, char* rate, size_t rsz, char* ch, size_t csz, const avmsg_t* m, const char* pipename ) {
+    int n = *pn;
+    snprintf( rate, rsz, "%d", m->rate );
+    snprintf( ch, csz, "%d", m->channels );
+    argv[n++] = "-thread_queue_size"; argv[n++] = "64";
+    argv[n++] = "-f"; argv[n++] = av_little_endian() ? "f32le" : "f32be"; argv[n++] = "-ar"; argv[n++] = rate; argv[n++] = "-ac"; argv[n++] = ch;
+    argv[n++] = "-i"; argv[n++] = (char*) pipename;
+    *pn = n;
+}
+
 static void av_audio_start( const avmsg_t* m ) {
     av_audio_close();
+    if ( av_audio_open ) {
+        av_inc( AVC_DROPPED, 1 );
+        av_reportf( "audio capture: a movie capture is running" );
+        return;
+    }
     int fmt = m->format >= 0 && m->format < AVF_N ? m->format : AVF_WAV;
     if ( m->name != 0 && m->name[0] != '\0' ) {
         snprintf( av_audio_name, sizeof(av_audio_name), "%s", m->name );
     } else {
         av_autoname( av_audio_name, sizeof(av_audio_name), "audio", av_format_ext( fmt ), time( 0 ) );
     }
-    av_audio_frames = 0;
-    av_audio_rate = m->rate;
-    av_audio_ch = m->channels;
-    av_pipeerr = false;
+    av_audio_reset( m, false );
     if ( m->rate < 1 || m->channels < 1 || m->channels > 8 ) {
         av_inc( AVC_ERRORS, 1 );
         av_reportf( "audio capture %s: no audio format", av_audio_name );
@@ -358,22 +545,24 @@ static void av_audio_start( const avmsg_t* m ) {
         char ff[1200];
         if ( av_ffmpeg_path( ff, sizeof(ff) ) ) {
             char rate[16], ch[8];
-            snprintf( rate, sizeof(rate), "%d", m->rate );
-            snprintf( ch, sizeof(ch), "%d", m->channels );
-            char* argv[32];
-            int n = 0;
+            char* argv[40];
+            int n = 0, fd = -1;
             argv[n++] = ff; argv[n++] = "-hide_banner"; argv[n++] = "-loglevel"; argv[n++] = "error"; argv[n++] = "-y";
-            argv[n++] = "-f"; argv[n++] = av_little_endian() ? "f32le" : "f32be"; argv[n++] = "-ar"; argv[n++] = rate; argv[n++] = "-ac"; argv[n++] = ch;
-            argv[n++] = "-i"; argv[n++] = "pipe:0";
+            av_audio_args( argv, &n, rate, sizeof(rate), ch, sizeof(ch), m, "pipe:0" );
             for ( int i=0; i < 6 && av_formats[fmt].args[i] != 0; ++i ) {
                 argv[n++] = (char*) av_formats[fmt].args[i];
             }
             argv[n++] = av_audio_name;
             argv[n] = 0;
-            if ( av_spawn( argv, &av_pipefd, &av_pipepid ) ) {
-                av_audio_open = true;
-                av_reportf( "audio capture: %s (%s through ffmpeg)", av_audio_name, av_formats[fmt].name );
-                return;
+            if ( av_spawn( argv, &fd, 1, &av_apid ) ) {
+                if ( av_feeder_start( &av_afeed, fd ) ) {
+                    av_asink = AS_PIPE;
+                    av_audio_open = true;
+                    av_reportf( "audio capture: %s (%s through ffmpeg)", av_audio_name, av_formats[fmt].name );
+                    return;
+                }
+                av_reap( av_apid );
+                av_apid = 0;
             }
             av_reportf( "audio capture: ffmpeg (%s) did not start; writing WAV instead", ff );
         } else {
@@ -386,106 +575,389 @@ static void av_audio_start( const avmsg_t* m ) {
         av_reportf( "audio capture %s: can't make the file", av_audio_name );
         return;
     }
+    av_asink = AS_WAV;
     av_audio_open = true;
     av_reportf( "audio capture: %s (WAV)", av_audio_name );
 }
 
-static void av_audio_block( const avmsg_t* m ) {
-    int ch = av_pipefd >= 0 ? 0 : av_wav.channels;
-    if ( !av_audio_open || m->data == 0 ) {
+// takes m (true) or leaves it to the caller (false: it frees it)
+static bool av_audio_block( avmsg_t* m ) {
+    size_t fbytes = sizeof(float) * (size_t)( av_audio_ch > 0 ? av_audio_ch : 1 );
+    if ( !av_audio_open || m->data == 0 || m->len % fbytes != 0 ) {
         av_inc( AVC_DROPPED, 1 );
-        return;
-    }
-    if ( av_pipefd >= 0 ) {
-        if ( av_pipeerr ) {
-            return;
-        }
-        if ( !av_write_fd( av_pipefd, m->data, m->len ) ) {
-            av_pipeerr = true;
-            av_reportf( "audio capture %s: ffmpeg stopped taking the sound", av_audio_name );
-            return;
-        }
-        ch = av_audio_ch;
-        av_audio_frames += m->len / ( sizeof(float) * (size_t) ch );
-        av_inc( AVC_AUDIOFRAMES, m->len / ( sizeof(float) * (size_t) ch ) );
-        return;
-    }
-    size_t fbytes = sizeof(float) * (size_t) ch;
-    if ( m->len % fbytes != 0 ) {
-        av_inc( AVC_DROPPED, 1 );
-        return;
+        return false;
     }
     size_t frames = m->len / fbytes;
-    if ( !wav_write( &av_wav, (const float*) m->data, frames ) ) {
-        return;                                     // (wav_close() reports it)
+    uint64_t rate = (uint64_t) av_audio_rate;
+    uint64_t mt = ( m->mt != 0 ? m->mt : m->t ) + av_audio_delay;          // when it sounds
+    // the time: a movie's sound starts with its picture (silence before the first block, or the part of it before the opening left out),
+    // and lost blocks are filled with silence
+    if ( av_audio_t1 == 0 ) {
+        if ( av_audio_t0 != 0 && mt < av_audio_t0 ) {
+            size_t cut = (size_t) av_ns_to_frames( av_audio_t0 - mt, av_audio_rate );
+            if ( cut >= frames ) {
+                return false;                       // (all of it before the opening)
+            }
+            memmove( m->data, (uint8_t*) m->data + cut * fbytes, ( frames - cut ) * fbytes );
+            frames -= cut;
+            m->len = frames * fbytes;
+            mt = av_audio_t0;
+        }
+        av_audio_t1 = mt != 0 ? mt : 1U;
+        if ( av_audio_t0 != 0 && mt > av_audio_t0 ) {
+            uint64_t ns = mt - av_audio_t0;
+            if ( ns < (uint64_t) AV_MAXPAD * UINT64_C(1000000000) ) {
+                av_audio_silence( av_ns_to_frames( ns, av_audio_rate ) );
+            }
+        }
+        av_audio_first = av_audio_frames;
+    } else if ( mt > av_audio_t1 ) {
+        uint64_t have = av_audio_frames - av_audio_first;                   // frames since the first block
+        uint64_t due = av_ns_to_frames( mt - av_audio_t1, av_audio_rate );  // where this block belongs
+        uint64_t slack = rate / 10U > 3U * frames ? rate / 10U : 3U * frames;  // (the callback's own jitter: 0.1 s or three blocks)
+        if ( due > have + slack && due - have < (uint64_t) AV_MAXPAD * rate ) {
+            av_audio_pad += due - have;
+            av_audio_silence( due - have );
+        }
     }
-    av_audio_frames += frames;
-    av_inc( AVC_AUDIOFRAMES, frames );
+    if ( av_asink == AS_PIPE ) {
+        if ( av_feeder_failed( &av_afeed ) ) {
+            if ( !av_audio_err ) {
+                av_audio_err = true;
+                av_reportf( "%s capture %s: ffmpeg stopped taking the sound", av_audio_movie ? "movie" : "audio", av_audio_name );
+            }
+            return false;
+        }
+        av_audio_frames += frames;
+        av_inc( AVC_AUDIOFRAMES, frames );
+        av_feeder_give( &av_afeed, m );
+        return true;
+    }
+    if ( av_asink == AS_WAV && wav_write( &av_wav, (const float*) m->data, frames ) ) {
+        av_audio_frames += frames;
+        av_inc( AVC_AUDIOFRAMES, frames );
+    }
+    return false;                                   // (a failed write: wav_close() reports it)
 }
 
-static void av_video_close( void ) {
+// -- the video stream (AV thread) ------------------------------------------------------------------------------
+// The frames come when the screen had something new (at most fps a second); the file has a constant frame rate: frame k shows the picture of
+// the time t0 + k / fps (t0: the opening), so a frame is held (written several times) until the next one comes, and of two frames in the same
+// slot only the later one is kept. The last frame is held until the closing. A stream with fps 0 writes every frame once, as it comes.
+
+enum { VS_NONE = 0, VS_BMP, VS_PIPE };
+
+typedef struct _av_vfmtinfo_t {
+    const char* name;
+    const char* ext;
+    const char* vargs[14];      // ffmpeg's video options
+    const char* aargs[8];       // ... and those of a movie's sound
+} av_vfmtinfo_t;
+
+static const av_vfmtinfo_t av_vformats[AVV_N] = {
+    { "MP4",  ".mp4",  { "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", 0 },
+                       { "-c:a", "aac", "-b:a", "192k", 0 } },
+    { "MKV",  ".mkv",  { "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", 0 },
+                       { "-c:a", "flac", 0 } },
+    { "WEBM", ".webm", { "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-b:v", "0", "-crf", "30", 0 },
+                       { "-c:a", "libopus", "-b:a", "160k", "-ar", "48000", 0 } },
+    { "BMP",  ".bmp",  { 0 }, { 0 } },
+};
+
+int av_vformat_find( const char* name ) {
+    if ( name == 0 ) {
+        return -1;
+    }
+    if ( name[0] == '.' ) {
+        ++name;
+    }
+    for ( int i=0; i < AVV_N; ++i ) {
+        if ( strcasecmp( name, av_vformats[i].name ) == 0 ) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+const char* av_vformat_ext( int f ) {
+    return f >= 0 && f < AVV_N ? av_vformats[f].ext : ".mp4";
+}
+
+const char* av_vformat_name( int f ) {
+    return f >= 0 && f < AVV_N ? av_vformats[f].name : "MP4";
+}
+
+static int          av_vsink = VS_NONE;
+static av_feeder_t  av_vfeed;
+static pid_t        av_vpid = 0;
+static bool         av_video_open = false;
+static bool         av_video_err = false;
+static bool         av_video_movie = false;
+static char         av_video_name[1100];            // the file (VS_PIPE) or the base of the files (VS_BMP)
+static int          av_video_w = 0, av_video_h = 0, av_video_fps = 0;
+static uint64_t     av_video_t0 = 0;
+static uint64_t     av_video_slot = 0;              // the next slot that has no frame yet
+static uint64_t     av_video_n = 0;                 // frames in the file
+static avmsg_t*     av_vpend = 0;                   // the newest frame: written once the next one (or the closing) tells how long it stays
+
+// slots of the stream whose time is before t
+static uint64_t av_video_slots_before( uint64_t t ) {
+    if ( t <= av_video_t0 ) {
+        return 0;
+    }
+    uint64_t d = t - av_video_t0, f = (uint64_t) av_video_fps, s = UINT64_C(1000000000);
+    uint64_t whole = d / s * f, part = d % s * f;
+    return whole + part / s + ( part % s != 0 ? 1U : 0U );
+}
+
+// writes the frame count times (0: it is dropped); takes m
+static void av_video_emit( avmsg_t* m, uint64_t count ) {
+    if ( count == 0 || av_video_err ) {
+        avmsg_free( m );
+        return;
+    }
+    if ( av_vsink == VS_PIPE ) {
+        if ( av_feeder_failed( &av_vfeed ) ) {
+            av_video_err = true;
+            av_reportf( "%s capture %s: ffmpeg stopped taking the picture", av_video_movie ? "movie" : "video", av_video_name );
+            avmsg_free( m );
+            return;
+        }
+        m->repeat = count > 100000U ? 100000 : (int) count;
+        av_video_n += (uint64_t) m->repeat;
+        av_inc( AVC_VIDEOFRAMES, (uint64_t) m->repeat );
+        av_feeder_give( &av_vfeed, m );
+        return;
+    }
+    for ( uint64_t i=0; i < count && i < 100000U; ++i ) {
+        char name[1200];
+        snprintf( name, sizeof(name), "%s-%06" PRIu64 ".bmp", av_video_name, av_video_n + 1 );
+        if ( !av_write_bmp( name, m ) ) {
+            av_inc( AVC_ERRORS, 1 );
+            av_reportf( "video capture %s: can't write the file; the capture stops", name );
+            av_video_err = true;
+            break;
+        }
+        ++av_video_n;
+        av_inc( AVC_VIDEOFRAMES, 1 );
+    }
+    avmsg_free( m );
+}
+
+static void av_video_close_at( uint64_t t ) {
     if ( !av_video_open ) {
         return;
     }
+    if ( av_vpend != 0 ) {
+        uint64_t count = 1;
+        if ( av_video_fps > 0 ) {
+            uint64_t n = av_video_slots_before( t );
+            count = n > av_video_slot ? n - av_video_slot : 1U;     // (the last frame is in the file at least once)
+        }
+        av_video_emit( av_vpend, count );
+        av_vpend = 0;
+    }
     av_video_open = false;
-    av_inc( AVC_STREAMS, 1 );
-    av_reportf( "video capture saved: %s-000001.bmp ... (%" PRIu64 " frames)", av_video_base, av_video_n );
+    bool movie = av_video_movie, bmp = av_vsink == VS_BMP, ok;
+    uint64_t afr = av_audio_frames, apad = av_audio_pad;
+    int arate = av_audio_rate;
+    av_video_movie = false;
+    if ( av_vsink == VS_PIPE ) {
+        ok = av_feeder_end( &av_vfeed ) && !av_video_err;
+        if ( movie ) {
+            av_audio_movie = false;
+            ok = av_audio_finish() && ok;           // (both feeders end before ffmpeg is waited for: it reads its inputs to their ends)
+        }
+        ok = av_reap( av_vpid ) && ok;
+        av_vpid = 0;
+    } else {
+        ok = !av_video_err;
+        if ( movie ) {
+            av_audio_movie = false;
+            ok = av_audio_finish() && ok;
+        }
+    }
+    av_vsink = VS_NONE;
+    const char* what = movie ? "movie" : "video";
+    if ( !ok ) {
+        av_inc( AVC_ERRORS, 1 );
+        av_reportf( "%s capture %s: can't write the file%s", what, av_video_name, bmp ? "" : " (ffmpeg failed)" );
+        return;
+    }
+    av_inc( AVC_STREAMS, movie ? 2 : 1 );
+    char extra[1300] = "";
+    if ( movie && bmp ) {
+        snprintf( extra, sizeof(extra), "; sound %s (%.1f s)", av_audio_name, arate > 0 ? (double) afr / (double) arate : 0.0 );
+    }
+    if ( movie && apad > 0 && arate > 0 ) {
+        size_t l = strlen( extra );
+        snprintf( extra + l, sizeof(extra) - l, "; %.1f s of lost sound filled with silence", (double) apad / (double) arate );
+    }
+    double secs = av_video_fps > 0 ? (double) av_video_n / (double) av_video_fps : 0.0;
+    av_reportf( "%s capture saved: %s%s (%.1f s, %" PRIu64 " frames%s)", what, av_video_name, bmp ? "-000001.bmp ..." : "", secs, av_video_n, extra );
+}
+
+static void av_video_close( void ) {
+    av_video_close_at( avq_now() );
+}
+
+// the base of a BMP sequence: the name without its extension
+static void av_strip_ext( char* name ) {
+    char* dot = strrchr( name, '.' );
+    char* slash = strrchr( name, '/' );
+    if ( dot != 0 && dot != name && ( slash == 0 || dot > slash + 1 ) ) {
+        *dot = '\0';
+    }
 }
 
 static void av_video_start( const avmsg_t* m ) {
-    av_video_close();
+    av_video_close_at( m->t );
+    bool movie = m->rate > 0 && m->channels > 0;
+    if ( movie ) {
+        av_audio_close();                           // (one audio stream at a time: the movie's is it now)
+    }
+    int fmt = m->format >= 0 && m->format < AVV_N ? m->format : AVV_MP4;
     if ( m->name != 0 && m->name[0] != '\0' ) {
-        snprintf( av_video_base, sizeof(av_video_base), "%s", m->name );
-        char* dot = strrchr( av_video_base, '.' );
-        char* slash = strrchr( av_video_base, '/' );
-        if ( dot != 0 && dot != av_video_base && ( slash == 0 || dot > slash + 1 ) ) {
-            *dot = '\0';
-        }
+        snprintf( av_video_name, sizeof(av_video_name), "%s", m->name );
     } else {
-        av_autoname( av_video_base, sizeof(av_video_base), "video", "", time( 0 ) );
+        av_autoname( av_video_name, sizeof(av_video_name), movie ? "movie" : "video", av_vformat_ext( fmt ), time( 0 ) );
     }
     av_video_w = m->w; av_video_h = m->h;
-    av_video_n = 0;
-    av_video_open = true;
-}
-
-static void av_video_frame( const avmsg_t* m ) {
-    if ( !av_video_open || !av_pixels_ok( m ) || ( av_video_w > 0 && ( m->w != av_video_w || m->h != av_video_h ) ) ) {
-        av_inc( AVC_DROPPED, 1 );
-        return;
-    }
-    char name[1200];
-    snprintf( name, sizeof(name), "%s-%06" PRIu64 ".bmp", av_video_base, av_video_n + 1 );
-    if ( !av_write_bmp( name, m ) ) {
+    av_video_fps = m->fps > 0 ? m->fps : 0;
+    av_video_t0 = m->t;
+    av_video_slot = 0; av_video_n = 0;
+    av_video_err = false;
+    av_video_movie = movie;
+    const char* what = movie ? "movie" : "video";
+    if ( m->w < 1 || m->h < 1 || m->w > BMP_MAXDIM || m->h > BMP_MAXDIM || ( movie && m->channels > 8 ) ) {
         av_inc( AVC_ERRORS, 1 );
-        av_reportf( "video capture %s: can't write the file; the capture stops", name );
-        av_video_open = false;
+        av_reportf( "%s capture %s: no picture size", what, av_video_name );
+        av_video_movie = false;
         return;
     }
-    ++av_video_n;
-    av_inc( AVC_VIDEOFRAMES, 1 );
-}
-
-static void av_handle( avmsg_t* m ) {
-    switch ( m->kind ) {
-        case AVM_SHOT:          av_do_shot( m ); break;
-        case AVM_AUDIO_OPEN:    av_audio_start( m ); break;
-        case AVM_AUDIO:         av_audio_block( m ); break;
-        case AVM_AUDIO_CLOSE:   av_audio_close(); break;
-        case AVM_VIDEO_OPEN:    av_video_start( m ); break;
-        case AVM_VIDEO:         av_video_frame( m ); break;
-        case AVM_VIDEO_CLOSE:   av_video_close(); break;
-        case AVM_SYNC:          __atomic_store_n( &av_synced, m->seq + 1U, __ATOMIC_RELEASE ); break;
-        default:                av_inc( AVC_DROPPED, 1 ); break;
+    if ( movie ) {
+        av_audio_reset( m, true );
+        snprintf( av_audio_name, sizeof(av_audio_name), "%s", av_video_name );
+    }
+    if ( fmt != AVV_BMP ) {
+        char ff[1200];
+        if ( av_video_fps > 0 && av_ffmpeg_path( ff, sizeof(ff) ) ) {
+            char size[40], fps[16], rate[16], ch[8];
+            snprintf( size, sizeof(size), "%dx%d", m->w, m->h );
+            snprintf( fps, sizeof(fps), "%d", av_video_fps );
+            char* argv[64];
+            int n = 0, fds[2] = { -1, -1 };
+            argv[n++] = ff; argv[n++] = "-hide_banner"; argv[n++] = "-loglevel"; argv[n++] = "error"; argv[n++] = "-y";
+            argv[n++] = "-thread_queue_size"; argv[n++] = "64";
+            argv[n++] = "-f"; argv[n++] = "rawvideo"; argv[n++] = "-pix_fmt"; argv[n++] = av_little_endian() ? "bgra" : "argb";
+            argv[n++] = "-s"; argv[n++] = size; argv[n++] = "-r"; argv[n++] = fps; argv[n++] = "-i"; argv[n++] = "pipe:0";
+            if ( movie ) {
+                av_audio_args( argv, &n, rate, sizeof(rate), ch, sizeof(ch), m, "pipe:3" );
+            }
+            argv[n++] = "-vf"; argv[n++] = "scale=iw*2:ih*2:flags=neighbor";        // (twice the size, sharp pixels: players smear small pictures)
+            for ( int i=0; av_vformats[fmt].vargs[i] != 0; ++i ) {
+                argv[n++] = (char*) av_vformats[fmt].vargs[i];
+            }
+            if ( movie ) {
+                for ( int i=0; av_vformats[fmt].aargs[i] != 0; ++i ) {
+                    argv[n++] = (char*) av_vformats[fmt].aargs[i];
+                }
+            }
+            argv[n++] = av_video_name;
+            argv[n] = 0;
+            if ( av_spawn( argv, fds, movie ? 2 : 1, &av_vpid ) ) {
+                bool vok = av_feeder_start( &av_vfeed, fds[0] );
+                bool aok = !movie || av_feeder_start( &av_afeed, fds[1] );
+                if ( !vok && movie && aok ) {
+                    av_feeder_end( &av_afeed );
+                }
+                if ( vok && !aok ) {
+                    av_feeder_end( &av_vfeed );
+                }
+                if ( vok && aok ) {
+                    av_vsink = VS_PIPE;
+                    av_video_open = true;
+                    if ( movie ) {
+                        av_asink = AS_PIPE;
+                        av_apid = 0;                // (the movie's ffmpeg is av_vpid)
+                        av_audio_open = true;
+                    }
+                    av_reportf( "%s capture: %s (%s through ffmpeg)", what, av_video_name, av_vformats[fmt].name );
+                    return;
+                }
+                av_reap( av_vpid );
+                av_vpid = 0;
+                av_reportf( "%s capture: ffmpeg (%s) did not start; writing BMP files instead", what, ff );
+            } else {
+                av_reportf( "%s capture: ffmpeg (%s) did not start; writing BMP files instead", what, ff );
+            }
+        } else if ( av_video_fps > 0 ) {
+            av_reportf( "%s capture: no ffmpeg (not in PATH, or ENGINE1999_FFMPEG=none); writing BMP files instead of %s", what,
+                        av_vformats[fmt].name );
+        }
+    }
+    // the BMP sequence <base>-000001.bmp ..., a movie's sound in <base>.wav
+    av_strip_ext( av_video_name );
+    if ( movie ) {
+        snprintf( av_audio_name, sizeof(av_audio_name), "%s", av_video_name );
+        av_set_ext( av_audio_name, sizeof(av_audio_name), ".wav" );
+        if ( !wav_open( &av_wav, av_audio_name, m->rate, m->channels ) ) {
+            av_inc( AVC_ERRORS, 1 );
+            av_reportf( "movie capture %s: can't make the file", av_audio_name );
+            av_video_movie = false;
+            return;
+        }
+        av_asink = AS_WAV;
+        av_audio_open = true;
+    }
+    av_vsink = VS_BMP;
+    av_video_open = true;
+    if ( fmt == AVV_BMP || av_video_fps <= 0 ) {
+        av_reportf( "%s capture: %s-000001.bmp ... (BMP)", what, av_video_name );
     }
 }
 
-// handles a sorted list and frees it
+// takes m (true) or leaves it to the caller (false)
+static bool av_video_frame( avmsg_t* m ) {
+    if ( !av_video_open || !av_pixels_ok( m ) || m->w != av_video_w || m->h != av_video_h ) {
+        av_inc( AVC_DROPPED, 1 );
+        return false;
+    }
+    if ( av_video_fps <= 0 ) {
+        av_video_emit( m, 1 );
+        return true;
+    }
+    uint64_t n = av_video_slots_before( m->t );     // (slots before this frame: the held one shows in them)
+    if ( av_vpend != 0 ) {                          // (the first frame also takes the slots before it: nothing else was there)
+        av_video_emit( av_vpend, n > av_video_slot ? n - av_video_slot : 0U );
+        av_video_slot = n > av_video_slot ? n : av_video_slot;
+    }
+    av_vpend = m;
+    return true;
+}
+
+static bool av_handle( avmsg_t* m ) {
+    switch ( m->kind ) {
+        case AVM_SHOT:          av_do_shot( m ); return false;
+        case AVM_AUDIO_OPEN:    av_audio_start( m ); return false;
+        case AVM_AUDIO:         return av_audio_block( m );
+        case AVM_AUDIO_CLOSE:   av_audio_close(); return false;
+        case AVM_VIDEO_OPEN:    av_video_start( m ); return false;
+        case AVM_VIDEO:         return av_video_frame( m );
+        case AVM_VIDEO_CLOSE:   av_video_close_at( m->t ); return false;
+        case AVM_SYNC:          __atomic_store_n( &av_synced, m->seq + 1U, __ATOMIC_RELEASE ); return false;
+        default:                av_inc( AVC_DROPPED, 1 ); return false;
+    }
+}
+
+// handles a sorted list and frees what was not handed on
 static void av_handle_list( avmsg_t* l ) {
     while ( l != 0 ) {
         avmsg_t* n = l->next;
-        av_handle( l );
-        avmsg_free( l );
+        l->next = 0;
+        if ( !av_handle( l ) ) {
+            avmsg_free( l );
+        }
         l = n;
     }
 }
@@ -580,7 +1052,7 @@ void av_shutdown( void ) {
         pthread_sigmask( SIG_BLOCK, &pipeset, &old );
         av_handle_list( avq_take( &av_q ) );
         av_audio_close();
-        av_video_close();
+        av_video_close();                           // (a movie's sound too)
         struct timespec zero = { 0, 0 };
         while ( sigtimedwait( &pipeset, 0, &zero ) == SIGPIPE ) {
         }
