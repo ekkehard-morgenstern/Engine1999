@@ -29,7 +29,7 @@ can be built and tested without SDL.
    `tokenize_line()` turns a source line into a `linehdr_t` + token bytes.
 2. **Store** (`baspgm.c`, `baslin.c`): `enter_line()` inserts/replaces/deletes the line in `program_t`
    (a doubly linked list of heap-allocated `line_t` nodes linked by pointers). A line without number runs in *direct mode* (callback).
-3. **Parse** (`bascomp.c`): recursive-descent over the stored tokens (`comp_eat_*`, one function per grammar rule in `bascomp.ebnf`)
+3. **Parse** (`bascomp.c`): recursive-descent over the stored tokens (`comp_eat_*`, one function per grammar rule in `data/bascomp.ebnf`)
    builds a syntax tree from heap-allocated `node_t` nodes (each with a growable branch array; all nodes are chained in `compiler_t.nodes` and freed by `cleanup_compiler()`). Some semantic work happens during parsing
    ("immediate processing" in `nodetype.h`: constant dimension evaluation, variable lookup/creation).
 4. **Generate** (`codegen.c`): `cgen_from_*` walk the tree and emit instructions with `cgen_gen_*` into `codegen_t.code` / `.data`.

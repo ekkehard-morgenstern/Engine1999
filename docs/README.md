@@ -12,8 +12,8 @@ Players and BASIC programmers: start with the [README](../README.md). Engine con
 | [display-engine.md](display-engine.md) | Layers, text/tile/sprite screens, SDL threading/event model, audio |
 | [basic-language.md](basic-language.md) | Tokenized line format, binary program file (`.e99`) format, token set, literals, grammar summary |
 | [compiler-and-vm.md](compiler-and-vm.md) | Program store, syntax tree, node types, code generator, instruction set, variable memory |
-| [grammar.md](grammar.md) | **The language at a glance**: the whole syntax as a quick reference card, generated from `bascomp.ebnf` (also [grammar.html](grammar.html), with colors and links) |
-| [vm-instructions.md](vm-instructions.md) | **VM instruction reference**: encoding, every instruction with code, stack effect, flags and details; generated from `instset.h` by `instref.pl` (`make vmref`, `make vmref-check`) |
+| [grammar.md](grammar.md) | **The language at a glance**: the whole syntax as a quick reference card, generated from `data/bascomp.ebnf` (also [grammar.html](grammar.html), with colors and links) |
+| [vm-instructions.md](vm-instructions.md) | **VM instruction reference**: encoding, every instruction with code, stack effect, flags and details; generated from `src/basic/instset.h` by `tools/instref.pl` (`make vmref`, `make vmref-check`) |
 | [build-and-test.md](build-and-test.md) | Building, executables, test programs, tooling |
 | [noise.md](noise.md) | `HASH`, `NOISE`, `FBM`: pure hash and gradient / fractal noise for procedural worlds (implemented) |
 | [world-subsystem.md](world-subsystem.md) | the static world of the 1987 game: world file (1000 x 1000 chunks of 500 m), RANDPATH seed field, threaded creation (steps 1 + 2 done) |
@@ -33,6 +33,6 @@ Players and BASIC programmers: start with the [README](../README.md). Engine con
 | [roadmap.md](roadmap.md) | **Open work**: the overview and priorities of everything that is still to do; the details are in the parts in [roadmap/](roadmap/) (language, sound, hosts, I/O and VM, graphics and UI, projects, done) |
 | [refactoring.md](refactoring.md) | **Current in-progress refactor**: goal, status, known bugs, remaining work, limits table |
 
-Primary sources of truth in the code: `concept.txt` (display design), `bascomp.ebnf` (grammar),
+Primary sources of truth in the code: `docs/concept.txt` (display design), `data/bascomp.ebnf` (grammar),
 `instset.h` (instruction set), `nodetype.h` (syntax tree nodes), `vars.h` (variable memory layout).
 Where this documentation was inferred from code rather than stated in the code, it says so.

@@ -119,4 +119,4 @@ Audio without a window. See roadmap section 12.
 - Standard input is unbuffered (`getline` and the key reads both go to the file descriptor), so lines and single keys stay in step in a pipe; for very large scripts on standard input a file argument is faster.
 - A line error in the pipe mode doesn't change the exit status; run mode returns 1.
 - Ctrl-C only catches while a program runs (the handler is installed around each line), so an idle prompt ends on Ctrl-C.
-- Tests: `contest1` (143 checks: through the shell, and on a pseudo terminal for the line editor: pipes, exit codes, the `#!` line, `INPUT`/`GET` from a pipe, SIGINT; run it in the build directory).
+- Tests: `contest1` (143 checks: through the shell, and on a pseudo terminal for the line editor: pipes, exit codes, the `#!` line, `INPUT`/`GET` from a pipe, SIGINT; run it from the top folder: `build/contest1` runs `./engine1999c` of the current folder).

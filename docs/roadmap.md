@@ -91,4 +91,4 @@ the parts when items are done or added.
 
 ## Later: look at again
 
-- [ ] Font: review the symbol glyphs again (`% & @ $ ~ # *` and the other punctuation in `8x12font1.txt`); they are the tightest on the 8x12 grid. Also maybe `N` (close to `H` at small size).
+- [ ] Font: review the symbol glyphs again (`% & @ $ ~ # *` and the other punctuation in `data/8x12font1.txt`); they are the tightest on the 8x12 grid. Also maybe `N` (close to `H` at small size).

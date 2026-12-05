@@ -1,6 +1,6 @@
 # Display engine (SDL2)
 
-Design intent is in `concept.txt`; this summarizes it together with the public APIs.
+Design intent is in `docs/concept.txt`; this summarizes it together with the public APIs.
 
 ## Concept
 
@@ -27,7 +27,7 @@ Design intent is in `concept.txt`; this summarizes it together with the public A
 | `fulledit.[ch]` | the full-screen program editor (`EDIT` without a target), built on text screen 1 and viewports; needs the SDL screen and the REPL |
 | `tilescreen.c` | `tilescr_*`: tile map memory, scroll, render |
 | `sprscreen.c` | `sprscr_*`: sprite state, animation tables, periodic animation update, render |
-| `8x12font1.c` | Generated font data. Edit `8x12font1.txt` (format `!!8x12`, `#XX` char header, pixel rows) and regenerate with `fontcomp.pl` |
+| `8x12font1.c` | Generated font data. Edit `data/8x12font1.txt` (format `!!8x12`, `#XX` char header, pixel rows) and regenerate with `perl tools/fontcomp.pl` |
 | `sdlaudio.c` | `sdlaud_playnote/playfreq/stopchan/setwave/setbpm/syncchans/silenceall` — SDL audio device, worker thread that applies timed events; the synthesizer is `synth.[ch]` (no SDL). See [sound.md](sound.md) |
 | `sdlevent.c` | Event-flag helper (`sdlev_raise/wait`) used between threads. Flags: `SDLEV_SCREENWORKERINITDONE`, `SDLEV_SCREENWORKERFINISHED`, `SDLEV_VBLANK`, `SDLEV_AUDIOWORKERINITDONE`, `SDLEV_AUDIOWORKERFINISHED`, `SDLEV_INPUT` |
 | `sdlutil.c` | Nanosecond time helpers |
@@ -63,7 +63,7 @@ Layers, palettes, the graphics layer, tiles, sprites and the text screen areas a
 
 Strings are bytes and the screen shows a byte as the glyph of that code; the character set is **ISO-8859-15** (Latin-9): 32..126 ASCII, 127 DEL (the old hatched glyph), 128..159 control codes, 160..255 printable (NBSP is blank; `¡¢£€¥Š§š©ª«¬­®¯°±²³Ž µ¶·ž¹º»ŒœŸ¿`, the letters `À`..`ÿ` and `×`, `÷`; 173 is the soft hyphen, drawn as a hyphen). The font (`8x12font1.txt`, 8x12, the glyphs from 128 up are in a generated style: accented letters are the base letter with an accent drawn in the rows above it; capitals with an accent are one row shorter so the accent fits; `ß æ œ ð þ Þ Æ Œ Ð ø Ø` are drawn by hand) covers every code.
 
-The control codes are drawn as glyphs, so binary data on the screen is visible: 0..31 and 128..159 are two letters (3x5 pixels each, the mnemonics `NU`, `SH`, ... `US` for the C0 codes, `PA` `HO` `BP` `NB` `IN` `NL` `SA` `EA` `HS` `HJ` `VS` `PD` `PU` `RI` `S2` `S3` `DC` `P1` `P2` `TS` `CC` `MW` `SP` `EP` `SS` `GC` `SC` `CS` `ST` `OS` `PM` `AP` for 128..159, the abbreviations of the C1 set made unique) between an overline and an underline. `txtscr_print_n()` and `sdlscr_ansi_write()` take a length and draw zero bytes; only `\n` is a line feed in the text screen, and ESC starts a sequence in the ANSI decoder (`ansi_feed_n()`; a byte >= 0x7F inside a sequence aborts it, but 0x9B is *not* a CSI introducer: the decoder only knows `ESC [`). Regenerate `8x12font1.c` with `perl fontcomp.pl`. `txttest1` checks that every code but space and NBSP has a glyph and that no two glyphs are equal.
+The control codes are drawn as glyphs, so binary data on the screen is visible: 0..31 and 128..159 are two letters (3x5 pixels each, the mnemonics `NU`, `SH`, ... `US` for the C0 codes, `PA` `HO` `BP` `NB` `IN` `NL` `SA` `EA` `HS` `HJ` `VS` `PD` `PU` `RI` `S2` `S3` `DC` `P1` `P2` `TS` `CC` `MW` `SP` `EP` `SS` `GC` `SC` `CS` `ST` `OS` `PM` `AP` for 128..159, the abbreviations of the C1 set made unique) between an overline and an underline. `txtscr_print_n()` and `sdlscr_ansi_write()` take a length and draw zero bytes; only `\n` is a line feed in the text screen, and ESC starts a sequence in the ANSI decoder (`ansi_feed_n()`; a byte >= 0x7F inside a sequence aborts it, but 0x9B is *not* a CSI introducer: the decoder only knows `ESC [`). Regenerate `8x12font1.c` with `perl tools/fontcomp.pl`. `txttest1` checks that every code but space and NBSP has a glyph and that no two glyphs are equal.
 
 ## The screen driver of the editors (`scrdrv.h`) and the screen size
 

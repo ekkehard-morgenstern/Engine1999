@@ -6,7 +6,7 @@
 .\" WARRANTY. ADDITIONAL PERMISSION (GPLv3 section 7): the Engine1999 Runtime Exception applies, see the file LICENSE-EXCEPTION.
 .\"
 .\" Keep this page current (CLAUDE.md). "make man-check" compares the list of reserved words below with `engine1999c --list-keywords`;
-.\" "sh mancheck.sh --update" rewrites that list. The rest is written by hand: new statements, functions and drivers belong in it.
+.\" "sh scripts/mancheck.sh --update" rewrites that list. The rest is written by hand: new statements, functions and drivers belong in it.
 .TH ENGINE1999-BASIC 7 "October 2026" "Engine 1999 @VERSION@" "Engine1999 Manual"
 .SH NAME
 engine1999\-basic \- the BASIC language of Engine1999
@@ -339,6 +339,8 @@ A missing or wrong library stops the build.
 .B BUILD
 needs the runtime kit, the files \fIengine1999.o\fR, \fIengine1999c.o\fR and \fIengine.lib\fR.
 It looks for them, in this order, in the directory of the running program,
+.I build
+and
 .IR ../lib/engine1999
 beside it,
 .BR $ENGINE1999_HOME ,

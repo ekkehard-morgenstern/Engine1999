@@ -1,0 +1,13 @@
+-Isrc/common
+-Isrc/basic
+-Isrc/io
+-Isrc/sound
+-Isrc/gfx
+-Isrc/3d
+-Isrc/input
+-Isrc/editor
+-Isrc/sdl
+-Isrc/hosts
+-Ibuild
+-std=gnu99
+-Wall

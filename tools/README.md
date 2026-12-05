@@ -8,6 +8,8 @@ TOOL "spriteed"                  (the sprite and tile editor; your program in me
 TOOL "spriteed","ship.bas"       (the same, and opens the file ship.bas: the tool reads it as ARG$(1))
 ```
 
+The folder also holds the build's generators, which are not BASIC tools: `grammar.pl` (`data/bascomp.ebnf` -> `docs/grammar.md` / `.html`, `make grammar`), `instref.pl` (`src/basic/instset.h` -> `docs/vm-instructions.md`, `make vmref`), `fontcomp.pl` (`data/8x12font1.txt` -> `src/gfx/8x12font1.c`), and the Python helpers of the 1987 game (`palette1987.py`, `indoorpics.py`). Run them from the top folder.
+
 When the tool ends (its Quit button) you are back at the prompt with the program, its variables and the text on the screen as they were. A tool is found in `tools/` of the
 current directory, in `tools/` next to your program, and in the installed `lib/engine1999/tools`; it finds its libraries (`filereq`, `uikit`, `mml`) in `lib/` next to it
 (installed: `lib/engine1999/lib`; in the source tree: `demos/lib`). Tools are trusted: the security policy does not apply to them. `BUILD` embeds no tools. See `TOOL` in

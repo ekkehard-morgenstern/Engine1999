@@ -18,13 +18,13 @@ This page is for people who want to work on the engine itself. If you only want 
 - Run the automated tests after every change; the exit status of each is the number of failures:
 
   ```
-  ./vmtest1 ./repltest1 ./ansitest1 ./txttest1 ./asmtest1 ./synthtest1 ./iotest1 ./gfxtest1 ./buildtest1
+  build/vmtest1 build/repltest1 build/ansitest1 build/txttest1 build/asmtest1 build/synthtest1 build/iotest1 build/gfxtest1 build/buildtest1
   ```
 
-  (one at a time). `buildtest1` runs in the build directory. Details of every test program: [build-and-test.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/build-and-test.md).
+  (one at a time). They are built in `build/` and run from the top folder (`build/vmtest1`). Details of every test program: [build-and-test.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/build-and-test.md).
 - Where things are: [architecture.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/architecture.md) (module map and data flow), [compiler-and-vm.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/compiler-and-vm.md) (compiler, code generator, instruction set, VM),
   [display-engine.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/display-engine.md), [graphics-subsystem.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/graphics-subsystem.md), [sound.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/sound.md), [io-subsystem.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/io-subsystem.md). The sources of truth are
-  `bascomp.ebnf` (grammar), `instset.h` (instruction set), `nodetype.h` (syntax tree), `bastok.h` (tokens).
+  `data/bascomp.ebnf` (grammar), `instset.h` (instruction set), `nodetype.h` (syntax tree), `bastok.h` (tokens).
 - Open work and the questions waiting for a decision: [roadmap.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/roadmap.md).
 
 ## How a new statement goes in
@@ -37,7 +37,7 @@ A statement touches every stage; `BUILD` and `FILES` are small examples to copy 
 3. `bascomp.c` / `bascomp.h`: `comp_eat_<name>stmt()`, and its call in `comp_eat_progstmt()` (or the group it belongs to).
 4. `instset.h` (the instruction with its documentation), `codegen.c` / `codegen.h` (its name, `cgen_gen_<name>()`, the dispatch) and `cgen_from_<name>stmt()` (in `cgenprog.c` or the file of its group).
 5. `vm.c` / `vm.h`: executing the instruction and, if the host has to do something, a callback in `vm_t`.
-6. `bascomp.ebnf`: its rule; then `make grammar` (needs perl) and `make grammar-check`.
+6. `data/bascomp.ebnf`: its rule; then `make grammar` (needs perl) and `make grammar-check`.
 7. Tests: cases in `vmtest1.c` (a logging host stands in for the screen) and, for REPL behavior, `repltest1.c`.
 8. Documentation: [basic-language.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/basic-language.md), [compiler-and-vm.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/compiler-and-vm.md), [roadmap.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/roadmap.md), and `SESSION.md`.
 
