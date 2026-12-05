@@ -2841,3 +2841,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 - `house.c`: `wallwin()` moves a west window beside the chimney with 2 dm to spare (to the side it was on, else the other, else it is left out); `iwallpaper()` leaves out the painted windows with their frames as well. The houses' west windows move a little in every world (nothing is saved of them: type + seed decide them).
 - `housetest1`: check 11 (no window on the west wall over the chimney; fails with the old `house.c`: 1 failure, 310 houses).
 - Checked: the owner's save copied into the scratchpad (his world folder untouched), Xvfb screenshots with `G1987_FREECAM` from John's place before and after (now the field and the sky through the window; from outside, the window beside the chimney is open); `housetest1`, `m3dtest1`, `game1987test.sh`; backup `chimney-window`.
+
+### da8beb7 — 2026-12-04 06:47:40 +0100 — "Claude historylog / session file update"
+2 files, +9/-7.
+- Bookkeeping only: the entry of `1a23412` moved into the Log, `SESSION.md` commit mark (merged into `main`, `v0.7.57`).
