@@ -693,6 +693,24 @@ static void test_avcap_video( void ) {
     check( avcap_video_begin( name, false, 0, 0, &err ), "... and a video capture beside it" );
     check( avcap_video_end() && avcap_audio_active() && avcap_audio_end(), "each ends on its own" );
     av_flush( 3000 );
+    // the source grows (the console's terminal): a capture keeps the size it began with, a new one with bigger frames gets a bigger pool
+    avcap_set_video_source( 16, 8 );
+    snprintf( name, sizeof(name), "%s/grow1", tdir );
+    check( avcap_video_begin( name, false, 0, 0, &err ), "a capture of 16 x 8" );
+    avcap_set_video_source( 64, 32 );
+    avcap_video_due( &first );
+    m = avcap_video_take();
+    check( m != 0 && m->w == 16 && m->h == 8, "the source grew: the running capture keeps 16 x 8" );
+    avmsg_t* held = m;                              // (a frame of the old pool, still on its way when the pool is replaced)
+    avcap_video_end();
+    snprintf( name, sizeof(name), "%s/grow2", tdir );
+    check( avcap_video_begin( name, false, 0, 0, &err ), "a capture of 64 x 32" );
+    m = avcap_video_take();
+    check( m != 0 && m->w == 64 && m->h == 32 && m->cap >= 64U * 32U * 4U, "its frames come from a bigger pool" );
+    if ( m != 0 ) avmsg_free( m );
+    if ( held != 0 ) avmsg_free( held );            // (the old pool is retired: the frame is freed, not kept; ASan sees a leak otherwise)
+    avcap_video_end();
+    av_flush( 3000 );
     avcap_set_video_format( "mp4", &err );
     avcap_set_audio_source( 0, 0, 0 );
     avcap_set_video_source( 0, 0 );

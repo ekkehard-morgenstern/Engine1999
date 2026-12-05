@@ -170,12 +170,42 @@ static void test_slot( void ) {
     free( out );
 }
 
+// a source of 100 x 50 pictures (the console's render thread serves any size)
+static void* small_thread( void* arg ) {
+    (void) arg;
+    static uint32_t pic[100 * 50];
+    for ( int i=0; i < 100 * 50; ++i ) pic[i] = 0xFF000000U | (uint32_t) i;
+    while ( __atomic_load_n( &screen_run, __ATOMIC_ACQUIRE ) ) {
+        if ( shot_wanted() ) {
+            shot_serve_size( pic, 100, 50 );
+        }
+        struct timespec ts = { 0, 1000000L };
+        nanosleep( &ts, 0 );
+    }
+    return 0;
+}
+
+static void test_sizes( void ) {
+    static uint32_t out[100 * 50];
+    int w = -1, h = -1;
+    pthread_t th;
+    __atomic_store_n( &screen_run, 1, __ATOMIC_RELEASE );
+    pthread_create( &th, 0, small_thread, 0 );
+    check( shot_grab_size( out, 100 * 50, &w, &h ) && w == 100 && h == 50 && out[4999] == ( 0xFF000000U | 4999U ), "a picture of 100 x 50" );
+    check( !shot_grab_size( out, 1000, &w, &h ) && w == 0 && h == 0, "a picture bigger than the buffer: refused, nothing written past it" );
+    check( !shot_grab( out ), "shot_grab() wants 640 x 300: refused" );
+    check( shot_grab_size( out, 100 * 50, &w, &h ), "the slot works again after a refusal" );
+    __atomic_store_n( &screen_run, 0, __ATOMIC_RELEASE );
+    pthread_join( th, 0 );
+}
+
 int main( void ) {
     test_compose();
     test_encode();
     test_names();
     test_file();
     test_slot();
+    test_sizes();
     printf( "shottest1: %d checks, %d failure(s)\n", total, failures );
     return failures;
 }

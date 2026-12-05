@@ -140,7 +140,7 @@ int conscr_rgb_to_256( int r, int g, int b ) {
 
 // the color a palette entry shows as on the terminal: a transparent or translucent entry (the start paper, the highlight and the status line of the
 // screen editor) is seen over the window's start backdrop, so that the terminal looks as the window does
-static uint32_t conscr_visible( int index ) {
+uint32_t conscr_visible( int index ) {
     uint32_t argb = pal_argb( index );
     uint32_t a = argb >> 24;
     if ( a == 255U ) {

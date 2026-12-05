@@ -519,6 +519,48 @@ void txtscr_render( uint8_t* target ) {
       }
 }
 
+// The console host's render thread (conrender.c) reads the selected screen while the program thread writes it, without a lock (as the window's
+// screen thread does): the picture may be torn, but every index stays bounded. w x h cells are drawn (stride w * 8); cells outside the screen's
+// size of the moment are blank (palette entry 0). The cells are fixed arrays of the largest size, so a resize never frees what is read here.
+void txtscr_render_cells( uint8_t* target, int w, int h ) {
+      int stride = w * 8;
+      txtscreen_t* sc = __atomic_load_n( &cur, __ATOMIC_ACQUIRE );
+      int sw = __atomic_load_n( &tw, __ATOMIC_ACQUIRE ), sh = __atomic_load_n( &th, __ATOMIC_ACQUIRE );
+      int ccx = sc->vx + sc->cursx, ccy = sc->vy + sc->cursy;
+      bool statuson = sc->statuson;
+      size_t ns = statuson ? strnlen( sc->status, TXTSCR_MAXW ) : 0U;
+      for ( int y=0; y < h; ++y ) {
+            for ( int x=0; x < w; ++x ) {
+                  textcell_t cell = 0;
+                  if ( x < sw && y < sh && sw <= TXTSCR_MAXW && sh <= TXTSCR_MAXH ) {
+                        if ( statuson && y == sh - 1 ) {
+                              cell = TXTSCR_MAKECELL( x < (int) ns ? (uint8_t) sc->status[x] : 32, sc->spaper, sc->spen );
+                        } else {
+                              cell = sc->cells[ y * sw + x ] & ~TXTSCR_FLAGS;
+                              int hf = sc->hlfirst, hl = sc->hllast;
+                              if ( hf >= 0 && y >= hf && y <= hl ) {
+                                    cell = TXTSCR_MAKECELL( TXTSCR_CELL_CHR( cell ), txtscr_hlmap()[ TXTSCR_CELL_BG( cell ) ], TXTSCR_CELL_FG( cell ) );
+                              }
+                        }
+                  }
+                  uint8_t bg = TXTSCR_CELL_BG(cell), fg = TXTSCR_CELL_FG(cell), ch = TXTSCR_CELL_CHR(cell);
+                  if ( cursena && curson && y == ccy && x == ccx ) {
+                        uint8_t t = fg; fg = bg; bg = t;
+                  }
+                  const uint8_t* fontchar = &currfont[ ch * 12 ];
+                  uint8_t* d = target + (size_t) y * 12U * (size_t) stride + (size_t) x * 8U;
+                  for ( int cy=0; cy < 12; ++cy ) {
+                        uint8_t by = fontchar[cy];
+                        for ( int cx=0; cx < 8; ++cx ) {
+                              d[cx] = by & UINT8_C(0X80) ? fg : bg;
+                              by <<= UINT8_C(1);
+                        }
+                        d += stride;
+                  }
+            }
+      }
+}
+
 // -- output ----------------------------------------------------------------------------
 
 // writes at most the rest of the viewport row; returns the number of characters written

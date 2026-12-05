@@ -111,6 +111,7 @@ void txtscr_sethighlightmap( const uint8_t map[256] );               // paper ->
 textcell_t txtscr_getdisplaycell( int y, int x );                    // a cell as drawn, overlays applied (absolute; flags removed; 0 outside)
 
 void txtscr_render( uint8_t* target );
+void txtscr_render_cells( uint8_t* target, int w, int h );     // the console's render thread: w x h cells of the selected screen, bounded (see textscreen.c)
 
 // areas of the viewport (coordinates relative to it, corners in any order, clipped); -1 leaves a part of a cell as it is
 void txtscr_fill( int x1, int y1, int x2, int y2, int ch, int fg, int bg );

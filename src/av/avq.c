@@ -137,7 +137,27 @@ bool avpool_fill( avpool_t* p, int n, size_t cap ) {
     return true;
 }
 
+static void avmsg_free_plain( avmsg_t* m ) {
+    free( m->name );
+    free( m->data );
+    free( m );
+}
+
+void avpool_retire( avpool_t* p ) {
+    __atomic_store_n( &p->retired, 1, __ATOMIC_SEQ_CST );
+    avmsg_t* l = __atomic_exchange_n( &p->head, (avmsg_t*) 0, __ATOMIC_ACQ_REL );
+    while ( l != 0 ) {
+        avmsg_t* n = l->next;
+        avmsg_free_plain( l );
+        l = n;
+    }
+}
+
 void avmsg_free( avmsg_t* m ) {
+    if ( m != 0 && m->pool != 0 && __atomic_load_n( &m->pool->retired, __ATOMIC_SEQ_CST ) ) {
+        avmsg_free_plain( m );
+        return;
+    }
     if ( m != 0 && m->pool != 0 ) {
         free( m->name );
         m->name = 0;

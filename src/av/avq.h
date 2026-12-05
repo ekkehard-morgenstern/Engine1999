@@ -100,11 +100,15 @@ typedef struct _avpool_t {
     avmsg_t*        head;       // atomic word
     size_t          cap;        // the buffer size of its messages
     int             count;      // how many were made
+    int             retired;    // atomic: retired (avpool_retire()): messages given back are freed
 } avpool_t;
 
 bool avpool_fill( avpool_t* p, int n, size_t cap );   // makes n more messages with buffers of cap bytes (before the taker starts; any one thread)
 avmsg_t* avpool_get( avpool_t* p, avmsg_kind_t kind );  // the one taker: a message (timestamp now, len 0) or 0 when the pool is empty
 void avpool_put( avpool_t* p, avmsg_t* m );           // any thread (avmsg_free() calls it for pooled messages)
+// the taker gives the pool up (a bigger one replaces it): what is in it is freed now, what comes back later is freed then (a message given back
+// at the very moment of the retirement may stay in it: a small leak, never a use after free; the avpool_t itself must stay valid for ever)
+void avpool_retire( avpool_t* p );
 
 // a zeroed message of the kind with the timestamp now (calloc(); 0 if out of memory), and its release (name and data too)
 avmsg_t* avmsg_new( avmsg_kind_t kind );

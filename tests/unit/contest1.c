@@ -169,6 +169,12 @@ static const testcase_t cases[] = {
     { "instruments: CUTOFF and a chord are checked", 0, "", "CUTOFF 1,0\n", "", "? Illegal argument\n", 0, false },
     { "instruments: a chord that is not closed", 0, "", "PLAY \"[CE\"\n", "", "? ']' expected at the end of a chord\n", 0, false },
     { "a graphics statement fails", 0, "", "GFX LAYER 1,ON\nPRINT 2\n",                 "2\n", "? Not available in the console host\n", 0, false },
+    // AV statements (roadmap item 83 step 4) in line mode: no picture (the render thread runs in screen mode only), no sound device
+    { "line mode: SCREENSHOT needs the screen mode", 0, "", "SCREENSHOT \"x\"\nPRINT 2\n", "2\n", "? Not available in the console host's line mode\n", 0, false },
+    { "line mode: no video source", 0, "", "BEGIN VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No video source\n", 0, false },
+    { "console host: no audio device", 0, "", "BEGIN AUDIO CAPTURE \"a\"\nBEGIN AUDIO VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No audio device\n? No video source\n", 0, false },
+    { "console host: END CAPTURE and the formats work", 0, "", "END CAPTURE\nEND VIDEO CAPTURE\nVIDEO FORMAT \"mkv\"\nAUDIO FORMAT \"mp3\"\nPRINT 2\n", "2\n", "", 0, false },
+    { "console host: an unknown video format", 0, "", "VIDEO FORMAT \"avi\"\n", "", "? Unknown video format (MP4, MKV, WEBM, BMP)\n", 0, false },
     { "KEY() is not available (a terminal can't tell when a key is let go)", 0, "", "PRINT KEY(\"A\")\nPRINT 2\n", "2\n", "? KEY is not available in this host\n", 0, false },
     { "KEY(): a wrong name is checked first", 0, "", "PRINT KEY(\"BANANA\")\n", "", "? Illegal argument\n", 0, false },
     { "a graphics statement in a program", 0, "", "10 PRINT 1\n20 SPRITE 1,ON\nRUN\n", "1\n", "? Not available in the console host in line 20\n", 0, true },
@@ -632,6 +638,21 @@ int main( void ) {
         static const char* const sG[] = { "@size 12 50", "PRINT 3\r", "BYE\r" };
         static const char* const eG[] = { "\r\n3\r\nReady.\r\nBYE\r\n" };
         failed += !pty_case( "screen mode: a resize of the terminal is followed", sG, 3U, eG, 1U );
+        // the render thread of the screen mode (conrender.h): SCREENSHOT and a video capture of the text screen (80 x 24 cells: 640 x 288 pixels)
+        static const char* const sS[] = { "PRINT \"PICTURE\"\r", "SCREENSHOT \"conshot\"\r", "VIDEO FORMAT \"bmp\"\r", "BEGIN VIDEO CAPTURE \"convid\"\r",
+                                          "PRINT 1\r", "@sleep 600", "END CAPTURE\r", "BYE\r" };
+        static const char* const eS[] = { "video capture saved:", "convid-000001.bmp" };
+        failed += !pty_case( "screen mode: SCREENSHOT and a video capture of the text screen; the AV report comes after the screen", sS, 8U, eS, 2U );
+        {
+            char fn[1200];
+            struct stat sb;
+            snprintf( fn, sizeof(fn), "%s/conshot.bmp", workdir );
+            bool okS = stat( fn, &sb ) == 0 && sb.st_size == 54 + 640 * 3 * 288;
+            snprintf( fn, sizeof(fn), "%s/convid-000015.bmp", workdir );
+            bool okV = stat( fn, &sb ) == 0 && sb.st_size == 54 + 640 * 3 * 288;
+            printf( "%s  screen mode: the screenshot is 640 x 288, the video has 15 frames or more of that size\n", okS && okV ? "PASS" : "FAIL" );
+            failed += !( okS && okV );
+        }
         static const char* const sH[] = { "10 CLS:LOCATE 5,2:COLOR 140,2:PRINT \"hi\":PRINT TXT(\"WIDTH\")\r", "RUN\r", "BYE\r" };
         static const char* const eH[] = { "\r\n\r\n     hi\r\n80\r\nReady.\r\nBYE\r\n" };
         failed += !pty_case( "screen mode: CLS, LOCATE, COLOR and TXT work on the text screen", sH, 3U, eH, 1U );

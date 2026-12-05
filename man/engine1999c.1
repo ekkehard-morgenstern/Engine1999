@@ -194,7 +194,17 @@ and
 write ANSI escape sequences when standard output is a terminal.
 The 3D world statements
 .B W3D
-(the world, movement, shots and the functions; no picture is drawn) work. All other graphics statements fail with
+(the world, movement, shots and the functions; no picture is drawn) work. In screen mode
+.B SCREENSHOT
+saves a picture of the text screen (columns * 8 x rows * 12 pixels, the Engine's font and colors) and
+.B BEGIN VIDEO CAPTURE
+records it as a video (the same formats as in the window; there is no sound to record, so
+.B BEGIN AUDIO CAPTURE
+and
+.B BEGIN AUDIO VIDEO CAPTURE
+say
+.BR "? No audio device" );
+the lines of the capture thread are written to standard error when the screen mode ends. In line mode there is no picture. The capture keys of the window do not exist on a terminal. All other graphics statements fail with
 .BR "? Not available in the console host" .
 .B EDIT
 without a target (the full-screen program editor) and

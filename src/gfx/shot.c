@@ -105,46 +105,70 @@ bool shot_write_file( const char* name, const uint32_t* argb, const char** err )
 }
 
 // -- the request slot -----------------------------------------------------------------------------------------
-
-static volatile int shot_state = 0;             // 0 idle, 1 requested by the program thread, 2 served (the pixels are in shot_buffer)
-static uint32_t shot_buffer[SHOT_WIDTH * SHOT_HEIGHT];
+// States: 0 idle, 1 requested (the program thread waits; shot_req* say where the picture goes), 3 being served (the screen thread copies into the
+// requester's buffer), 2 served (shot_w / shot_h say its size; 0 x 0: it did not fit). A requester that gives up takes its request back with
+// 1 -> 0; if that fails the server has it already, and the requester waits for the 2 (a copy, a few ms at most) before it frees its buffer.
+static int          shot_state = 0;
+static uint32_t*    shot_req = 0;               // (written by the requester before 0 -> 1, read by the server after it saw 1)
+static size_t       shot_reqcap = 0;            // pixels
+static int          shot_w = 0, shot_h = 0;     // (written by the server before 3 -> 2)
 
 bool shot_wanted( void ) {
     return __atomic_load_n( &shot_state, __ATOMIC_ACQUIRE ) == 1;
 }
 
-void shot_serve( const uint32_t* composed ) {
-    if ( __atomic_load_n( &shot_state, __ATOMIC_ACQUIRE ) != 1 ) {
-        return;
+bool shot_serve_size( const uint32_t* composed, int w, int h ) {
+    int expect = 1;
+    if ( !__atomic_compare_exchange_n( &shot_state, &expect, 3, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
+        return false;
     }
-    memcpy( shot_buffer, composed, sizeof(shot_buffer) );
+    size_t n = w > 0 && h > 0 ? (size_t) w * (size_t) h : 0U;
+    if ( n == 0 || n > shot_reqcap ) {
+        shot_w = shot_h = 0;
+    } else {
+        memcpy( shot_req, composed, n * sizeof(uint32_t) );
+        shot_w = w; shot_h = h;
+    }
     __atomic_store_n( &shot_state, 2, __ATOMIC_RELEASE );
+    return true;
 }
 
-bool shot_grab( uint32_t* out ) {
+void shot_serve( const uint32_t* composed ) {
+    shot_serve_size( composed, SHOT_WIDTH, SHOT_HEIGHT );
+}
+
+bool shot_grab_size( uint32_t* out, size_t cap, int* pw, int* ph ) {
+    *pw = *ph = 0;
+    shot_req = out;
+    shot_reqcap = cap;
     int expect = 0;
-    // (one request at a time: a second program thread is not a thing here, but a stale 2 from a request that timed out is cleaned up)
-    int st = __atomic_load_n( &shot_state, __ATOMIC_ACQUIRE );
-    if ( st == 2 ) {
-        __atomic_store_n( &shot_state, 0, __ATOMIC_RELEASE );
-    }
+    // (one request at a time: a second program thread is not a thing here)
     if ( !__atomic_compare_exchange_n( &shot_state, &expect, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
         return false;
     }
+    bool served = false;
     for ( int i=0; i < 200; ++i ) {             // 200 x 5 ms
         if ( __atomic_load_n( &shot_state, __ATOMIC_ACQUIRE ) == 2 ) {
-            memcpy( out, shot_buffer, sizeof(shot_buffer) );
-            __atomic_store_n( &shot_state, 0, __ATOMIC_RELEASE );
-            return true;
+            served = true;
+            break;
         }
         { struct timespec ts = { 0, 5000000L }; nanosleep( &ts, 0 ); }
     }
-    int one = 1;
-    if ( __atomic_compare_exchange_n( &shot_state, &one, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
-        return false;                           // withdrawn
+    if ( !served ) {
+        int one = 1;
+        if ( __atomic_compare_exchange_n( &shot_state, &one, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) {
+            return false;                       // withdrawn: nobody serves
+        }
+        while ( __atomic_load_n( &shot_state, __ATOMIC_ACQUIRE ) != 2 ) {      // (the server is copying right now)
+            struct timespec ts = { 0, 1000000L }; nanosleep( &ts, 0 );
+        }
     }
-    // the screen thread served it just now
-    memcpy( out, shot_buffer, sizeof(shot_buffer) );
+    *pw = shot_w; *ph = shot_h;
     __atomic_store_n( &shot_state, 0, __ATOMIC_RELEASE );
-    return true;
+    return *pw > 0 && *ph > 0;
+}
+
+bool shot_grab( uint32_t* out ) {
+    int w = 0, h = 0;
+    return shot_grab_size( out, (size_t) SHOT_WIDTH * SHOT_HEIGHT, &w, &h ) && w == SHOT_WIDTH && h == SHOT_HEIGHT;
 }

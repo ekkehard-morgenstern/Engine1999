@@ -39,8 +39,9 @@ renderer, into a 640 x 300 buffer of opaque ARGB pixels. Two ways to get a pictu
   - A program's SCREENSHOT [file$]: the program thread calls shot_grab() (it asks the screen thread by an atomic word and waits, at most about 1 s, until the
     screen thread has composed the picture into the slot's buffer and says so) and writes the BMP itself with the I/O layer (policy, drivers), so a file name
     outside the program's folder is asked about in the program's thread as everywhere else. The screen thread only copies pixels (well below a millisecond).
-  - The screenshot key (PrtScr): the screen thread composes into a buffer of its own and hands it to a short-lived thread that writes
-    shot-YYYYMMDD-HHMMSS-n.bmp in the current directory (shot_autoname() / shot_write_file()), so the screen thread never waits for the disk.
+  - The screenshot key (PrtScr): the screen thread composes into a message and posts it to the AV thread (av.h), which writes
+    shot-YYYYMMDD-HHMMSS-n.bmp in the current directory, so the screen thread never waits for the disk.
+The console host's render thread (conrender.h) serves the same requests with the picture of its text screen (its size follows the terminal).
 
 The picture is the composed layers, not the window (no scaling, no letterbox bars, the mouse pointer sprite is in it when it is shown).
 */
@@ -71,9 +72,13 @@ bool shot_write_file( const char* name, const uint32_t* argb, const char** err )
 // -- program thread <-> screen thread --------------------------------------------------------------------------
 // the program thread: asks for a picture and waits for it (false after about 1 s: nobody serves requests, e.g. no screen thread); out gets SHOT_WIDTH * SHOT_HEIGHT pixels
 bool shot_grab( uint32_t* out );
-// the screen thread, once per frame, with the picture composed from the current layers: serves a request of the program thread; returns true when it did
-// (the caller composes only when shot_wanted() says so)
+// the same for a picture of any size up to cap pixels (the console host's screen follows the terminal): *pw x *ph pixels; false if none came or it did not fit
+bool shot_grab_size( uint32_t* out, size_t cap, int* pw, int* ph );
+#define SHOT_MAXW   1600            // the largest picture a host serves (the console host: 200 x 100 cells of 8 x 12)
+#define SHOT_MAXH   1200
+// the screen thread (or the console's render thread), once per frame, with the picture composed from the current layers: serves a request of the
+// program thread; returns true when it did (the caller composes only when shot_wanted() says so)
 bool shot_wanted( void );
-void shot_serve( const uint32_t* composed );
-
+void shot_serve( const uint32_t* composed );                            // SHOT_WIDTH x SHOT_HEIGHT
+bool shot_serve_size( const uint32_t* composed, int w, int h );
 #endif

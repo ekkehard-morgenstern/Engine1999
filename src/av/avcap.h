@@ -71,7 +71,7 @@ uint64_t avcap_audio_lost( void );          // frames lost because the pool was 
 // of the audio device.
 void avcap_audio_feed( const float* samples, int frames, uint64_t t );
 
-void avcap_set_video_source( int w, int h );                        // the screen: the size of its picture (0, 0: none)
+void avcap_set_video_source( int w, int h );                        // the screen: the size of its picture (0, 0: none); a capture keeps the size it began with
 bool avcap_set_video_format( const char* name, const char** err );  // VIDEO FORMAT a$: "MP4", "MKV", "WEBM", "BMP" (case ignored)
 int avcap_video_format( void );                                     // AVV_* (av.h); AVV_MP4 at the start
 // begins a video capture (audio: a movie, with the sound) into the file (0 or "": video- / movie-YYYYMMDD-HHMMSS-n.<ext>); the names as for
@@ -85,7 +85,8 @@ uint64_t avcap_video_lost( void );          // frames lost because the pool was 
 
 // the screen thread only: is a frame due now (true at most 30 times a second while a video capture runs; *first: the first one of a capture)?
 bool avcap_video_due( bool* first );
-avmsg_t* avcap_video_take( void );          // a pooled AVM_VIDEO message (w, h, len set; data to fill), 0 when the pool is empty
+avmsg_t* avcap_video_take( void );          // a pooled AVM_VIDEO message of the running capture's size (w, h, len set: the source's size when it began;
+                                            // data to fill), 0 when the pool is empty
 void avcap_video_post( avmsg_t* m );
 
 #endif

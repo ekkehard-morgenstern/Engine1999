@@ -70,6 +70,8 @@ void conscr_pointer_shape( int shape );                 // CUR_* (cursors.h): th
 
 // the palette entry nearest to an xterm 256 color number's RGB, and the other way: used by the painter (exposed for the test)
 int conscr_rgb_to_256( int r, int g, int b );
+// the opaque color a palette entry shows as (a translucent one over the window's start backdrop, as the window shows the text layer)
+uint32_t conscr_visible( int index );
 
 // -- line mode: the normal terminal as one screen for the one-line editor ---------------------------------
 //

@@ -54,6 +54,9 @@
 #include "clipboard.h"
 #include "keystate.h"
 #include "version.h"
+#include "avstmt.h"
+#include "conrender.h"
+#include "av.h"
 
 static char* con_vm_clipget( struct _vm_t* vm, void* usrdata, size_t* len );        // CLIPBOARD$ / CLIPBOARD a$ (defined with the clipboard of the editors)
 static void con_vm_clipset( struct _vm_t* vm, void* usrdata, const char* text, size_t len );
@@ -946,6 +949,18 @@ static bool con_gfx_op( void* usrdata, int op, const double* a, int na, const ch
         con_mouse_poll();
         return true;
     }
+    if ( op == GFXOP_SCREENSHOT || op == GFXOP_CAPBEGIN || op == GFXOP_CAPEND || op == GFXOP_CAPFORMAT ) {
+        // the AV statements (avstmt.h, shared with the window): pictures come from the render thread of the screen mode; there is no sound device
+        const char* defdrv = ( (repl_t*) usrdata )->vm.addrcur;
+        if ( op == GFXOP_SCREENSHOT ) {
+            if ( !conrender_running() ) {
+                *err = "Not available in the console host's line mode";
+                return false;
+            }
+            return avstmt_screenshot( s, slen, defdrv, err );
+        }
+        return avstmt_capture( op, (int) a[0], s, slen, defdrv, err );
+    }
     if ( con_screen ) {
         // screen mode: the text statements work on the text screen, as in the window
         switch ( op ) {
@@ -1620,6 +1635,48 @@ static bool con_want_screen( void ) {
     return opt != 0 && isatty( 0 ) && isatty( 1 ) && term != 0 && term[0] != '\0' && strcmp( term, "dumb" ) != 0;
 }
 
+// The AV thread's report lines ("video capture saved: ..."): in screen mode a line on standard error (the terminal) would land in the middle of
+// the screen, so they are kept (a lock-free list: the AV thread pushes, the program thread takes) and printed when the screen mode ends.
+typedef struct _con_avline_t {
+    struct _con_avline_t* next;
+    char text[];
+} con_avline_t;
+static con_avline_t* con_avlines = 0;          // atomic head (newest first)
+static int con_avhold = 0;                      // atomic: keep the lines (screen mode on a terminal)
+
+static void con_avreport( void* ud, const char* line ) {
+    (void) ud;
+    if ( !__atomic_load_n( &con_avhold, __ATOMIC_ACQUIRE ) ) {
+        fprintf( stderr, "%s\n", line );
+        return;
+    }
+    size_t n = strlen( line );
+    con_avline_t* l = (con_avline_t*) malloc( sizeof(con_avline_t) + n + 1U );
+    if ( l == 0 ) {
+        return;
+    }
+    memcpy( l->text, line, n + 1U );
+    con_avline_t* h = __atomic_load_n( &con_avlines, __ATOMIC_RELAXED );
+    do {
+        l->next = h;
+    } while ( !__atomic_compare_exchange_n( &con_avlines, &h, l, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED ) );
+}
+
+static void con_avdrain( void ) {
+    con_avline_t* l = __atomic_exchange_n( &con_avlines, (con_avline_t*) 0, __ATOMIC_ACQ_REL );
+    con_avline_t* r = 0;
+    while ( l != 0 ) {                          // (oldest first)
+        con_avline_t* n = l->next;
+        l->next = r; r = l; l = n;
+    }
+    while ( r != 0 ) {
+        con_avline_t* n = r->next;
+        fprintf( stderr, "%s\n", r->text );
+        free( r );
+        r = n;
+    }
+}
+
 static bool con_screen_begin( void ) {
     if ( con_screen ) {
         return true;
@@ -1640,6 +1697,8 @@ static bool con_screen_begin( void ) {
     }
     con_screen = true;
     con_fullscreen = true;
+    __atomic_store_n( &con_avhold, isatty( 2 ) ? 1 : 0, __ATOMIC_RELEASE );
+    conrender_start();                          // (conrender.h: the pictures of SCREENSHOT and of video captures)
     const char* mo = getenv( "E1999_MOUSE" );
     if ( mo == 0 || mo[0] != '0' ) {            // (E1999_MOUSE=0: no mouse reporting; the MOUSE statements then give an error)
         sprscr_init();                          // (the pointer is a sprite of the engine, drawn here as a cell: see conscr_setpointer())
@@ -1660,6 +1719,7 @@ static void con_screen_end( bool dump ) {
         return;
     }
     con_flush_paint();
+    conrender_stop();                   // (ends a video capture: there is no picture without the screen)
     con_mouse = false;
     conscr_end();                       // (switches the mouse reporting off, too)
     con_screen = false;
@@ -1668,6 +1728,8 @@ static void con_screen_end( bool dump ) {
     if ( dump && con_dump ) {
         conscr_dump();
     }
+    __atomic_store_n( &con_avhold, 0, __ATOMIC_RELEASE );
+    con_avdrain();
 }
 
 // an error ended the program: the message stays on the screen until a key is pressed (the hint is an overlay, not text of the screen)
@@ -2127,6 +2189,7 @@ static void usage( FILE* out, const char* prog ) {
 
 int main( int argc, char** argv ) {
     atexit( av_shutdown );                  // the AV thread (av.h) writes what is queued and closes open captures at the end
+    av_set_report( con_avreport, 0 );       // (its lines wait while the screen mode is on)
     if ( embedded_program_start != 0 ) {
         return con_run_embedded( argc, argv );
     }
