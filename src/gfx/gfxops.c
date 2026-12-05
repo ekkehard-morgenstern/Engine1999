@@ -70,6 +70,9 @@ static const gfxcmd_t cmds[] = {
     { "",    "HTAB",     GFXOP_HTAB,     "n",        0, false },
     { "",    "VTAB",     GFXOP_VTAB,     "n",        0, false },
     { "",    "SCREENSHOT", GFXOP_SCREENSHOT, "S",    0, false },
+    { "CAPTURE", "BEGIN",  GFXOP_CAPBEGIN, "nS",     0, false },     // (parsed by comp_eat_capturestmt(): BEGIN kind CAPTURE [file$])
+    { "CAPTURE", "END",    GFXOP_CAPEND,   "n",      0, false },     // (END [kind | ALL] CAPTURE)
+    { "CAPTURE", "FORMAT", GFXOP_CAPFORMAT, "ns",    0, false },     // (AUDIO FORMAT a$ / VIDEO FORMAT a$)
     { "",    "COLOR",    GFXOP_COLOR,    "no",       0, false },
     { "",    "SYMBOL",   GFXOP_SYMBOL,   "ns",       0, false },
     { "TILE", "DEF",     GFXOP_TILEDEF,  "ns",       0, false },

@@ -7,6 +7,7 @@
 # missing the test is SKIPPED (exit status 0). Not part of "make check": run it with "make hosttest" or "sh m3dglhost.sh".
 LC_ALL=C; export LC_ALL
 cd "$(dirname "$0")/../.." || exit 1
+unset SESSION_MANAGER  # the test's window manager must not join the desktop session (it would be restarted there after the test)
 skip() { echo "m3dglhost: skipped ($1)"; exit 0; }
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 [ -x ./engine1999 ] || skip "no ./engine1999: run make first"

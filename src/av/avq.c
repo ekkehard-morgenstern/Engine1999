@@ -96,7 +96,54 @@ avmsg_t* avmsg_new( avmsg_kind_t kind ) {
     return m;
 }
 
+void avpool_put( avpool_t* p, avmsg_t* m ) {
+    avmsg_t* h = __atomic_load_n( &p->head, __ATOMIC_RELAXED );
+    do {
+        m->next = h;
+    } while ( !__atomic_compare_exchange_n( &p->head, &h, m, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED ) );
+}
+
+avmsg_t* avpool_get( avpool_t* p, avmsg_kind_t kind ) {
+    // (only one thread pops: between the load and the CAS no other thread can take h, so h->next is still its successor)
+    avmsg_t* h = __atomic_load_n( &p->head, __ATOMIC_ACQUIRE );
+    while ( h != 0 && !__atomic_compare_exchange_n( &p->head, &h, h->next, true, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE ) ) {
+    }
+    if ( h == 0 ) {
+        return 0;
+    }
+    void* data = h->data; size_t cap = h->cap; avpool_t* pool = h->pool;
+    memset( h, 0, sizeof(*h) );
+    h->data = data; h->cap = cap; h->pool = pool;
+    h->kind = kind;
+    h->t = avq_now();
+    return h;
+}
+
+bool avpool_fill( avpool_t* p, int n, size_t cap ) {
+    if ( p->cap == 0 ) {
+        p->cap = cap;
+    }
+    for ( int i=0; i < n; ++i ) {
+        avmsg_t* m = (avmsg_t*) calloc( 1U, sizeof(avmsg_t) );
+        void* d = malloc( p->cap );
+        if ( m == 0 || d == 0 ) {
+            free( m ); free( d );
+            return false;
+        }
+        m->data = d; m->cap = p->cap; m->pool = p;
+        __atomic_add_fetch( &p->count, 1, __ATOMIC_ACQ_REL );
+        avpool_put( p, m );
+    }
+    return true;
+}
+
 void avmsg_free( avmsg_t* m ) {
+    if ( m != 0 && m->pool != 0 ) {
+        free( m->name );
+        m->name = 0;
+        avpool_put( m->pool, m );
+        return;
+    }
     if ( m != 0 ) {
         free( m->name );
         free( m->data );

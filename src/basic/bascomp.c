@@ -1992,7 +1992,8 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
     }
     uint8_t xid = comp->currext;
     bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD;
-    if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ) {
+    if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ||
+         xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
     if ( xid == XF_JOY ) {
@@ -3284,10 +3285,114 @@ WORD:       {
     return true;
 }
 
+// -- captures (roadmap item 83) -----------------------------------------------------------------------------------
+
+static bool comp_isxword( compiler_t* comp, uint8_t xid ) {
+    return comp->currtok == TOK_XFUNC && comp->currext == xid;
+}
+
+// capture-kind := TOK_XFUNC(AUDIO) [ TOK_XFUNC(VIDEO) ] | TOK_XFUNC(VIDEO) .   1 audio, 2 video, 3 both; 0 when there is none
+static int comp_capkind( compiler_t* comp ) {
+    int kind = 0;
+    if ( comp_isxword( comp, XF_AUDIO ) ) {
+        kind = 1;
+        if ( !comp_fetchtok( comp ) ) {
+            return -1;
+        }
+    }
+    if ( comp_isxword( comp, XF_VIDEO ) ) {
+        kind |= 2;
+        if ( !comp_fetchtok( comp ) ) {
+            return -1;
+        }
+    }
+    return kind;
+}
+
+static bool comp_capnode( compiler_t* comp, node_t** pnode, uint16_t op, int kind ) {
+    uint8_t data[2] = { (uint8_t)( op >> UINT8_C(8) ), (uint8_t) op };
+    if ( !comp_create_node( comp, pnode, NT_GFXSTMT, UINT8_C(0), UINT16_C(2), data ) || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return comp_add_numlit( comp, *pnode, (double) kind );
+}
+
+// the CAPTURE that ends BEGIN ... / END ...
+static bool comp_capword( compiler_t* comp ) {
+    if ( !comp_isxword( comp, XF_CAPTURE ) ) {
+        comp_error( comp, "CAPTURE expected" );
+        return false;
+    }
+    return comp_fetchtok( comp );
+}
+
+// capture-stmt := TOK_XFUNC(BEGIN) capture-kind TOK_XFUNC(CAPTURE) [ str-expr ] |
+//                 ( TOK_XFUNC(AUDIO) | TOK_XFUNC(VIDEO) ) TOK_XFUNC(FORMAT) str-expr .
+// (END [ capture-kind | ALL ] CAPTURE: comp_eat_endcapture(), called by comp_eat_endstmt() after the END)
+static bool comp_eat_capturestmt( compiler_t* comp, node_t** pnode ) {
+    if ( comp_isxword( comp, XF_BEGIN ) ) {
+        if ( !comp_fetchtok( comp ) ) {
+            return false;
+        }
+        int kind = comp_capkind( comp );
+        if ( kind < 0 ) {
+            return false;
+        }
+        if ( kind == 0 ) {
+            comp_error( comp, "AUDIO or VIDEO expected" );
+            return false;
+        }
+        if ( !comp_capword( comp ) || !comp_capnode( comp, pnode, GFXOP_CAPBEGIN, kind ) ) {
+            return false;
+        }
+        return comp_gfx_args( comp, gfxops_find( "CAPTURE", "BEGIN" ), "S", *pnode );
+    }
+    int kind = comp_isxword( comp, XF_AUDIO ) ? 1 : 2;
+    if ( !comp_fetchtok( comp ) ) {
+        return false;
+    }
+    if ( !comp_isxword( comp, XF_FORMAT ) ) {
+        comp_error( comp, "FORMAT expected" );
+        return false;
+    }
+    if ( !comp_fetchtok( comp ) || !comp_capnode( comp, pnode, GFXOP_CAPFORMAT, kind ) ) {
+        return false;
+    }
+    return comp_gfx_args( comp, gfxops_find( "CAPTURE", "FORMAT" ), "s", *pnode );
+}
+
+// after END: [ capture-kind | ALL ] TOK_XFUNC(CAPTURE); false (nothing eaten) when the words are not there
+static bool comp_eat_endcapture( compiler_t* comp, node_t** pnode ) {
+    char w[8];
+    if ( !comp_isxword( comp, XF_AUDIO ) && !comp_isxword( comp, XF_VIDEO ) && !comp_isxword( comp, XF_CAPTURE ) &&
+         !( ( comp->currtok == TOK_IDENT || comp->currtok == TOK_NUMIDENT ) && comp_word( comp, w, sizeof(w) ) && strcmp( w, "ALL" ) == 0 ) ) {
+        return false;
+    }
+    int kind = 3;
+    if ( comp->currtok == TOK_IDENT || comp->currtok == TOK_NUMIDENT ) {
+        if ( !comp_fetchtok( comp ) ) {
+            return false;
+        }
+    } else if ( !comp_isxword( comp, XF_CAPTURE ) ) {
+        kind = comp_capkind( comp );
+        if ( kind <= 0 ) {
+            return false;
+        }
+    }
+    if ( !comp_capword( comp ) ) {
+        return false;
+    }
+    return comp_capnode( comp, pnode, GFXOP_CAPEND, kind );
+}
+
 bool comp_eat_gfxstmt( compiler_t* comp, node_t** pnode ) {
     // gfx-stmt := ( TOK_GFX | TOK_TXT | TOK_TILE | TOK_MOUSE | TOK_XFUNC(UI) | TOK_XFUNC(W3D) ) word args | TOK_SPRITE ( word args | num-expr TOK_COMMA ( word args | args ) ) |
     //             ( TOK_CLS | TOK_LOCATE | TOK_COLOR | TOK_SYMBOL ) args .
     uint8_t tok = comp->currtok;
+    if ( tok == TOK_XFUNC && ( comp->currext == XF_BEGIN || comp->currext == XF_AUDIO || comp->currext == XF_VIDEO ) ) {
+        return comp_eat_capturestmt( comp, pnode );
+    }
     const char* group = "";
     switch ( tok ) {
         case TOK_GFX:       group = "GFX"; break;
@@ -5686,7 +5791,7 @@ static bool comp_make_expr_stmt( compiler_t* comp, node_t** pnode, uint8_t nodet
 }
 
 bool comp_eat_endstmt( compiler_t* comp, node_t** pnode ) {
-    // end-stmt := TOK_END .  -- not followed by IF, UNLESS or FN (those end a block, see comp_get_endiftoken())
+    // end-stmt := TOK_END [ [ capture-kind | ALL ] TOK_XFUNC(CAPTURE) ] .  -- not followed by IF, UNLESS or FN (those end a block, see comp_get_endiftoken())
     if ( comp->currtok != TOK_END ) {
         return false;
     }
@@ -5697,6 +5802,9 @@ bool comp_eat_endstmt( compiler_t* comp, node_t** pnode ) {
         return false;
     }
     comp_commit_context( comp );
+    if ( comp_eat_endcapture( comp, pnode ) ) {         // END [AUDIO | VIDEO | AUDIO VIDEO | ALL] CAPTURE
+        return *pnode != NODE_NONE;
+    }
     return comp_make_simple_stmt( comp, pnode, NT_ENDSTMT );
 }
 

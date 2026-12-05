@@ -72,6 +72,9 @@ struct _avmsg_t {
     int             rate;       // audio: frames a second
     int             channels;   // audio: 1 or 2
     int             fps;        // video: frames a second (a hint for the encoder)
+    int             format;     // AVM_AUDIO_OPEN: the file format (AVF_*, av.h)
+    size_t          cap;        // pooled messages: the size of the data buffer (len is what is used of it)
+    struct _avpool_t* pool;     // 0, or the pool that avmsg_free() gives the message (with its buffer) back to
 };
 
 typedef struct _avq_t {
@@ -85,6 +88,19 @@ void avq_init( avq_t* q );                          // an empty queue (a static 
 uint64_t avq_push( avq_t* q, avmsg_t* m );          // any thread; lock-free, never blocks; returns m's seq (m may be gone right after)
 avmsg_t* avq_take( avq_t* q );                      // the one consumer: every message posted so far, sorted by (t, seq); 0 if none
 avmsg_t* avq_sort( avmsg_t* list );                 // (used by avq_take(); a stable merge sort by (t, seq))
+
+// A pool of messages with data buffers of a fixed size, for a producer that must not call malloc() (the audio callback). The pool is a
+// lock-free stack (one atomic head word): any thread gives messages back (avmsg_free()), but only ONE thread takes them (avpool_get()),
+// which rules out the ABA problem of such stacks. A pool is never freed (its messages may still be on their way through the queue).
+typedef struct _avpool_t {
+    avmsg_t*        head;       // atomic word
+    size_t          cap;        // the buffer size of its messages
+    int             count;      // how many were made
+} avpool_t;
+
+bool avpool_fill( avpool_t* p, int n, size_t cap );   // makes n more messages with buffers of cap bytes (before the taker starts; any one thread)
+avmsg_t* avpool_get( avpool_t* p, avmsg_kind_t kind );  // the one taker: a message (timestamp now, len 0) or 0 when the pool is empty
+void avpool_put( avpool_t* p, avmsg_t* m );           // any thread (avmsg_free() calls it for pooled messages)
 
 // a zeroed message of the kind with the timestamp now (calloc(); 0 if out of memory), and its release (name and data too)
 avmsg_t* avmsg_new( avmsg_kind_t kind );

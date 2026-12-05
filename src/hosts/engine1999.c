@@ -27,6 +27,7 @@
 */
 #include <stdarg.h>
 #include "av.h"
+#include "avcap.h"
 #include "sdlmain.h"
 #include "sdlscreen.h"
 #include "sdlevent.h"
@@ -1503,6 +1504,67 @@ static bool host_screenshot( const char* s, size_t slen, const char** err ) {
     return ok;
 }
 
+// -- captures (roadmap item 83, avcap.h) ------------------------------------------------------------------------
+// BEGIN AUDIO CAPTURE [file$], END [...] CAPTURE, AUDIO FORMAT a$. The name is checked here, in the program's thread, against the security
+// policy (a file outside the program's folder is asked about, as for SAVE); the AV thread then writes it with plain stdio, so only the file
+// driver (plain names, "file:") can take a capture. Video comes with step 3.
+static bool host_capture( int op, const double* a, const char* s, size_t slen, const char** err ) {
+    static char errbuf[200];
+    int kind = (int) a[0];
+    switch ( op ) {
+        case GFXOP_CAPFORMAT:
+            if ( kind == 2 ) {
+                *err = "Video capture is not available yet";
+                return false;
+            }
+            if ( strlen( s ) != slen ) {
+                *err = "Illegal argument";
+                return false;
+            }
+            return avcap_set_audio_format( s, err );
+        case GFXOP_CAPEND:
+            if ( kind & 1 ) {
+                avcap_audio_end();
+            }
+            return true;
+        case GFXOP_CAPBEGIN:
+            break;
+        default:
+            *err = "Unknown statement";
+            return false;
+    }
+    if ( kind != 1 ) {
+        *err = "Video capture is not available yet";
+        return false;
+    }
+    const char* path = 0;
+    if ( slen > 0 ) {
+        iodrv_t* drv = 0;
+        if ( strlen( s ) != slen ) {
+            *err = "Illegal argument (file name)";
+            return false;
+        }
+        if ( !iodev_resolve( s, repl.vm.addrcur, &drv, &path, err ) ) {
+            return false;
+        }
+        if ( drv == 0 || strcmp( drv->name, "file" ) != 0 ) {
+            *err = "Not supported by device";
+            return false;
+        }
+        if ( !iodev_allowed( "write", drv, path ) ) {
+            *err = "Permission denied";
+            return false;
+        }
+    }
+    const char* cerr = 0;
+    if ( !avcap_audio_begin( path, 0, 0U, &cerr ) ) {
+        snprintf( errbuf, sizeof(errbuf), "%s", cerr != 0 ? cerr : "Can't begin the capture" );
+        *err = errbuf;
+        return false;
+    }
+    return true;
+}
+
 // -- the 3D sector renderer (w3d.h) ---------------------------------------------------------------
 
 static w3d_t* host_w3d;
@@ -1804,6 +1866,8 @@ static bool host_gfx_op( void* usrdata, int op, const double* a, int na, const c
         case GFXOP_SPRLOAD: case GFXOP_SPRSAVE: case GFXOP_TILELOAD: case GFXOP_TILESAVE:
             return host_picture_op( op, a, s, slen, err );
         case GFXOP_SCREENSHOT:  return host_screenshot( s, slen, err );
+        case GFXOP_CAPBEGIN: case GFXOP_CAPEND: case GFXOP_CAPFORMAT:
+            return host_capture( op, a, s, slen, err );
         case GFXOP_LAYER:       sdlscr_layer_enable( gi( a[0], 0 ), a[1] != 0.0 ); break;
         case GFXOP_PRIORITY:    sdlscr_layer_setpriority( gi( a[0], 0 ), gi( a[1], 0 ) ); break;
         case GFXOP_PALETTE:     sdlscr_palette_setx( gi( a[0], 0 ), gi( a[1], 0 ), (uint32_t)(int64_t) a[2], a[3] > -1.0e8 ); break;

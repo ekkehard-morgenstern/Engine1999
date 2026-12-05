@@ -10,6 +10,7 @@
 # Not part of "make check" (it needs the X server tools): run it with "make hosttest" or "sh hosttest.sh".
 LC_ALL=C; export LC_ALL        # od prints decimal commas in some locales
 cd "$(dirname "$0")/../.." || exit 1
+unset SESSION_MANAGER  # the test's window manager must not join the desktop session (it would be restarted there after the test)
 skip() { echo "hosttest: skipped ($1)"; exit 0; }
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 [ -x ./engine1999 ] || skip "no ./engine1999: run make first"
@@ -51,7 +52,7 @@ cat > "$T/insttest.bas" <<'EOP'
 60 END
 EOP
 cd "$T" || exit 1
-DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" timeout 60 "$ENG" > "$T/win.out" 2>&1 &
+DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" timeout 120 "$ENG" > "$T/win.out" 2>&1 &
 ENGPID=$!
 sleep 3
 DISPLAY=":$N" "$T/xtype" 'LOAD "insttest"
@@ -90,6 +91,53 @@ sleep 2
 n=$(ls "$T"/shot-*.bmp 2> /dev/null | wc -l)
 [ "$n" -ge 2 ] || { echo "FAILED: hosttest (Ctrl+Shift+P made no second shot-*.bmp file)"; exit 1; }
 echo "screenshots: SCREENSHOT \"shota\" and the keys Print and Ctrl+Shift+P ($(basename "$1")) ok"
+# audio captures (roadmap item 83 step 2): BEGIN AUDIO CAPTURE into a WAV file, then (with ffmpeg) into an MP3, then the keys Ctrl+LShift+LAlt+A / S
+wavcheck() {        # file, least seconds: a 16 bit stereo 44.1 kHz WAV file with at least that much sound in it, and not silent
+    [ -s "$1" ] || { echo "FAILED: hosttest (no capture file $1; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+    [ "$(head -c 4 "$1")" = RIFF ] || { echo "FAILED: hosttest ($1 is no WAV file)"; exit 1; }
+    hdr=$(od -An -v -tu4 -j24 -N4 "$1" | tr -d ' ')
+    [ "$hdr" = 44100 ] || { echo "FAILED: hosttest ($1 has the rate $hdr, expected 44100)"; exit 1; }
+    sz=$(wc -c < "$1")
+    min=$(awk -v s="$2" 'BEGIN { printf "%d", 44 + s * 44100 * 4 }')
+    [ "$sz" -ge "$min" ] || { echo "FAILED: hosttest ($1 has $sz bytes, expected at least $min)"; exit 1; }
+    peak=$(od -An -v -td2 -j44 "$1" | tr -s ' ' '\n' | awk '{ v = $1 < 0 ? -$1 : $1; if (v > m) m = v } END { print m + 0 }')
+    [ "$peak" -gt 1000 ] || { echo "FAILED: hosttest ($1 is silent: peak $peak)"; exit 1; }
+}
+DISPLAY=":$N" "$T/xtype" 'BEGIN AUDIO CAPTURE "capa"
+PLAY "T240 O3 L1 A"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 3
+DISPLAY=":$N" "$T/xtype" 'END CAPTURE
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 2
+wavcheck "$T/capa.wav" 1
+capmsg="BEGIN AUDIO CAPTURE \"capa\" (WAV)"
+if command -v ffmpeg > /dev/null 2>&1 && command -v ffprobe > /dev/null 2>&1; then
+    DISPLAY=":$N" "$T/xtype" 'AUDIO FORMAT "mp3"
+BEGIN AUDIO CAPTURE "capb"
+PLAY "T240 O3 L1 A"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 3
+    DISPLAY=":$N" "$T/xtype" 'END AUDIO CAPTURE
+AUDIO FORMAT "wav"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+    sleep 3
+    [ -s "$T/capb.mp3" ] || { echo "FAILED: hosttest (no capb.mp3; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+    dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$T/capb.mp3")
+    awk -v d="$dur" 'BEGIN { exit !(d + 0 >= 1.0) }' || { echo "FAILED: hosttest (capb.mp3 lasts $dur s, expected at least 1)"; exit 1; }
+    capmsg="$capmsg, AUDIO FORMAT \"mp3\" through ffmpeg ($dur s)"
+fi
+DISPLAY=":$N" "$T/xtype" "$(printf '\003')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 1
+DISPLAY=":$N" "$T/xtype" 'PLAY "T240 O3 L1 A"
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 3
+DISPLAY=":$N" "$T/xtype" "$(printf '\004')" || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+sleep 2
+set -- "$T"/audio-*.wav
+[ -e "$1" ] || { echo "FAILED: hosttest (Ctrl+LShift+LAlt+A made no audio-*.wav; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+wavcheck "$1" 1
+echo "audio captures: $capmsg, the keys Ctrl+LShift+LAlt+A / S ($(basename "$1")) ok"
 # the recording: 32-bit float, stereo (left, right), 44100 Hz. Find the start of the sound, then the amplitudes of 220 Hz and 660 Hz in a window of the first note (0.2 .. 0.7 s)
 # and of the second one (1.2 .. 1.7 s), with the Goertzel algorithm.
 od -An -v -f -w8 "$T/out.raw" | awk '

@@ -358,7 +358,7 @@ multiline-if-stmt := IF num-expr THEN <end-of-line>
                         stmt-lines
                         [ ELSE stmt-lines ]
                         endunless-kw <end-of-line> .
-end-stmt := END .  (* not followed by IF, UNLESS, FN, PROC or FUNC *)
+end-stmt := END .  (* not followed by IF, UNLESS, FN, PROC or FUNC, nor by the words of end-capture-stmt *)
 pop-stmt := POP .
 again-stmt := AGAIN [ dec-lit ] .
 ```
@@ -733,6 +733,19 @@ vtab-stmt := VTAB num-expr .
 
 ```ebnf
 screenshot-stmt := SCREENSHOT [ str-expr ] .
+```
+
+> Captures (roadmap item 83; extension words BEGIN, CAPTURE, AUDIO, VIDEO; window host only): BEGIN AUDIO CAPTURE [file$] records what the Engine
+> plays into a file (no name: audio-YYYYMMDD-HHMMSS-n.\<ext\> in the current directory; the format is AUDIO FORMAT's or the file's extension; WAV by
+> the Engine itself, FLAC / OGG / MP3 / OPUS / M4A piped into ffmpeg, WAV when there is none). END ... CAPTURE ends it (no word and ALL: every
+> capture). BEGIN VIDEO / AUDIO VIDEO CAPTURE and VIDEO FORMAT are parsed but not available yet. The keys Ctrl + left Shift + left Alt + A
+> begin an audio capture, + S stop the captures.
+
+```ebnf
+capture-kind := AUDIO [ VIDEO ] | VIDEO .
+capture-stmt := BEGIN capture-kind CAPTURE [ str-expr ] .
+end-capture-stmt := END [ capture-kind | ALL ] CAPTURE .
+capture-format-stmt := ( AUDIO | VIDEO ) FORMAT str-expr .
 color-stmt := COLOR num-expr [ "," num-expr ] .
 symbol-stmt := SYMBOL num-expr "," str-expr .
 ```
@@ -867,7 +880,7 @@ w3d-stmt := XFUNC(W3D) ( RESET | COLORMAP | RENDER | TEXTURE num-expr "," str-ex
 json-stmt := XFUNC(JSON) ( CLEAR | ( LOAD | PARSE | NULL | DELETE ) str-expr | SAVE str-expr [ "," num-expr ] |
                                ( TEXT | GET | TYPE | COUNT ) str-expr "," str-var-ref | KEY str-expr "," num-expr "," str-var-ref |
                                ( SET | SETB ) str-expr "," num-expr | SETS str-expr "," str-expr | NEW str-expr "," ( OBJECT | ARRAY ) ) .
-gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
+gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | capture-stmt | end-capture-stmt | capture-format-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
 ```
 
 ## Statements and lines

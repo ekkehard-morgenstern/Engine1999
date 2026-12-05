@@ -131,6 +131,22 @@ Ctrl+Shift+P does the same for window managers that take the Print key for thems
 .B SCREENSHOT
 does the same from a program (window version only).
 .TP
+.B CTRL+left SHIFT+left ALT+A, CTRL+left SHIFT+left ALT+S
+A begins an audio capture: everything the Engine plays is recorded into
+.B audio-YYYYMMDD-HHMMSS-n.<ext>
+in the current directory, in the format set by
+.B AUDIO FORMAT
+(WAV at the start); S stops it. The file is written by a thread of its own; the name is printed on the standard error output. WAV is written by the Engine itself, FLAC, OGG, MP3, OPUS and M4A are encoded by
+.BR ffmpeg (1)
+while the sound comes (see
+.BR ENGINE1999_FFMPEG );
+without ffmpeg the capture becomes a WAV file. The right Shift and the right Alt (AltGr) do not count, so the keys stay free for the programs.
+The statements
+.B BEGIN AUDIO CAPTURE
+and
+.B END CAPTURE
+do the same from a program (window version only).
+.TP
 .B LIST, SAVE, LOAD, RUN, NEW, RENUM, DELETE, MERGE, CHAIN, FILES
 Program commands; they are ordinary BASIC statements and work inside programs, too.
 .TP
@@ -166,6 +182,17 @@ The number of the display on which the window opens. Without it the window opens
 Chosen as for any SDL2 program (for example
 .B SDL_AUDIODRIVER=disk
 to write the sound to a file).
+.TP
+.B ENGINE1999_FFMPEG
+The ffmpeg program that encodes captures in FLAC, OGG, MP3, OPUS or M4A: a path, or a name looked up in
+.BR PATH ;
+.B none
+(or
+.BR 0 )
+uses none, so such captures are written as WAV files. Default:
+.B ffmpeg
+in
+.BR PATH .
 .TP
 .B ENGINE1999_AUDIOBUF
 The size of the audio device's buffer in samples (256 to 16384, default 2048; the device may grant another size).

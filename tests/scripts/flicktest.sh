@@ -11,6 +11,7 @@
 # Not part of "make check": run it with "make flicktest" or "sh flicktest.sh" (about 40 s).
 LC_ALL=C; export LC_ALL
 cd "$(dirname "$0")/../.." || exit 1
+unset SESSION_MANAGER  # the test's window manager must not join the desktop session (it would be restarted there after the test)
 skip() { echo "flicktest: skipped ($1)"; exit 0; }
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 command -v ffmpeg > /dev/null 2>&1 || skip "no ffmpeg"

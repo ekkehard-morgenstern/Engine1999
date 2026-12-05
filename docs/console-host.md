@@ -57,7 +57,7 @@ Everything after the file name is for the program: `engine1999c prog.bas a "b c"
 - **In screen mode (above)** `CLS`, `LOCATE`, `COLOR` and the `TXT` statements and functions work on the text screen as in the window; the rest of this section is the line mode.
 - **`CLS` and `LOCATE`** write ANSI escape sequences when standard output is a terminal (and nothing when it is not). `COLOR` is accepted and ignored: the Engine's palette is not the terminal's; `PRINT CHR$(27);"[31m";...` passes through to terminals as it is.
 - **`MOUSE`** works in screen mode (see "The mouse" below); elsewhere it is an error.
-- **Everything else** that needs a screen (`GFX`, `SPRITE`, `TILE`, `TXT`, `DESIGN`, `SYMBOL`, and the graphics functions) fails with `? Not available in the console host`. The pager of `FILES` is window-only; `EDIT` without a target and `MONITOR` work on a terminal (next section).
+- **Everything else** that needs a screen or the sound device (`GFX`, `SPRITE`, `TILE`, `TXT`, `DESIGN`, `SYMBOL`, the graphics functions, `SCREENSHOT`, `BEGIN ... CAPTURE`, `END ... CAPTURE`, `AUDIO FORMAT`) fails with `? Not available in the console host`. The pager of `FILES` is window-only; `EDIT` without a target and `MONITOR` work on a terminal (next section).
 - The functions that ask for the text screen size answer with the size of the terminal (80 x 25 without one).
 
 ## Syntax colors

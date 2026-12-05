@@ -292,7 +292,7 @@ multiline-if-stmt := TOK_IF num-expr TOK_THEN TOK_EOL
                         [ TOK_ELSE stmt-lines ]
                         endunless-kw TOK_EOL .
 
-end-stmt := TOK_END .  -- not followed by IF, UNLESS, FN, PROC or FUNC
+end-stmt := TOK_END .  -- not followed by IF, UNLESS, FN, PROC or FUNC, nor by the words of end-capture-stmt
 pop-stmt := TOK_POP .
 again-stmt := TOK_AGAIN [ dec-lit ] .
 -- EXIT / LEAVE / ITERATE [n] work on the n-th innermost loop (resolved by the code generator, like AGAIN); EXIT PROC / FUNC / FN leaves the
@@ -529,6 +529,15 @@ vtab-stmt := VTAB num-expr .
 -- SCREENSHOT [file$] saves the picture of the composed layers (640 x 300) as a 24 bit BMP file (default extension .bmp; no name: shot-YYYYMMDD-HHMMSS-n.bmp
 -- in the current directory); an extension word, window host only. The Print key does the same without a program.
 screenshot-stmt := SCREENSHOT [ str-expr ] .
+-- Captures (roadmap item 83; extension words BEGIN, CAPTURE, AUDIO, VIDEO; window host only): BEGIN AUDIO CAPTURE [file$] records what the Engine
+-- plays into a file (no name: audio-YYYYMMDD-HHMMSS-n.<ext> in the current directory; the format is AUDIO FORMAT's or the file's extension; WAV by
+-- the Engine itself, FLAC / OGG / MP3 / OPUS / M4A piped into ffmpeg, WAV when there is none). END ... CAPTURE ends it (no word and ALL: every
+-- capture). BEGIN VIDEO / AUDIO VIDEO CAPTURE and VIDEO FORMAT are parsed but not available yet. The keys Ctrl + left Shift + left Alt + A
+-- begin an audio capture, + S stop the captures.
+capture-kind := AUDIO [ VIDEO ] | VIDEO .
+capture-stmt := BEGIN capture-kind CAPTURE [ str-expr ] .
+end-capture-stmt := TOK_END [ capture-kind | ALL ] CAPTURE .
+capture-format-stmt := ( AUDIO | VIDEO ) FORMAT str-expr .
 color-stmt := TOK_COLOR num-expr [ TOK_COMMA num-expr ] .
 symbol-stmt := TOK_SYMBOL num-expr TOK_COMMA str-expr .
 -- DESIGN defines a sprite, tile or character by pictures: the following "@" statements (design-row) give one row each, executed in
@@ -631,7 +640,7 @@ w3d-stmt := TOK_XFUNC(W3D) ( RESET | COLORMAP | RENDER | TEXTURE num-expr TOK_CO
 json-stmt := TOK_XFUNC(JSON) ( CLEAR | ( LOAD | PARSE | NULL | DELETE ) str-expr | SAVE str-expr [ TOK_COMMA num-expr ] |
                                ( TEXT | GET | TYPE | COUNT ) str-expr TOK_COMMA str-var-ref | KEY str-expr TOK_COMMA num-expr TOK_COMMA str-var-ref |
                                ( SET | SETB ) str-expr TOK_COMMA num-expr | SETS str-expr TOK_COMMA str-expr | NEW str-expr TOK_COMMA ( OBJECT | ARRAY ) ) .
-gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
+gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | capture-stmt | end-capture-stmt | capture-format-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
 
 --# Statements and lines
 -- The statements by group: io-stmt (PRINT, INPUT, GET, DATA, READ, OPEN, CLOSE, ...), prog-stmt (program commands, sound, graphics, timers, error

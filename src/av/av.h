@@ -41,7 +41,10 @@ The thread is started by the first av_post() (so a program that never captures h
 
 What the thread does with the messages (avq.h has the kinds):
   - AVM_SHOT: a 24 bit BMP of the pixels, name or shot-YYYYMMDD-HHMMSS-n.bmp in the current directory.
-  - AVM_AUDIO_OPEN / AVM_AUDIO / AVM_AUDIO_CLOSE: one audio stream at a time, written as a 16 bit WAV file (name or audio-YYYYMMDD-HHMMSS-n.wav).
+  - AVM_AUDIO_OPEN / AVM_AUDIO / AVM_AUDIO_CLOSE: one audio stream at a time in the message's format (AVF_*): WAV is written by the thread itself
+    (16 bit), the other formats by piping the raw samples (32 bit floats) into ffmpeg, which encodes them as they come (no WAV file first).
+    Without ffmpeg (not in PATH, or ENGINE1999_FFMPEG=none) the stream is written as a WAV file instead (the name gets ".wav") and the report
+    says so. The name is the message's (name or audio-YYYYMMDD-HHMMSS-n.<ext>).
   - AVM_VIDEO_OPEN / AVM_VIDEO / AVM_VIDEO_CLOSE: one video stream at a time, written as a sequence of 24 bit BMP files <base>-000001.bmp ...
     (base: the name without its extension, or video-YYYYMMDD-HHMMSS-n).
   Opening a stream that is open closes it first; blocks or frames of a stream that is not open are dropped (and counted).
@@ -51,6 +54,23 @@ What the thread does with the messages (avq.h has the kinds):
 The thread writes plain files with stdio (it never uses the I/O layer, which belongs to the program's thread); what it did and what failed goes to
 the report function (default: a line on stderr).
 */
+
+// audio file formats (AUDIO FORMAT a$, avcap.h)
+typedef enum _av_format_t {
+    AVF_WAV = 0,            // 16 bit PCM, written by the AV thread
+    AVF_FLAC,               // the others through ffmpeg
+    AVF_OGG,                // Vorbis
+    AVF_MP3,
+    AVF_OPUS,
+    AVF_M4A,                // AAC
+    AVF_N
+} av_format_t;
+
+int av_format_find( const char* name );             // "WAV", "flac", ... (case ignored) -> AVF_*, -1 if unknown; also the extensions (".mp3", "aac")
+const char* av_format_ext( int f );                 // ".wav", ".flac", ...
+const char* av_format_name( int f );                // "WAV", "FLAC", ...
+// the ffmpeg program: ENGINE1999_FFMPEG (a path; "none" or "0": none), else "ffmpeg" in PATH; false if there is none (buf gets "")
+bool av_ffmpeg_path( char* buf, size_t size );
 
 // counters (any thread may read them; they only grow)
 typedef enum _av_counter_t {
@@ -71,6 +91,7 @@ bool av_running( void );                            // the thread is there
 uint64_t av_count( av_counter_t c );
 // where the thread's lines go ("screenshot saved: ...", errors); 0 = stderr. Set it before the first av_post().
 void av_set_report( void (*fn)( void* ud, const char* line ), void* ud );
+void av_reportf( const char* fmt, ... );           // a line through the report function (any thread)
 
 // helpers for producers: a copy of the pixels as an AVM_SHOT / AVM_VIDEO message (name may be 0); false when out of memory or shut down
 bool av_post_shot( const uint32_t* argb, int w, int h, const char* name );

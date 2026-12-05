@@ -50,12 +50,14 @@ int main( int argc, char** argv ) {
     int bad = 0;
     for ( const char* p = argv[1]; *p; ++p ) {
         KeySym ks = NoSymbol;
-        bool shift = false, ctrl = false;
+        bool shift = false, ctrl = false, alt = false;
         switch ( *p ) {
             case '\n': ks = XK_Return; break;
             case '\033': ks = XK_Escape; break;
             case '\001': ks = XK_Print; break;       // the screenshot key
             case '\002': ks = XK_p; shift = true; ctrl = true; break;       // Ctrl+Shift+P, the other screenshot key
+            case '\003': ks = XK_a; shift = true; ctrl = true; alt = true; break;      // Ctrl+LShift+LAlt+A: begin an audio capture
+            case '\004': ks = XK_s; shift = true; ctrl = true; alt = true; break;      // Ctrl+LShift+LAlt+S: stop the captures
             case ' ':  ks = XK_space; break;
             case '"':  ks = XK_quotedbl; shift = true; break;
             case '.':  ks = XK_period; break;
@@ -78,11 +80,14 @@ int main( int argc, char** argv ) {
         }
         KeyCode sh = XKeysymToKeycode( d, XK_Shift_L );
         KeyCode ct = XKeysymToKeycode( d, XK_Control_L );
+        KeyCode al = XKeysymToKeycode( d, XK_Alt_L );
         if ( ctrl ) XTestFakeKeyEvent( d, ct, True, 0 );
+        if ( alt ) XTestFakeKeyEvent( d, al, True, 0 );
         if ( shift ) XTestFakeKeyEvent( d, sh, True, 0 );
         XTestFakeKeyEvent( d, kc, True, 0 );
         XTestFakeKeyEvent( d, kc, False, 0 );
         if ( shift ) XTestFakeKeyEvent( d, sh, False, 0 );
+        if ( alt ) XTestFakeKeyEvent( d, al, False, 0 );
         if ( ctrl ) XTestFakeKeyEvent( d, ct, False, 0 );
         XFlush( d );
         usleep( 60000 );

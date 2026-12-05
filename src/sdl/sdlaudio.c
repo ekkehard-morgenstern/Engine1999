@@ -27,6 +27,7 @@
 */
 
 
+#include "avcap.h"
 #include "sdlaudio.h"
 #include "sdltypes.h"
 #include "sdlevent.h"
@@ -91,6 +92,7 @@ static void sdlaud_callback( void* userdata, Uint8* stream, int len ) {
     synth_render_timed( &sdlaud_synth, (float*) stream, frames, (uint64_t) t0, SDLAUD_BLOCK );
     sdlaud_frames += (uint64_t) frames;
     SDL_UnlockMutex( sdlaud_mtx );
+    avcap_audio_feed( (const float*) stream, frames );     // an audio capture (avcap.h): a copy of what is played goes to the AV thread
 }
 
 static bool sdlaud_init_sdl( void ) {
@@ -125,12 +127,15 @@ static bool sdlaud_init_sdl( void ) {
         fprintf( stderr, "audio: the device granted a buffer of %d frames instead of %d\n", (int) sdlaud_spec_out.samples, (int) sdlaud_spec_in.samples );
     }
     synth_init( &sdlaud_synth, SDLAUD_BUFFREQ );
+    avcap_set_audio_source( SDLAUD_BUFFREQ, 2, sdlaud_bufsamples );    // (the callback gets the format asked for: SDL converts to the device's)
     SDL_PauseAudioDevice( sdlaud_id, 0 );
     return true;
 }
 
 static void sdlaud_cleanup_sdl( void ) {
     sdlaud_cleanup_warning = true;
+    avcap_audio_end();
+    avcap_set_audio_source( 0, 0, 0 );
     SDL_PauseAudioDevice( sdlaud_id, 1 );
     SDL_CloseAudioDevice( sdlaud_id ); sdlaud_id = 0;       // returns when the callback is not running any more
     synth_cleanup( &sdlaud_synth );

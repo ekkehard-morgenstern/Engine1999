@@ -45,6 +45,7 @@
 #include "clipboard.h"
 #include "shot.h"
 #include "av.h"
+#include "avcap.h"
 
 #define NLAYERS 5
 #define LAY_BG          0
@@ -153,6 +154,32 @@ static void sdlscr_shot_key( uint32_t backdrop ) {
     }
     sdlscr_shot_compose( (uint32_t*) m->data, backdrop );
     av_post( m );
+}
+
+// the capture keys (roadmap item 83, owner's choice of 2026-12-05): Ctrl + left Shift + left Alt with A (audio capture), S (stop every capture);
+// V (video) and M (movie) follow with the video capture. The keys are the Engine's (not the program's); true when the key was one of them.
+static bool sdlscr_capturekey( const SDL_KeyboardEvent* k ) {
+    Uint16 mod = k->keysym.mod;
+    if ( ( mod & KMOD_CTRL ) == 0 || ( mod & KMOD_LSHIFT ) == 0 || ( mod & KMOD_LALT ) == 0 ) {
+        return false;
+    }
+    switch ( k->keysym.sym ) {
+        case SDLK_a:
+            if ( !k->repeat ) {
+                const char* err = 0;
+                if ( !avcap_audio_begin( 0, 0, 0U, &err ) ) {
+                    av_reportf( "audio capture: %s", err );
+                }
+            }
+            return true;
+        case SDLK_s:
+            if ( !k->repeat && !avcap_audio_end() ) {
+                av_reportf( "capture: none is running" );
+            }
+            return true;
+        default:
+            return false;
+    }
 }
 
 static void print_sdlerror( const char* scope ) {
@@ -658,6 +685,9 @@ static int sdlscr_worker( void* arg ) {
                         if ( !ev.key.repeat ) {
                             shotkey = true;
                         }
+                        break;
+                    }
+                    if ( sdlscr_capturekey( &ev.key ) ) {
                         break;
                     }
                     if ( sdlscr_pollinput && !ev.key.repeat ) {         // (a running program: the key events of ON KEY and KEY$("EVENT"))

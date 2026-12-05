@@ -35,6 +35,7 @@
 #include "av.h"
 #include "wav.h"
 #include "bmp.h"
+#include "avcap.h"
 #include <pthread.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -312,6 +313,163 @@ static void test_shooters( void ) {
     av_shutdown();
 }
 
+// -- step 2: the pool, formats, ffmpeg, avcap -----------------------------------------------------------------
+
+static avpool_t pool2;
+static avmsg_t* volatile handed[4096];
+static int nhanded = 0;
+
+static void* returner( void* arg ) {
+    (void) arg;
+    // gives back what the taker hands over (through the slot array), as the AV thread does with avmsg_free()
+    int done = 0;
+    while ( done < 20000 ) {
+        int n = __atomic_load_n( &nhanded, __ATOMIC_ACQUIRE );
+        for ( int i=0; i < 4096 && done < 20000; ++i ) {
+            avmsg_t* m = __atomic_exchange_n( &handed[i], (avmsg_t*) 0, __ATOMIC_ACQ_REL );
+            if ( m != 0 ) {
+                avmsg_free( m );
+                ++done;
+            }
+        }
+        (void) n;
+    }
+    return 0;
+}
+
+static void test_pool( void ) {
+    check( avpool_fill( &pool2, 16, 64 ), "a pool of 16 messages with 64 byte buffers" );
+    check( pool2.count == 16 && pool2.cap == 64, "... counted" );
+    pthread_t th;
+    pthread_create( &th, 0, returner, 0 );
+    int taken = 0, empty = 0, bad = 0;
+    while ( taken < 20000 ) {
+        avmsg_t* m = avpool_get( &pool2, AVM_AUDIO );
+        if ( m == 0 ) { ++empty; continue; }
+        if ( m->pool != &pool2 || m->cap != 64 || m->data == 0 || m->len != 0 || m->kind != AVM_AUDIO ) ++bad;
+        memset( m->data, 0xAB, 64 );
+        m->len = 64;
+        for ( int i = taken % 4096; ; i = ( i + 1 ) % 4096 ) {
+            avmsg_t* none = 0;
+            if ( __atomic_compare_exchange_n( &handed[i], &none, m, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE ) ) break;
+        }
+        __atomic_add_fetch( &nhanded, 1, __ATOMIC_ACQ_REL );
+        ++taken;
+    }
+    pthread_join( th, 0 );
+    int back = 0;
+    avmsg_t* got[20];
+    for ( avmsg_t* m; back < 20 && ( m = avpool_get( &pool2, AVM_AUDIO ) ) != 0; ) got[back++] = m;
+    check( bad == 0, "every pooled message comes out clean (its buffer, len 0, the kind)" );
+    check( back == 16, "20000 rounds through another thread: all 16 messages are back in the pool" );
+    for ( int i=0; i < back; ++i ) avmsg_free( got[i] );
+    (void) empty;
+}
+
+static void test_formats( void ) {
+    check( av_format_find( "wav" ) == AVF_WAV && av_format_find( "MP3" ) == AVF_MP3 && av_format_find( ".flac" ) == AVF_FLAC, "format names and extensions" );
+    check( av_format_find( "aac" ) == AVF_M4A && av_format_find( "oga" ) == AVF_OGG && av_format_find( "xyz" ) == -1, "other names; unknown ones" );
+    check( strcmp( av_format_ext( AVF_OPUS ), ".opus" ) == 0 && strcmp( av_format_name( AVF_M4A ), "M4A" ) == 0, "extension and name of a format" );
+    char buf[1200];
+    setenv( "ENGINE1999_FFMPEG", "none", 1 );
+    check( !av_ffmpeg_path( buf, sizeof(buf) ) && buf[0] == '\0', "ENGINE1999_FFMPEG=none: no ffmpeg" );
+    setenv( "ENGINE1999_FFMPEG", "/no/such/ffmpeg", 1 );
+    check( !av_ffmpeg_path( buf, sizeof(buf) ), "a path to nothing: no ffmpeg" );
+    unsetenv( "ENGINE1999_FFMPEG" );
+}
+
+static void post_sine( int rate, int ch, int frames, int blocks ) {
+    int k = 0;
+    for ( int b=0; b < blocks; ++b ) {
+        avmsg_t* m = avmsg_new( AVM_AUDIO );
+        m->len = sizeof(float) * (size_t) frames * (size_t) ch;
+        float* s = (float*) malloc( m->len );
+        for ( int i=0; i < frames; ++i, ++k )
+            for ( int c=0; c < ch; ++c ) s[i*ch+c] = 0.5f * sinf( 2.0f * 3.14159265f * 440.0f * (float) k / (float) rate );
+        m->data = s;
+        av_post( m );
+    }
+}
+
+static void test_ffmpeg( void ) {
+    char name[700], buf[1200];
+    // no ffmpeg: an MP3 capture becomes a WAV file
+    setenv( "ENGINE1999_FFMPEG", "none", 1 );
+    avmsg_t* m = avmsg_new( AVM_AUDIO_OPEN );
+    snprintf( name, sizeof(name), "%s/nofm.mp3", tdir );
+    m->name = strdup( name ); m->rate = 8000; m->channels = 1; m->format = AVF_MP3;
+    av_post( m );
+    post_sine( 8000, 1, 800, 5 );
+    av_post( avmsg_new( AVM_AUDIO_CLOSE ) );
+    check( av_flush( 3000 ), "flush after the capture without ffmpeg" );
+    snprintf( name, sizeof(name), "%s/nofm.wav", tdir );
+    check( fsize( name ) == WAV_HEADER + 8000, "without ffmpeg the MP3 capture is written as nofm.wav" );
+    check( strstr( lastreport, "nofm.wav" ) != 0, "... and the report names it" );
+    unsetenv( "ENGINE1999_FFMPEG" );
+    if ( !av_ffmpeg_path( buf, sizeof(buf) ) ) {
+        printf( "avtest1: no ffmpeg here, the pipe is not tested\n" );
+        return;
+    }
+    // through ffmpeg: FLAC
+    uint64_t before = av_count( AVC_AUDIOFRAMES );
+    m = avmsg_new( AVM_AUDIO_OPEN );
+    snprintf( name, sizeof(name), "%s/piped.flac", tdir );
+    m->name = strdup( name ); m->rate = 44100; m->channels = 2; m->format = AVF_FLAC;
+    av_post( m );
+    post_sine( 44100, 2, 4410, 10 );
+    av_post( avmsg_new( AVM_AUDIO_CLOSE ) );
+    check( av_flush( 20000 ), "flush after the FLAC capture (ffmpeg ends)" );
+    size_t len = 0;
+    uint8_t* d = slurp( name, &len );
+    check( d != 0 && len > 1000 && memcmp( d, "fLaC", 4 ) == 0, "ffmpeg wrote a FLAC file" );
+    free( d );
+    check( av_count( AVC_AUDIOFRAMES ) - before == 44100, "1 s of stereo frames went through the pipe" );
+    check( strstr( lastreport, "piped.flac" ) != 0 && strstr( lastreport, "saved" ) != 0, "the report says it is saved" );
+    // an ffmpeg that fails (a folder that does not exist): reported, the program goes on (no SIGPIPE)
+    uint64_t errs = av_count( AVC_ERRORS );
+    m = avmsg_new( AVM_AUDIO_OPEN );
+    snprintf( name, sizeof(name), "%s/no/such/folder/x.flac", tdir );
+    m->name = strdup( name ); m->rate = 44100; m->channels = 2; m->format = AVF_FLAC;
+    av_post( m );
+    post_sine( 44100, 2, 4410, 40 );
+    av_post( avmsg_new( AVM_AUDIO_CLOSE ) );
+    check( av_flush( 20000 ), "flush after a failing ffmpeg" );
+    check( av_count( AVC_ERRORS ) == errs + 1, "the failed capture is counted as an error" );
+}
+
+static void test_avcap( void ) {
+    const char* err = 0;
+    char used[1200], name[700];
+    avcap_set_audio_source( 0, 0, 0 );
+    check( !avcap_audio_begin( 0, 0, 0, &err ) && err != 0 && strcmp( err, "No audio device" ) == 0, "no audio device: no capture" );
+    check( !avcap_set_audio_format( "xyz", &err ) && avcap_audio_format() == AVF_WAV, "an unknown format is refused" );
+    avcap_set_audio_source( 8000, 2, 512 );
+    snprintf( name, sizeof(name), "%s/cap", tdir );
+    check( avcap_audio_begin( name, used, sizeof(used), &err ), "begin a capture" );
+    check( strstr( used, "/cap.wav" ) != 0 && used[0] == '/', "a name without an extension gets .wav, and an absolute path" );
+    check( avcap_audio_active(), "the capture is on" );
+    check( !avcap_audio_begin( name, 0, 0, &err ) && strcmp( err, "An audio capture is running" ) == 0, "a second one is refused" );
+    float blk[3000 * 2];
+    for ( int i=0; i < 3000 * 2; ++i ) blk[i] = ( i & 1 ) ? -0.25f : 0.25f;
+    for ( int b=0; b < 4; ++b ) avcap_audio_feed( blk, 3000 );      // (blocks bigger than a pooled buffer of 512 frames are split)
+    check( avcap_audio_end(), "end the capture" );
+    check( !avcap_audio_end(), "ending again: none is running" );
+    avcap_audio_feed( blk, 100 );                                    // (off: ignored)
+    check( av_flush( 3000 ), "flush after avcap" );
+    check( fsize( used ) == WAV_HEADER + 12000 * 4, "12000 frames in cap.wav" );
+    check( avcap_audio_lost() == 0, "nothing lost" );
+    // the extension decides the format; WAV here so that no ffmpeg is needed
+    snprintf( name, sizeof(name), "%s/cap2.WAV", tdir );
+    check( avcap_set_audio_format( "mp3", &err ) && avcap_audio_format() == AVF_MP3, "AUDIO FORMAT mp3" );
+    check( avcap_audio_begin( name, used, sizeof(used), &err ) && strstr( used, "cap2.WAV" ) != 0, "a name with a format's extension keeps it" );
+    avcap_audio_feed( blk, 1000 );
+    avcap_audio_end();
+    av_flush( 3000 );
+    check( fsize( used ) == WAV_HEADER + 4000, "... and is written in that format (WAV)" );
+    avcap_set_audio_format( "wav", &err );
+    avcap_set_audio_source( 0, 0, 0 );
+}
+
 static void cleanup( void ) {
     DIR* d = opendir( tdir );
     if ( d != 0 ) {
@@ -340,6 +498,12 @@ int main( void ) {
     test_bmp24();
     test_thread();
     test_shooters();
+    test_pool();
+    test_formats();
+    av_set_report( report, 0 );
+    test_ffmpeg();
+    test_avcap();
+    av_shutdown();
     cleanup();
     printf( "avtest1: %d checks, %d failure(s)\n", total, failures );
     return failures;
