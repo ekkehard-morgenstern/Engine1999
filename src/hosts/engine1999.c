@@ -32,6 +32,7 @@
 #include "sdlmain.h"
 #include "sdlscreen.h"
 #include "sdlscript.h"
+#include "fixclock.h"
 #include "sdlevent.h"
 #include "sdlaudio.h"
 #include "fulledit.h"
@@ -2410,7 +2411,7 @@ static void usage( FILE* out, const char* prog ) {
     basdbg_usage( out );
     fprintf( out, "\nSecurity (what a running program may do; see the manual):\n  %-20s %s\n  %-20s %s\n", "--allow=list", "let programs use these powers without asking: read, write (outside their folder), shell, net, or all",
         "--deny=list", "refuse these powers without asking (the same words)" );
-    fprintf( out, "\nTesting:\n  %-20s %s\n", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
+    fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
     fprintf( out, "\nOther:\n  %-20s %s\n  %-20s %s\n", "--version", "show the version", "-h, --help", "show this text" );
 }
 
@@ -2433,6 +2434,20 @@ static bool parse_args( int argc, char** argv, bool* phelp ) {
                 fprintf( stderr, "%s: %s\n", argv[0], err );
                 return false;
             }
+            continue;
+        }
+        if ( strcmp( arg, "--fixedstep" ) == 0 || strncmp( arg, "--fixedstep=", 12U ) == 0 ) {      // (fixclock.h; not for built executables, like --script)
+            int hz = 60;
+            if ( arg[11] == '=' ) {
+                char* e = 0;
+                long v = strtol( arg + 12, &e, 10 );
+                if ( e == arg + 12 || *e != '\0' || v < 1 || v > 1000 ) {
+                    fprintf( stderr, "%s: --fixedstep=HZ takes 1 .. 1000\n", argv[0] );
+                    return false;
+                }
+                hz = (int) v;
+            }
+            fixclock_enable( hz );
             continue;
         }
         if ( strncmp( arg, "--script=", 9U ) == 0 ) {        // (scripted input, sdlscript.h; not for built executables: run_embedded() has no such option)

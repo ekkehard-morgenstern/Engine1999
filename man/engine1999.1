@@ -67,6 +67,24 @@ See
 in
 .BR engine1999\-basic (7).
 .TP
+.BR \-\-fixedstep [= hz ]
+Run on a fixed step clock (for tests, with
+.BR \-\-script ):
+time is the number of screen frames divided by
+.I hz
+(1 to 1000, default 60), not the wall clock.
+.BR TIMER ", " TI ", " AFTER ", " EVERY ", " WAIT " and " FRAME
+count it, and the clock advances only when the program waits for it (a
+.B WAIT
+or
+.BR FRAME ),
+so the same program with the same input gives the same numbers and pictures every time, and the frames run as fast as the program allows.
+A program that does not wait for 1 s (a long computation) makes the clock run free until it waits again (a warning is printed once).
+.B RANDOMIZE
+without a seed uses the fixed clock. Sound, the capture time stamps and the mouse pointer's timer stay on the wall clock. Programs made with
+.B BUILD
+never take this option.
+.TP
 .BI \-\-script= file
 Feed a script of timed events to the window, as if somebody operated it (for tests): typed text, keys such as
 .BR RETURN ", " F5 " or " ctrl+c ,

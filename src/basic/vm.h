@@ -401,6 +401,7 @@ typedef struct _vm_t {
     char*           reqlabel;       // CHAIN: the label to start at ("" = none); owned by the VM
     bool            reqmerge;       // CHAIN: merge the file instead of replacing the program
     struct timespec started;        // for the system timer TI
+    uint64_t startfix;              // the same on the fixed step clock (fixclock.h)
 } vm_t;
 
 void init_vm( vm_t* vm, codegen_t* cgen, varmem_t* vmem );

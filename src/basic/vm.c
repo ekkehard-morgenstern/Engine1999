@@ -39,6 +39,7 @@
 #include "mml.h"
 #include "joy.h"
 #include "noise.h"
+#include "fixclock.h"
 #include "instset.h"
 
 // -- helpers ---------------------------------------------------------------
@@ -155,6 +156,7 @@ void init_vm( vm_t* vm, codegen_t* cgen, varmem_t* vmem ) {
     vm->trace    = false;
     vm->ram      = 0;
     clock_gettime( CLOCK_MONOTONIC, &vm->started );
+    vm->startfix = fixclock_on() ? fixclock_ns() : 0;
 }
 
 static void vm_clear_stacks( vm_t* vm ) {
@@ -2667,7 +2669,11 @@ static bool vm_randomize( vm_t* vm, bool hasseed ) {
     } else {
         struct timespec ts;
         clock_gettime( CLOCK_MONOTONIC, &ts );
-        vm_seed_rnd( vm, (uint64_t) ts.tv_nsec ^ ( (uint64_t) ts.tv_sec << 30 ) ^ (uint64_t) time( 0 ) );
+        if ( fixclock_on() ) {                      // (the fixed step clock: RND is reproducible)
+            vm_seed_rnd( vm, fixclock_ns() ^ UINT64_C(0X5DEECE66D) );
+        } else {
+            vm_seed_rnd( vm, (uint64_t) ts.tv_nsec ^ ( (uint64_t) ts.tv_sec << 30 ) ^ (uint64_t) time( 0 ) );
+        }
     }
     return true;
 }
@@ -2931,6 +2937,16 @@ static bool vm_string_n( vm_t* vm, uint16_t kind ) {
     return ok;
 }
 
+// seconds since the VM was created: the wall clock, or the fixed step clock (fixclock.h)
+static double vm_elapsed( const vm_t* vm ) {
+    if ( fixclock_on() ) {
+        return (double)( fixclock_ns() - vm->startfix ) / 1e9;
+    }
+    struct timespec now;
+    clock_gettime( CLOCK_MONOTONIC, &now );
+    return (double)( now.tv_sec - vm->started.tv_sec ) + (double)( now.tv_nsec - vm->started.tv_nsec ) / 1e9;
+}
+
 // MATH ( x -- y ): INT FIX ABS SGN SQR SIN COS TAN ATN EXP LOG RND, PI ( -- pi )
 static bool vm_math( vm_t* vm, uint16_t kind ) {
     double x = 0.0, r = 0.0;
@@ -2938,9 +2954,7 @@ static bool vm_math( vm_t* vm, uint16_t kind ) {
         return vm_dpush_num( vm, 3.14159265358979323846 );
     }
     if ( kind == 27 ) {                     // TIMER: seconds since the VM was created (the clock behind TI, not cut to whole ticks)
-        struct timespec now;
-        clock_gettime( CLOCK_MONOTONIC, &now );
-        return vm_dpush_num( vm, (double)( now.tv_sec - vm->started.tv_sec ) + (double)( now.tv_nsec - vm->started.tv_nsec ) / 1e9 );
+        return vm_dpush_num( vm, vm_elapsed( vm ) );
     }
     if ( !vm_dpop_num( vm, &x ) ) {
         return false;
@@ -3246,6 +3260,9 @@ static bool vm_sfx_play( vm_t* vm ) {
 // -- AFTER, EVERY ----------------------------------------------------------------------
 
 static uint64_t vm_now_ns( void ) {
+    if ( fixclock_on() ) {
+        return fixclock_ns();
+    }
     struct timespec ts;
     clock_gettime( CLOCK_MONOTONIC, &ts );
     return (uint64_t) ts.tv_sec * UINT64_C(1000000000) + (uint64_t) ts.tv_nsec;
@@ -3795,7 +3812,7 @@ static bool vm_frame_count( vm_t* vm, uint64_t* pcount ) {
 }
 
 // FRAM ( n -- ): FRAME n waits until n more frames have begun
-static bool vm_frame( vm_t* vm, uint32_t inspc ) {
+static bool vm_frame_body( vm_t* vm, uint32_t inspc ) {
     double n = 0.0;
     if ( !vm_dpop_num( vm, &n ) ) {
         return false;
@@ -3807,6 +3824,7 @@ static bool vm_frame( vm_t* vm, uint32_t inspc ) {
     vm_frame_count( vm, &cnt );
     uint64_t target = cnt + (uint64_t) n;
     for (;;) {
+        uint64_t tk = fixclock_ticks();             // (read before the test: the fixed step clock's turn taking)
         vm_frame_count( vm, &cnt );
         if ( cnt >= target ) {
             return true;
@@ -3823,7 +3841,47 @@ static bool vm_frame( vm_t* vm, uint32_t inspc ) {
             vm->irqsafe = true;
             return true;
         }
-        struct timespec nap = { 0, 1000000L };      // (1 ms: the frame is 16.7 ms)
+        if ( fixclock_on() ) {
+            fixclock_park( tk );
+        }
+        struct timespec nap = { 0, fixclock_on() ? 200000L : 1000000L };      // (1 ms: the frame is 16.7 ms)
+        nanosleep( &nap, 0 );
+    }
+}
+
+static bool vm_frame( vm_t* vm, uint32_t inspc ) {
+    bool ok = vm_frame_body( vm, inspc );
+    if ( fixclock_on() ) {
+        fixclock_unpark();
+    }
+    return ok;
+}
+
+// WAIT on the fixed step clock: the time is the screen frames; the program says that it waits (fixclock.h)
+static bool vm_wait_fixed( vm_t* vm, uint32_t inspc, double ticks ) {
+    uint64_t end = fixclock_ns() + (uint64_t)( ticks * ( 1.0e9 / 60.0 ) + 0.5 );
+    for (;;) {
+        uint64_t tk = fixclock_ticks();
+        uint64_t now = fixclock_ns();
+        if ( now >= end ) {
+            fixclock_unpark();
+            return true;
+        }
+        if ( vm_interrupted( vm ) ) {
+            fixclock_unpark();
+            return vm_error( vm, "Break" );
+        }
+        if ( vm->numtimers > 0 && vm_irq_find( vm, now ) >= 0 ) {
+            fixclock_unpark();
+            if ( !vm_dpush_num( vm, (double)( end - now ) / ( 1.0e9 / 60.0 ) ) ) {
+                return false;
+            }
+            vm->pc = inspc;
+            vm->irqsafe = true;
+            return true;
+        }
+        fixclock_park( tk );
+        struct timespec nap = { 0, 200000L };
         nanosleep( &nap, 0 );
     }
 }
@@ -3836,6 +3894,9 @@ static bool vm_wait( vm_t* vm, uint32_t inspc ) {
     }
     if ( !( ticks >= 0.0 && ticks <= 216000.0 ) ) {
         return vm_error( vm, "Illegal argument" );
+    }
+    if ( fixclock_on() ) {
+        return vm_wait_fixed( vm, inspc, ticks );
     }
     struct timespec now, end;
     clock_gettime( CLOCK_MONOTONIC, &now );
@@ -4136,10 +4197,7 @@ static bool vm_system_function( vm_t* vm, uint16_t opcode ) {
     switch ( opcode ) {
         case INS_TI: {
             // the system timer counts 1/60 second ticks since the VM was created
-            struct timespec now;
-            clock_gettime( CLOCK_MONOTONIC, &now );
-            double secs = (double)( now.tv_sec - vm->started.tv_sec ) + (double)( now.tv_nsec - vm->started.tv_nsec ) / 1e9;
-            return vm_dpush_num( vm, floor( secs * 60.0 ) );
+            return vm_dpush_num( vm, floor( vm_elapsed( vm ) * 60.0 ) );
         }
         case INS_INKY: {
             int key = vm->keyback != 0 ? vm->keyback : vm->inkey ? vm->inkey( vm, vm->userdata ) : 0;

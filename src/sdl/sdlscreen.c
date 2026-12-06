@@ -27,6 +27,7 @@
 */
 
 #include "sdlscreen.h"
+#include "fixclock.h"
 #include "ansi.h"
 #include "sdllayer.h"
 #include "glload.h"
@@ -870,6 +871,8 @@ static int sdlscr_worker( void* arg ) {
             break;
         }
 
+        bool lockstep = fixclock_on() && fixclock_sync( sdlscr_inputwaiting );      // (--fixedstep: the program has finished its work for this tick, fixclock.h)
+
         ++sdlscr_framecnt;
         if ( sdlscr_framecnt <= 180 && sdlscr_framecnt % 10 == 1 ) {         // up to 3 seconds: ask again every 10 frames until the window has the focus
             sdlscr_tryraise( window );
@@ -1099,6 +1102,9 @@ static int sdlscr_worker( void* arg ) {
         }
         uint64_t tf3 = sdlscr_framedebug ? sdlutil_getnsec( &tfs ) : 0;     // after the layers were drawn (the GPU may still be working)
 
+        if ( fixclock_on() ) {
+            fixclock_tick();                    // (before the frame count: a program that sees the new frame sees the new time)
+        }
         __atomic_store_n( &sdlscr_vblankcnt, sdlscr_vblankcnt + 1U, __ATOMIC_RELEASE );     // (after the layers were converted and drawn: see the comment at the declaration)
         sdlev_raise( SDLEV_VBLANK );
         SDL_RenderPresent( renderer );
@@ -1111,7 +1117,9 @@ static int sdlscr_worker( void* arg ) {
         sdlutil_projecttime( FRAME_NSEC, &lts, &lts );
         struct timespec ts;
         uint64_t now = sdlutil_getnsec( &ts );
-        if ( now < lastTick ) {
+        if ( lockstep ) {
+            lastTick = now; lts = ts;           // (the frames of a fixed step run as fast as the program lets them: no pacing)
+        } else if ( now < lastTick ) {
             sdlutil_nanosleep( 0, &lts );
         } else if ( now - lastTick > FRAME_NSEC ) {
             // more than a frame late (slow machine, suspended, clock set): don't try to catch up

@@ -90,4 +90,32 @@ wait $ENGPID; st=$?
 ENGPID=""
 [ $st = 3 ] || fail "a time-out ended with status $st, expected 3"
 grep -q 'timeout.scr:1: waittext: time-out' "$T/to.out" || fail "the time-out was not reported: $(head -c 300 "$T/to.out")"
+# the fixed step clock (--fixedstep, item 100): WAIT, FRAME, AFTER and TIMER count screen frames, so two runs give exactly the same numbers
+for n in 1 2; do
+cat > "$T/fix$n.scr" <<EOS
+waittext "Ready." 20000
+typedelay 2
+typeln "10 T0=TIMER"
+typeln "20 FOR I=1 TO 5 : WAIT 6 : PRINT I; INT((TIMER-T0)*1000+0.5) : NEXT"
+typeln "30 FRAME 3 : PRINT \\"F\\"; INT((TIMER-T0)*1000+0.5)"
+typeln "40 AFTER 30 GOSUB 100"
+typeln "50 WAIT 60"
+typeln "60 PRINT \\"END\\"; INT((TIMER-T0)*1000+0.5) : END"
+typeln "100 PRINT \\"FIRED\\"; INT((TIMER-T0)*1000+0.5) : RETURN"
+typeln "RUN"
+waittext "END1" 20000
+waitprompt
+dumptext $T/fix$n.txt
+quit 0
+EOS
+DISPLAY=":$N" timeout 100 "$ENG" --fixedstep --script="$T/fix$n.scr" > "$T/fix$n.out" 2>&1 &
+ENGPID=$!
+wait $ENGPID; st=$?
+ENGPID=""
+[ $st = 0 ] || fail "the fixed step run $n ended with status $st: $(head -c 300 "$T/fix$n.out")"
+done
+cmp -s "$T/fix1.txt" "$T/fix2.txt" || fail "two fixed step runs gave different screens"
+for want in 5500 F550 FIRED1050 END1550; do
+    grep -q "^$want\$" "$T/fix1.txt" || fail "the fixed step run lacks $want: $(sed -n 9,30p "$T/fix1.txt")"
+done
 echo "scripttest: ok"
