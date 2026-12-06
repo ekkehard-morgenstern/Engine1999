@@ -104,6 +104,26 @@ typedef struct _vstr_t {
     size_t      len;
 } vstr_t;
 
+// DIM a(ASSOC): an associative array. The keys are strings (binary safe, case sensitive); the entries are in a hash table of chains that doubles when it holds
+// more entries than buckets, so an access takes about the same time however many entries there are.
+typedef struct _assoc_entry_t {
+    struct _assoc_entry_t*  next;       // next entry in the bucket
+    uint32_t                hash;
+    uint32_t                keylen;
+    union {
+        double              dbl;
+        int16_t             intval;
+        vstr_t              str;
+    } v;
+    char                    key[1];     // keylen bytes (and a zero byte), allocated with the entry
+} assoc_entry_t;
+
+typedef struct _assoc_t {
+    assoc_entry_t**         buckets;
+    size_t                  numbuckets; // a power of 2
+    size_t                  count;
+} assoc_t;
+
 typedef struct _var_t {
     struct _var_t*  hashnext;   // next variable in the hash bucket
     uint16_t        num;        // the variable number
@@ -123,6 +143,7 @@ typedef struct _var_t {
     size_t          capelems;       // elements allocated (>= numelems; the rest is zero / empty: a dynamic array grows into it)
     uint16_t        aliassrc;       // array parameter: the number + 1 of the array whose elements it uses
     uint32_t        aliasrefs;      // the array parameters that use this array's elements now (it cannot be moved meanwhile)
+    assoc_t*        assoc;          // DIM a(ASSOC): the entries (NULL in any other array); an array parameter shares it
     bool            dynamic;        // DIM a(DYNAMIC): one dimension, grows when an element beyond the used ones is written
     union {
         double*     dbls;
@@ -175,6 +196,13 @@ bool vmem_set_lbound( varmem_t* vmem, uint16_t varoffs, int32_t lbound );
 const char* vmem_redim( varmem_t* vmem, uint16_t varoffs, uint8_t numdims, const uint32_t* dims );
 // whether a write beyond the end of a dynamic array makes it grow (default yes; ENGINE1999_NOAUTOEXPAND=1 or --no-autoexpand: no)
 void vmem_set_autoexpand( bool on );
+// DIM a(ASSOC): an empty associative array (keys are strings). A subscript of the wrong kind, an undefined key on reading and REDIM are errors; the text of
+// the error is in vmem->errtext when these return false.
+bool vmem_create_assoc( varmem_t* vmem, uint8_t vartype, const char* name, uint16_t* poutoffs );
+bool vmem_assoc_get( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, const char* key, size_t keylen, varvalue_t* pvalue );
+bool vmem_assoc_set( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, const char* key, size_t keylen, const varvalue_t* pvalue );
+// CLEAR a, b$, c(): one variable gets 0 / "", an array is emptied (an associative one loses all its entries)
+bool vmem_clear_var( varmem_t* vmem, uint16_t varoffs );
 bool vmem_delete_var( varmem_t* vmem, uint16_t varoffs );
 // CLEAR: sets all numeric variables to 0, all strings to "" and empties all arrays (they keep their dimensions);
 // labels, functions and the hidden compiler variables (names starting with '@') are left alone
@@ -196,6 +224,7 @@ typedef struct _vmem_arraystate_t {
     bool        aliased;
     bool        dynamic;
     uint16_t    aliassrc;
+    assoc_t*    assoc;
 } vmem_arraystate_t;
 
 // dst becomes the same array as src (an array parameter: no copy, both names see the same elements); the old state of dst is saved

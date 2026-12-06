@@ -13,7 +13,10 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **2026-12-06 — `LOAD` and `OPTION BASE`** (owner: "LOAD also clears OPTION BASE. Otherwise, if a programmer naively types LOAD and RUN after running a program that uses it, might get unexpected results"): checked, and it already does: `LOAD` in direct mode resets the runtime (`repl_reset_runtime()`, which sets `varmem_t.defbase` to 0), and so does `RUN`, `NEW` and a `LOAD` / `CHAIN` from a program, so no code change was needed. What stays: after a program ran, the base is still set in direct mode (`DIM B(2)` typed then uses it) and `CLEAR` leaves it alone. New case in `repltest1` (464): "LOAD resets OPTION BASE (the next RUN does too)"; sentence added to `docs/basic-language.md`.
+### Associative arrays and `CLEAR` with a list (2026-12-07)
+- `vars.[ch]` (`assoc_t`, hash table, `vmem_assoc_get/set`, `vmem_clear_var`, REDIM error), `vm.[ch]` (string subscripts, `CLR` with a variable, assoc errors for ABND / SORT etc.), `bascomp.c` / `nodetype.[ch]` (`NT_ARRAYKEY`, `CLEAR` list, `DIM A(ASSOC)`), `codegen.[ch]`, `cgenprog.c`, `instset.h`.
+- Tests: `vmtest1` +~19 cases (1718 pass), `contest1` +4 (the FOR EACH case was split: its handler looped forever and wrote a 3 GiB file, which filled the disk), `repltest1` 464.
+- Docs: `docs/basic-language.md`, `data/bascomp.ebnf`, man page, roadmap (item 26, done 26b), `SESSION.md`; `CLAUDE.md`: new rule, no `/tmp`, use `tmp/` with tracking and 7-day cleanup.
 
 ## Log
 
@@ -3078,3 +3081,8 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
   - **Tests:** `vmtest1` +29 (1702), `contest1` +3, `repltest1` changed case. valgrind (`--leak-check=full`) clean on three test programs with strings, `REDIM`, `LOCAL` and parameters.
   - **Docs:** `docs/basic-language.md` (section "Dynamic arrays, `REDIM`, `OPTION BASE`, `LBOUND`"), `data/bascomp.ebnf` + `make grammar`, both man pages, `docs/vm-instructions.md` (`make vmref`), roadmap, `SESSION.md`.
   - **Decisions to revisit:** `REDIM A(n)` makes `n` elements like `DIM A(n)` (not `n+1`); dynamic arrays have one dimension; REDIM of a dynamic array can shrink it; the per-array `OPTION BASE a(), n` acts at run time; `ASSOC` is still "Feature not supported yet".
+
+### 45b16be — 2026-12-06 23:26:01 +0100 — "Dynamic arrays, implemented by Claude Code"
+3 files changed, 15 insertions(+), 9 deletions(-)
+
+- **2026-12-06 — `LOAD` and `OPTION BASE`** (owner: "LOAD also clears OPTION BASE. Otherwise, if a programmer naively types LOAD and RUN after running a program that uses it, might get unexpected results"): checked, and it already does: `LOAD` in direct mode resets the runtime (`repl_reset_runtime()`, which sets `varmem_t.defbase` to 0), and so does `RUN`, `NEW` and a `LOAD` / `CHAIN` from a program, so no code change was needed. What stays: after a program ran, the base is still set in direct mode (`DIM B(2)` typed then uses it) and `CLEAR` leaves it alone. New case in `repltest1` (464): "LOAD resets OPTION BASE (the next RUN does too)"; sentence added to `docs/basic-language.md`.

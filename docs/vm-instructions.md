@@ -142,7 +142,7 @@ The first group (0x01x, 0x02x) is arithmetic, logic and comparison; 0x1xx are th
 | 0x13A | `RUNP` | `( s n -- )` | C=0 P=0 | run program |
 | 0x13B | `LIST` | `( s1 n1 s2 n2 -- )` | C=0 P=0 | list program |
 | 0x13C | `NEW` | `( -- )` | C=0 P=0 | new program |
-| 0x13D | `CLR` | `( -- )` | C=0 P=0 | clear variables |
+| 0x13D | `CLR` | `( -- )` | C=0 P=1 | clear variables |
 | 0x13E | `DELE` | `( s1 n1 s2 n2 -- )` | C=0 P=0 | delete program lines |
 | 0x13F | `RENM` | `( s1 n1 s2 n2 step -- )` | C=0 P=0 | renumber program lines |
 | 0x140 | `EDIT` | `( s n -- )` | C=0 P=0 | edit a program line |
@@ -238,6 +238,14 @@ The first group (0x01x, 0x02x) is arithmetic, logic and comparison; 0x1xx are th
 ## Details of the extended instructions
 
 The text of the specification, instruction by instruction (only those that have more to say than the table).
+
+### `RNAE` (0x104)
+
+```
+  (RNAE, RIAE, RSAE, WNAE, WIAE, WSAE and SLFT / SRGT / SMID on an element:) ndim is the number of subscripts, or -1 and a string below it: the subscript of an associative
+  array (DIM a(ASSOC)), ( key -1 -- ). A string subscript of another array and a numeric one of an associative array are "Type mismatch"; reading a key that has
+  no entry is "Undefined index"; writing creates or overwrites the entry.
+```
 
 ### `CALF` (0x112)
 
@@ -366,6 +374,8 @@ n < 0, start < 1 or start > LEN(var) are errors.
 ### `CLR` (0x13D)
 
 ```
+  Without the parameter: all variables (numbers 0, strings "", arrays emptied; labels, functions and hidden variables stay). With the parameter (CLEAR a, b$, c()):
+  only the variable with that number: a number 0, a string "", an array emptied (a dynamic array has no used elements then, an associative one no entries).
   Numeric variables become 0, strings "", arrays are emptied (they keep their dimensions);
   labels, functions and the compiler's hidden variables are kept.
 ```

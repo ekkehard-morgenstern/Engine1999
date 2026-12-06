@@ -1387,6 +1387,10 @@ bool cgen_gen_clr( codegen_t* cgen ) {
     return cgen_gen_ins12( cgen, INS_CLR, false, false, UINT16_C(0) );
 }
 
+bool cgen_gen_clr1( codegen_t* cgen, uint16_t varoffs ) {
+    return cgen_gen_ins12( cgen, INS_CLR, false, true, varoffs );
+}
+
 bool cgen_gen_dele( codegen_t* cgen ) {
     return cgen_gen_ins12( cgen, INS_DELE, false, false, UINT16_C(0) );
 }
@@ -1578,6 +1582,14 @@ static bool from_arraysub_cb( void* param, node_t* node ) {
 
 static bool gen_from_arraysub( codegen_t* cgen, compiler_t* comp, node_t* node ) {
     cbdata_t cbdata = { cgen, comp, node, UINT16_C(0) };
+    if ( node->numbranches == 1U && node->branches[0] != NODE_NONE && node->branches[0]->type == NT_ARRAYKEY ) {
+        // a string subscript (an associative array): the key, then -1 instead of the number of subscripts
+        node_t* key = node->branches[0];
+        if ( key->numbranches != 1U || !cgen_from_strexpr( cgen, comp, key->branches[0] ) ) {
+            return key->numbranches == 1U ? false : cgen_unexpected_node( comp );
+        }
+        return cgen_gen_phim( cgen, -1 ) || cgen_out_of_code_memory( comp );
+    }
     // output code for index expressions
     if ( !comp_node_iter_branches( comp, node, &cbdata, from_arraysub_cb ) ) {
         comp_error( comp, "Internal error (failed to generate code for array subscripts)" );

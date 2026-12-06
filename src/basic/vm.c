@@ -59,6 +59,8 @@ static void vm_chanstate_default( vm_chanstate_t* st ) {
 void init_vm( vm_t* vm, codegen_t* cgen, varmem_t* vmem ) {
     vm->cgen     = cgen;
     vm->vmem     = vmem;
+    vm->subkey   = 0;
+    vm->subkeylen = 0;
     vm->fuse     = 0;
     vm->fusesize = 0;
     vm->fusing   = false;
@@ -252,6 +254,9 @@ void vm_clear_request( vm_t* vm ) {
 
 void cleanup_vm( vm_t* vm ) {
     vm_discard_stop( vm );
+    free( vm->subkey );
+    vm->subkey = 0;
+    vm->subkeylen = 0;
     free( vm->fuse );
     vm->fuse = 0;
     vm->fusesize = 0;
@@ -788,11 +793,16 @@ static bool vm_format_function( vm_t* vm, uint16_t isstr ) {
 
 // -- variables -------------------------------------------------------------
 
+// the number of subscripts that stands for "a string subscript" (the key is in vm->subkey)
+#define VM_KEYSUB   UINT8_C(0XFF)
+
 // reads a regular variable or an array element into a value (a string is copied to the heap)
 static bool vm_get_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx, vmval_t* pval ) {
     varvalue_t value;
-    if ( !vmem_get_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
-        return vm_error( vm, numdims ? "Subscript out of range" : "Undefined variable" );
+    bool got = numdims == VM_KEYSUB ? vmem_assoc_get( vm->vmem, varoffs, vartype, vm->subkey ? vm->subkey : "", vm->subkeylen, &value ) :
+               vmem_get_var( vm->vmem, varoffs, vartype, numdims, diminx, &value );
+    if ( !got ) {
+        return vm_error( vm, vm->vmem->errtext ? vm->vmem->errtext : numdims ? "Subscript out of range" : "Undefined variable" );
     }
     pval->isstr = false;
     switch ( vartype & VARTYPEM_BASE ) {
@@ -845,7 +855,8 @@ static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t n
             }
             value.strptr = val.str;     // the variable makes its own copy
             value.strlen = len;
-            if ( !vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
+            if ( !( numdims == VM_KEYSUB ? vmem_assoc_set( vm->vmem, varoffs, vartype, vm->subkey ? vm->subkey : "", vm->subkeylen, &value ) :
+                    vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) ) {
                 free( val.str );
                 return vm_error( vm, vm->vmem->errtext ? vm->vmem->errtext : numdims ? "Subscript out of range" : "Undefined variable" );
             }
@@ -855,7 +866,8 @@ static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t n
         default:
             return vm_error( vm, "Unsupported variable type" );
     }
-    if ( !vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
+    if ( !( numdims == VM_KEYSUB ? vmem_assoc_set( vm->vmem, varoffs, vartype, vm->subkey ? vm->subkey : "", vm->subkeylen, &value ) :
+            vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) ) {
         return vm_error( vm, vm->vmem->errtext ? vm->vmem->errtext : numdims ? "Subscript out of range" : "Undefined variable" );
     }
     return true;
@@ -906,6 +918,17 @@ static bool vm_pop_subscripts( vm_t* vm, uint8_t* pnumdims, int32_t diminx[MAXDI
     if ( !vm_dpop_num( vm, &num ) ) {
         return false;
     }
+    if ( num == -1.0 ) {            // a string subscript: the key is below the count
+        char* key = 0; size_t keylen = 0;
+        if ( !vm_dpop_bstr( vm, &key, &keylen ) ) {
+            return false;
+        }
+        free( vm->subkey );
+        vm->subkey = key;
+        vm->subkeylen = keylen;
+        *pnumdims = VM_KEYSUB;
+        return true;
+    }
     if ( !( num >= 0.0 && num <= (double) MAXDIM ) ) {
         return vm_error( vm, "Bad number of subscripts" );
     }
@@ -928,6 +951,9 @@ static bool vm_array_flat( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
     var_t* var = vmem_var( vm->vmem, varoffs );
     if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
         return vm_error( vm, "Not an array" );
+    }
+    if ( var->assoc ) {
+        return vm_error( vm, "Not supported for an associative array" );
     }
     if ( opcode == INS_ACNT ) {
         return vm_dpush_num( vm, (double) var->numelems );
@@ -996,6 +1022,9 @@ static bool vm_array_bound_sort( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
     var_t* var = vmem_var( vm->vmem, varoffs );
     if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
         return vm_error( vm, "Not an array" );
+    }
+    if ( var->assoc ) {
+        return vm_error( vm, "Not supported for an associative array" );
     }
     if ( opcode == INS_ABAS ) {     // ABAS ( l -- ): the lower bound of every dimension
         double l;
@@ -5517,6 +5546,9 @@ static bool vm_step( vm_t* vm ) {
         case INS_DELE: return vm_edit_program( vm, false );
         case INS_RENM: return vm_edit_program( vm, true );
         case INS_CLR:
+            if ( hasp ) {       // CLEAR a, b$, c(): one variable
+                return vmem_clear_var( vm->vmem, param16 ) || vm_error( vm, "Illegal argument" );
+            }
             vmem_clear_vars( vm->vmem );
             return true;
         case INS_SLFT: case INS_SRGT: case INS_SMID:

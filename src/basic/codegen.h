@@ -428,6 +428,7 @@ bool cgen_gen_errr( codegen_t* cgen );
 bool cgen_gen_list( codegen_t* cgen );
 bool cgen_gen_new( codegen_t* cgen );
 bool cgen_gen_clr( codegen_t* cgen );
+bool cgen_gen_clr1( codegen_t* cgen, uint16_t varoffs );   // CLR with a variable: CLEAR a, b$, c()
 bool cgen_gen_dele( codegen_t* cgen );
 bool cgen_gen_renm( codegen_t* cgen );
 bool cgen_gen_pchn( codegen_t* cgen );

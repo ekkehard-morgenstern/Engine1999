@@ -151,6 +151,7 @@ const char* nodename( uint8_t nodetype ) {
         case NT_TOOLSTMT:               return "NT_TOOLSTMT";
         case NT_SORTSTMT:               return "NT_SORTSTMT";
         case NT_REDIMSTMT:              return "NT_REDIMSTMT";
+        case NT_ARRAYKEY:               return "NT_ARRAYKEY";
         case NT_OPTIONSTMT:             return "NT_OPTIONSTMT";
         case NT_WRITEFILESTMT:          return "NT_WRITEFILESTMT";
         case NT_LIBRARYSTMT:            return "NT_LIBRARYSTMT";

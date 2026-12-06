@@ -201,10 +201,10 @@ SOUND, PLAY, SFX, WAVE, TEMPO, PITCH, VOLUME, ENVELOPE, VIBRATO, TREMOLO, INSTRU
 GFX, TXT, TILE, SPRITE and DESIGN, with their own sub\-words (layers, palettes, drawing, tiles, sprites with collisions and sprite groups, BMP picture files for layers, sprites, tiles and palettes (LOAD, SAVE, PALLOAD, PALSAVE), text areas, and for tests TXT DUMP and GFX DUMP, which write the text screen as UTF\-8 text and the layers, palettes and sprites as JSON), and ON COLLISION. A program has the sprites 0 to 247; 248 to 255 belong to the engine (the mouse pointer is 255) and give "Illegal argument".
 .TP
 .B Program commands
-LIST, LOAD (OLD), SAVE, RUN, NEW, CLEAR, DELETE, RENUM (RENUMBER), MERGE, CHAIN, AUTO, EDIT, EDIT WINDOW, MONITOR, STOP, CONT, TRACE, BUILD, BYE, QUIT
+LIST, LOAD (OLD), SAVE, RUN, NEW, CLEAR (CLEAR a, b$, c() clears only the listed variables), DELETE, RENUM (RENUMBER), MERGE, CHAIN, AUTO, EDIT, EDIT WINDOW, MONITOR, STOP, CONT, TRACE, BUILD, BYE, QUIT
 .TP
 .B Other
-DIM (also DIM A(DYNAMIC)), REDIM a(n, ...) (the size of a dynamic array, or new sizes for a static one, whose elements are kept where they fit), OPTION BASE n (the lowest subscript of the arrays declared from then on; n is an integer constant, 0 by default) and OPTION BASE a(), n (one array, when the statement runs), ERASE, SORT, WRITEFILE, RANDOMIZE, DEG, RAD, GRAD, POKE, SYMBOL
+DIM (also DIM A(DYNAMIC); DIM A(ASSOC) makes an associative array: string subscript, a write creates the entry, reading a missing key is the error "Undefined index"), REDIM a(n, ...) (the size of a dynamic array, or new sizes for a static one, whose elements are kept where they fit), OPTION BASE n (the lowest subscript of the arrays declared from then on; n is an integer constant, 0 by default) and OPTION BASE a(), n (one array, when the statement runs), ERASE, SORT, WRITEFILE, RANDOMIZE, DEG, RAD, GRAD, POKE, SYMBOL
 .SH FUNCTIONS
 .TP
 .B Numbers

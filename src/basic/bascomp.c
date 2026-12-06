@@ -356,10 +356,14 @@ bool comp_eat_arrayindex( compiler_t* comp, node_t** pnode ) {
     if ( comp_eat_numexlist( comp, pnode ) && *pnode != NODE_NONE ) {
         return true;
     }
-    if ( comp_eat_strexpr( comp, pnode ) && *pnode != NODE_NONE ) {
-        // a string in parentheses behind a name: not a function the Engine has (roadmap item 113), and arrays have no string subscripts yet
-        comp_error( comp, "Unknown function or array with a string subscript" );
-        return false;
+    node_t* key = NODE_NONE;
+    if ( comp_eat_strexpr( comp, &key ) && key != NODE_NONE ) {
+        // a string in parentheses behind a name: the key of an associative array (a name that is no such array: comp_eat_varref() says so)
+        if ( !comp_create_node( comp, pnode, NT_ARRAYKEY, UINT8_C(1), UINT16_C(0), 0, key ) || *pnode == NODE_NONE ) {
+            out_of_memory( comp );
+            return false;
+        }
+        return true;
     }
     return false;
 }
@@ -587,22 +591,23 @@ bool comp_eat_arraydecl( compiler_t* comp, node_t** pnode ) {
 
     uint16_t datalen = declnode->datalen;
     bool dynamic = false;
+    bool assoc = datalen == UINT16_C(1) && declnode->data[0] == TOK_ASSOC;
     if ( datalen <= UINT16_C(1) ) { // DYNAMIC or ASSOC
-        if ( datalen != UINT16_C(1) || declnode->data[0] != TOK_DYNAMIC ) {
-            comp_error( comp, "Feature not supported yet" );
+        if ( datalen != UINT16_C(1) ) {
+            comp_error( comp, "Internal error (array dimension declaration)" );
             return false;
         }
-        dynamic = true;
+        dynamic = declnode->data[0] == TOK_DYNAMIC;
     }
 
     const uint8_t* datap = declnode->data;
-    uint16_t numdims = dynamic ? UINT16_C(1) : datalen / UINT16_C(2);
+    uint16_t numdims = dynamic || assoc ? UINT16_C(1) : datalen / UINT16_C(2);
     if ( numdims > MAXDIM ) {
         comp_error( comp, "Internal error (unexpected number of dimensions)" );
         return false;
     }
     uint16_t dims[MAXDIM];
-    for ( uint16_t i=0; i < numdims && !dynamic; ++i ) {
+    for ( uint16_t i=0; i < numdims && !dynamic && !assoc; ++i ) {
         dims[i] = (uint16_t)( ( ( (uint16_t) datap[0] ) << UINT8_C(8) ) | datap[1] );
         datap += UINT16_C(2);
     }
@@ -634,7 +639,8 @@ bool comp_eat_arraydecl( compiler_t* comp, node_t** pnode ) {
     }
 
     uint16_t varoffs = VAROFFS_NONE;
-    bool ok = dynamic ? vmem_create_dynamic( &comp->rt->varmem, vartype, name, &varoffs ) :
+    bool ok = assoc ? vmem_create_assoc( &comp->rt->varmem, vartype, name, &varoffs ) :
+              dynamic ? vmem_create_dynamic( &comp->rt->varmem, vartype, name, &varoffs ) :
               vmem_create_var( &comp->rt->varmem, vartype, name, numdims, dims, UINT8_C(0), 0, &varoffs );
     if ( !ok || varoffs == VAROFFS_NONE ) {
         comp_error( comp, "Failed to create variable" );
@@ -860,6 +866,11 @@ NOSUB:      comp_error( comp, "Internal error (array subscript expected)" );
     // lookup or create variable
     uint16_t varoffs = VAROFFS_NONE;
     bool ok = vmem_lookup_var( &comp->rt->varmem, vartype, name, &varoffs );
+    if ( ( !ok || varoffs == VAROFFS_NONE ) && arrayindexnode != NODE_NONE && arrayindexnode->type == NT_ARRAYKEY ) {
+        // a string subscript of a name that is not an array (roadmap item 113): not a function the Engine has either
+        comp_error( comp, "Unknown function or array with a string subscript" );
+        return false;
+    }
     if ( !ok || varoffs == VAROFFS_NONE ) {
         // variable not found: create it
         if ( vartype & VARTYPEF_ARRAY ) {
@@ -4620,12 +4631,54 @@ bool comp_eat_waitstmt( compiler_t* comp, node_t** pnode ) {
 }
 
 bool comp_eat_clearstmt( compiler_t* comp, node_t** pnode ) {
-    // clear-stmt := TOK_CLEAR .
+    // clear-stmt := TOK_CLEAR [ clear-item { TOK_COMMA clear-item } ] .       clear-item := any-base-var-ref [ TOK_LPAREN TOK_RPAREN ] .
     if ( comp->currtok != TOK_CLEAR || !comp_fetchtok( comp ) ) {
         return false;
     }
-    // NT_CLEARSTMT    CLEAR statement (no data, no branches)
-    if ( !comp_create_node( comp, pnode, NT_CLEARSTMT, UINT8_C(0), UINT16_C(0), 0 ) || *pnode == NODE_NONE ) {
+    // NT_CLEARSTMT    CLEAR statement (no branches; data: 3 bytes for each variable of the list - the type and the variable number - or none: everything)
+    uint8_t items[ 3U * 64U ]; uint16_t n = 0;
+    while ( comp->currtok == TOK_NUMIDENT || comp->currtok == TOK_STRIDENT || comp->currtok == TOK_INTIDENT ) {
+        node_t* varnode = NODE_NONE;
+        if ( !comp_eat_anybasevarref( comp, &varnode ) || varnode == NODE_NONE ) {
+            return false;
+        }
+        bool isarray = false;
+        if ( comp->currtok == TOK_LPAREN ) {
+            if ( !comp_fetchtok( comp ) || comp->currtok != TOK_RPAREN || !comp_fetchtok( comp ) ) {
+                comp_error( comp, "Closing parenthesis ')' expected" );
+                return false;
+            }
+            isarray = true;
+        }
+        if ( ( varnode->type != NT_NUMBASEVARREF && varnode->type != NT_STRBASEVARREF ) || varnode->datalen < UINT16_C(2) ) {
+            comp_error( comp, "Internal error (base variable reference expected)" );
+            return false;
+        }
+        uint8_t vartype = ( isarray ? VARTYPEF_ARRAY : UINT8_C(0) ) | ( varnode->data[0] & VARTYPEM_BASE );
+        uint16_t varoffs = VAROFFS_NONE;
+        if ( !vmem_lookup_var( &comp->rt->varmem, vartype, comp_node_name( comp, varnode, 1U ), &varoffs ) || varoffs == VAROFFS_NONE ) {
+            if ( isarray ) {
+                comp_error( comp, "Undefined variable" );
+                return false;
+            }
+        } else if ( n < 64U ) {         // (a variable that does not exist has nothing to clear)
+            items[ n * 3U ] = vartype;
+            items[ n * 3U + 1U ] = (uint8_t)( varoffs >> UINT8_C(8) );
+            items[ n * 3U + 2U ] = (uint8_t) varoffs;
+            ++n;
+        } else {
+            comp_error( comp, "Too many variables" );
+            return false;
+        }
+        if ( comp->currtok != TOK_COMMA ) {
+            break;
+        }
+        if ( !comp_fetchtok( comp ) ) {
+            return false;
+        }
+    }
+    uint16_t datalen = (uint16_t)( n * 3U );
+    if ( !comp_create_node( comp, pnode, NT_CLEARSTMT, UINT8_C(0), datalen, items ) || *pnode == NODE_NONE ) {
         out_of_memory( comp );
         return false;
     }

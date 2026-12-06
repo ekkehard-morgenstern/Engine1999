@@ -44,7 +44,7 @@ the parts when items are done or added.
 | 20 | Conversion tools and an own image format (10) | Low | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) |
 | 23 | `TAB`/`TABMODE`, `DISPLAY(x)`, `BREAKPOINT` (2, 13) | Low | [Language](roadmap/language.md) |
 | 24 | `DO … LOOP`, `FOR EVER` (11) | Low | [Language](roadmap/language.md) |
-| 26 | `ASSOC` arrays, `RECORD`/`TYPE` (11) (`DYNAMIC`, `REDIM`, `OPTION BASE`, `LBOUND` done 2026-12-06) | Low | [Language](roadmap/language.md) |
+| 26 | `RECORD`/`TYPE` (11) (`DYNAMIC`, `REDIM`, `OPTION BASE`, `LBOUND` done 2026-12-06, `ASSOC` and `CLEAR` with a list 2026-12-07) | Low | [Language](roadmap/language.md) |
 | 27 | Sound extras (2b) | Low | [Sound and music](roadmap/sound.md) |
 | 28 | `tcp:` server side, `SEEK` as a function, byte-array records (8) | Low | [I/O, VM and limits](roadmap/io-and-vm.md) |
 | 29 | (`LIST #n` done 2026-11-08) `PRINT` comma zones on files, files kept open across `CHAIN` (1, 4, 8) | Low | [I/O, VM and limits](roadmap/io-and-vm.md) |

@@ -38,12 +38,17 @@ How to read it:
 num-ex-list := num-expr { "," num-expr } .
 str-ex-list := str-expr { "," str-expr } .
 expr-list   := expr { "," expr } .
+```
+
+> A string subscript addresses an element of an ASSOC array (a missing key is "Undefined index").
+
+```ebnf
 array-index := num-ex-list | str-expr .
 array-sub := "(" array-index ")" .
 ```
 
 > DIM A(DYNAMIC) makes an empty array of one dimension with room for 10 elements: a write beyond its used end makes it grow (doubling, or just enough; gaps are 0 / ""), a read beyond it is
-> "Subscript out of range". ASSOC is parsed but not supported ("Feature not supported yet"). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
+> "Subscript out of range". DIM A(ASSOC) makes an associative array (string subscript, entries created by writing, reading a missing key is a run time error). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
 
 ```ebnf
 array-dim-decl := num-ex-list | DYNAMIC | ASSOC .
@@ -493,12 +498,13 @@ list-stmt := LIST [ chan-spec [ "," ] ] [ goto-target ] [ "-" [ goto-target ] ] 
 ```
 
 > NEW deletes the program and all variables and returns to the host (READY prompt): the running program ends.
-> CLEAR empties the variables (numbers 0, strings "", arrays emptied but kept dimensioned) and the program goes on;
+> CLEAR empties the variables (numbers 0, strings "", arrays emptied but kept dimensioned) and the program goes on; CLEAR a, b$, c() clears only the listed ones (name() = the array);
 > labels and functions are not variables in this sense and stay.
 
 ```ebnf
 new-stmt := NEW .
-clear-stmt := CLEAR .
+clear-item := any-base-var-ref [ "(" ")" ] .
+clear-stmt := CLEAR [ clear-item { "," clear-item } ] .
 ```
 
 > DELETE removes the lines of a range (same syntax as LIST, but at least one end is required: use NEW to delete all).

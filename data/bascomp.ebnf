@@ -33,11 +33,12 @@ num-ex-list := num-expr { TOK_COMMA num-expr } .
 str-ex-list := str-expr { TOK_COMMA str-expr } .
 expr-list   := expr { TOK_COMMA expr } .
 
+-- A string subscript addresses an element of an ASSOC array (a missing key is "Undefined index").
 array-index := num-ex-list | str-expr .
 array-sub := TOK_LPAREN array-index TOK_RPAREN .
 
 -- DIM A(DYNAMIC) makes an empty array of one dimension with room for 10 elements: a write beyond its used end makes it grow (doubling, or just enough; gaps are 0 / ""), a read beyond it is
--- "Subscript out of range". ASSOC is parsed but not supported ("Feature not supported yet"). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
+-- "Subscript out of range". DIM A(ASSOC) makes an associative array (string subscript, entries created by writing, reading a missing key is a run time error). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
 array-dim-decl := num-ex-list | TOK_DYNAMIC | TOK_ASSOC .
 array-decl := any-base-var-ref TOK_LPAREN array-dim-decl TOK_RPAREN .
 array-decl-list := array-decl { TOK_COMMA array-decl } .
@@ -384,10 +385,11 @@ run-stmt := TOK_RUN [ goto-target ] .
 -- LIST # n [,] writes the listing to the channel n (a file or device opened with OPEN; plain text, no colors) instead of the screen.
 list-stmt := TOK_LIST [ chan-spec [ TOK_COMMA ] ] [ goto-target ] [ TOK_MINUS [ goto-target ] ] .
 -- NEW deletes the program and all variables and returns to the host (READY prompt): the running program ends.
--- CLEAR empties the variables (numbers 0, strings "", arrays emptied but kept dimensioned) and the program goes on;
+-- CLEAR empties the variables (numbers 0, strings "", arrays emptied but kept dimensioned) and the program goes on; CLEAR a, b$, c() clears only the listed ones (name() = the array);
 -- labels and functions are not variables in this sense and stay.
 new-stmt := TOK_NEW .
-clear-stmt := TOK_CLEAR .
+clear-item := any-base-var-ref [ TOK_LPAREN TOK_RPAREN ] .
+clear-stmt := TOK_CLEAR [ clear-item { TOK_COMMA clear-item } ] .
 -- DELETE removes the lines of a range (same syntax as LIST, but at least one end is required: use NEW to delete all).
 -- RENUM [a][-b][,step] renumbers the lines in the range (all lines without a range): the new numbers start at the first
 -- line of the range (a; 10 without a start) and advance by step (10 if omitted); a start alone means "from a to the end".

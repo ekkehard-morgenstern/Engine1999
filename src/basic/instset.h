@@ -215,6 +215,9 @@ The 4096 extended instructions are as follows:
     0001 00000010       RRSV - read regular string  variable (param=varoffs) ( -- s ) C=0 P=1
     0001 00000011       RRLV - read regular label   variable (param=varoffs) R( -- a ) C=1 P=1
     0001 00000100       RNAE - read numeric array element (param=varoffs) ( inx ... ndim -- n ) C=0 P=1
+                            (RNAE, RIAE, RSAE, WNAE, WIAE, WSAE and SLFT / SRGT / SMID on an element:) ndim is the number of subscripts, or -1 and a string below it: the subscript of an associative
+                            array (DIM a(ASSOC)), ( key -1 -- ). A string subscript of another array and a numeric one of an associative array are "Type mismatch"; reading a key that has
+                            no entry is "Undefined index"; writing creates or overwrites the entry.
     0001 00000101       RIAE - read integer array element (param=varoffs) ( inx ... ndim -- n ) C=0 P=1
     0001 00000110       RSAE - read string  array element (param=varoffs) ( inx ... ndim -- s ) C=0 P=1
     0001 00000111       (reserved)
@@ -338,7 +341,9 @@ The 4096 extended instructions are as follows:
                             Renumbers the lines of the range (operands as for LIST) with the new numbers starting at the
                             first line of the range (10 if the start is not given), through the host (renumber
                             callback); then ends the run like DELE. step is a number >= 1.
-    0001 00111101       CLR  - clear variables ( -- ) C=0 P=0
+    0001 00111101       CLR  - clear variables ( -- ) C=0 P=1
+                            Without the parameter: all variables (numbers 0, strings "", arrays emptied; labels, functions and hidden variables stay). With the parameter (CLEAR a, b$, c()):
+                            only the variable with that number: a number 0, a string "", an array emptied (a dynamic array has no used elements then, an associative one no entries).
                             Numeric variables become 0, strings "", arrays are emptied (they keep their dimensions);
                             labels, functions and the compiler's hidden variables are kept.
     0001 01000000       EDIT - edit a program line ( s n -- ) C=0 P=0

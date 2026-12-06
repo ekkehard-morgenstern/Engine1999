@@ -915,10 +915,19 @@ bool cgen_from_clearstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
     if ( node == NODE_NONE ) {
         return cgen_bad_node( comp );
     }
-    if ( node->type != NT_CLEARSTMT ) {
+    if ( node->type != NT_CLEARSTMT || node->numbranches != 0U || node->datalen % 3U != 0U ) {
         return cgen_unexpected_node( comp );
     }
-    return cgen_gen_clr( cgen ) || cgen_out_of_code_memory( comp );
+    if ( node->datalen == 0U ) {
+        return cgen_gen_clr( cgen ) || cgen_out_of_code_memory( comp );
+    }
+    for ( uint16_t i=0; i < node->datalen; i += 3U ) {
+        uint16_t varoffs = (uint16_t)( ( ( (uint16_t) node->data[ i + 1U ] ) << UINT8_C(8) ) | node->data[ i + 2U ] );
+        if ( !cgen_gen_clr1( cgen, varoffs ) ) {
+            return cgen_out_of_code_memory( comp );
+        }
+    }
+    return true;
 }
 
 // the start and end targets of a range statement (LIST, DELETE, RENUM) from the node; <single> = what a single target means:

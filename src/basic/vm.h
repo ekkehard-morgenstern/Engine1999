@@ -399,6 +399,8 @@ typedef struct _vm_t {
     uint8_t*        ram;            // PEEK / POKE: VM_RAMSIZE bytes, allocated by the first POKE
     bool            trace;          // TRACE ON: every LINE instruction prints [n]
     char*           reqlabel;       // CHAIN: the label to start at ("" = none); owned by the VM
+    char*           subkey;         // the string subscript of the array access that is being done (DIM a(ASSOC)); owned by the VM
+    size_t          subkeylen;
     bool            reqmerge;       // CHAIN: merge the file instead of replacing the program
     struct timespec started;        // for the system timer TI
     uint64_t startfix;              // the same on the fixed step clock (fixclock.h)
