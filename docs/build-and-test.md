@@ -21,7 +21,7 @@ Linux, `gcc`, `make`, SDL2 development files (`libsdl2-dev`). Perl only to regen
 
 | Program | Needs SDL | Purpose |
 |---|---|---|
-| `engine1999` | yes | Main app: opens window, GPL banner, `Ready.` prompt; only `SHOW WARRANTY` / `SHOW COPYING` are handled |
+| `engine1999` | yes | The window host: the whole BASIC system on the layered display (`engine1999.c`): prompt, editors, programs, sound, 3D; options for tests: `--script=FILE`, `--record=FILE`, `--fixedstep`, `--headless` (below) |
 | `sdltest1` | yes | Visual test of text, tiles, sprites, animation |
 | `sdltest2` | yes | Visual test of `sdlscr_ansi_puts()`: colored text through ANSI SGR sequences, then repeats typed lines in color |
 | `sdltest3` | yes | Visual test of the mouse pointer's shapes (`cursors.c`, the reserved sprite 255): all shapes on a light, a dark and a striped background, the animated ones playing; N / P change the real pointer's shape, W A S D move it, Q quits |
@@ -48,9 +48,25 @@ Linux, `gcc`, `make`, SDL2 development files (`libsdl2-dev`). Perl only to regen
 | `libtest1` | no | **Automated** test of the library resolver (`baslib.c`, no SDL, no VM): scanning for `LIBRARY` / `LOAD LIBRARY`, dependency order, cycles, clashes, prefixes, errors; 47 checks, exit status = number of failures. |
 | `keytest1` | no | **Automated** test of the key sequences (`keyseq.c`, `sdlkeys.c`): the canonical sequences of the cursor and function keys with all modifiers, make -> parse round trip, the dialects terminals send, prefixes, garbage, names, the mapping of SDL key codes (no display needed); exit status = number of failures |
 | `ansitest1` | no | **Automated** test of the ANSI/SGR decoder (`ansi.c`): feeds texts with escape sequences and compares the text runs and colors handed to the callback; exit status = number of failures |
+| `fixtest1` | no | **Automated** test of the fixed step clock (`fixclock.c`, roadmap item 100): the turn taking of a screen and a program thread over 40 frames, exact 20 ms steps at 50 Hz, an idle program, the 1 s give-up and free running afterwards; 8 checks |
+| `shottest1` | no | **Automated** test of the screenshot module (`shot.c`) and the picture files of `SCREENSHOT` (`avstmt.c`): compositing, the BMP encoder, names, the request slot between two threads, and the conversion through ImageMagick's `convert` (a fake `convert` script, the real one when installed); 42 checks |
+| `avtest1` | no | **Automated** test of the AV capture core (`avq`, `wav`, `av`, `avcap`, `avcomp`): the lock-free queue, WAV and BMP writers, the AV thread, audio / video / movie capture, dropping of late frames, flushing; ~160 checks, run under TSan / ASan too |
+| `iotest1` | no | **Automated** test of the I/O layer (`iodev.c`): name resolution, the `null`, `mem` and `file` drivers, whole files, the channel table |
+| `gfxtest1` | no | **Automated** test of the graphics backends without SDL: the drawing core (`gfxcore.c`), tile, sprite and text screens (cell setters, collisions, movement, save / restore) |
+| `uitest1` | no | **Automated** test of the UI subsystem (`ui.c`): widgets, mouse and keys fed in, events, state, pixels on a `gfxcore` bitmap |
+| `fonttest1` | no | **Automated** test of the fonts (`font.c`): widths, measuring, fitting, drawing, clipping |
+| `synhltest1` | no | **Automated** test of the syntax highlighter (`synhl.c`): its classes agree with those of `LIST` on every line of the demos |
+| `housetest1` | no | **Automated** test of the house generator (`house.c`): the 200 houses of `tools/house3d.bas` field by field, invariants of 500 more, the meshes, the glass |
+| `worldtest1` | no | **Automated** test of the static world file (`world.c`, `randseed.c`): creation, reading, determinism, errors |
+| `m3dtest1` | no | **Automated** test of the software mesh renderer (`m3d.c`): objects, picture, culling, fog, lamps, sky, movement, collision, floor following, shots, `M3D(...)` queries |
+| `gltest1`, `m3dgltest1` | yes | OpenGL binding (`glload.c`) and the hardware mesh renderer against the software one, pixel by pixel; need a display and OpenGL 2, otherwise they say so and succeed (`GLTEST_REQUIRE=1`: fail) |
 | `testcomp1` | no | Randomized stress test for `varmem_t` (despite the name, it tests variables/strings, not the compiler): 5000 random create/delete/read/write operations checked against a shadow model; exit status 0 = passed |
 
-There is no automated test runner or CI. Typical manual check of the BASIC front end:
+`make check` runs every test above that is in `CHECKTESTS` of the makefile (one line each, `ok` / `FAILED`) plus `man-check`, `desktopcheck`, `grammar-check`, `vmref-check` and the shell scripts; there is no CI.
+
+More test scripts (`tests/scripts/`, run from the top folder; the first group is in `make check`): `deqqtest.sh`, `deqq2test.sh` (the games headless in the console host), `levelstest.sh` (the generators of `demos/levels` against the demos), `house3dtest.sh`, `housegentest.sh`, `mapedittest.sh`, `showroomtest.sh`, `w3dmaptest.sh`, `instedtest.sh`, `trackertest.sh` (BASIC tools and libraries headless); window tests under Xvfb, not in `make check` (`make hosttest` runs several): `fps30host.sh` (the 30 fps mode), `m3dglhost.sh`, `m3dtexhost.sh` (the hardware renderer and `M3D TEXTURE LOAD` in the real host), `m3dbench.sh` (speed of the two renderers, interactive).
+
+There is no automated test runner or CI beyond that. Typical manual check of the BASIC front end:
 
 ```
 printf '10 PRINT "HI";A$:LET B=1+2*3\n20 GOTO 10\n' | build/basictest2

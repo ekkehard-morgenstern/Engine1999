@@ -94,7 +94,7 @@ the parts when items are done or added.
 
 ## Useful tools for Claude Code *(owner's request, 2026-12-06; details in [roadmap/claude-tools.md](roadmap/claude-tools.md))*
 
-Features of the Engine that make it easier for Claude Code to verify window and 3D work without the owner playtesting every step; recorded so that the owner can revisit them. **Done 2026-12-06:** item 99, scripted input (`engine1999 --script=FILE`, not available to `BUILD` executables), item 100, the fixed step clock (`--fixedstep`) and item 102, PNG and other formats for `SCREENSHOT` through ImageMagick's `convert`. **Open:** 101 a window host without an X server, 103 state dumps to text, 104 `ASSERT`, 105 a pixel probe, 106 recorded input replay. In order of usefulness to Claude Code: 99 + 100 (scripted, deterministic input), 102 (pictures Claude can look at), 103, 101, 105, 104, 106.
+Features of the Engine that make it easier for Claude Code to verify window and 3D work without the owner playtesting every step; recorded so that the owner can revisit them. **All eight done 2026-12-06:** 99 scripted input (`engine1999 --script=FILE`; not available to `BUILD` executables), 100 the fixed step clock (`--fixedstep`), 101 a window host without X (`--headless`), 102 PNG and other formats for `SCREENSHOT` through ImageMagick's `convert`, 103 state dumps to text (`TXT DUMP`, `GFX DUMP`), 104 `ASSERT`, 105 the pixel probe `GFX("PIXEL")` and the script commands `pixel` / `compare`, 106 recorded input replay (`--record=FILE`). The short guide for using them is [claude-tools-quickref.md](claude-tools-quickref.md).
 
 ## Not planned / explicitly out of scope for now
 

@@ -18,10 +18,10 @@ This page is for people who want to work on the engine itself. If you only want 
 - Run the automated tests after every change; the exit status of each is the number of failures:
 
   ```
-  build/vmtest1 build/repltest1 build/ansitest1 build/txttest1 build/asmtest1 build/synthtest1 build/iotest1 build/gfxtest1 build/buildtest1
+  make check
   ```
 
-  (one at a time). They are built in `build/` and run from the top folder (`build/vmtest1`). Details of every test program: [build-and-test.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/build-and-test.md).
+  runs all of them (about 8 minutes; each line says `ok` or `FAILED`). For one test: `make vmtest1`, then `build/vmtest1`. They are built in `build/` and run from the top folder (`build/vmtest1`). Details of every test program: [build-and-test.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/build-and-test.md).
 - Where things are: [architecture.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/architecture.md) (module map and data flow), [compiler-and-vm.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/compiler-and-vm.md) (compiler, code generator, instruction set, VM),
   [display-engine.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/display-engine.md), [graphics-subsystem.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/graphics-subsystem.md), [sound.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/sound.md), [io-subsystem.md](https://github.com/ekkehard-morgenstern/Engine1999/blob/main/docs/io-subsystem.md). The sources of truth are
   `data/bascomp.ebnf` (grammar), `instset.h` (instruction set), `nodetype.h` (syntax tree), `bastok.h` (tokens).

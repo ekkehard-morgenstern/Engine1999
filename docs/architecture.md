@@ -4,7 +4,7 @@
 
 ```
  +----------------------------- engine1999 (executable) ---------------------------+
- |  SDL display/audio engine                    BASIC system (in progress)           |
+ |  SDL display/audio engine                    BASIC system                         |
  |  sdlmain → sdlscreen ─┬ textscreen           bastok → baslin/baspgm → bascomp    |
  |            sdllayer   ├ tilescreen                       (tokens)  (program)  (tree)
  |            sdlevent   └ sprscreen                              → nodetype → codegen → bytecode
@@ -12,7 +12,7 @@
  +-----------------------------------------------------------------------------------+
 ```
 
-`engine1999.c` wires up the display (`sdl_init`), prints the GPL notice and runs the REPL in the **main thread**:
+`engine1999.c` (the window host) wires up the display (`sdl_init`), prints the GPL notice and runs the REPL in the **main thread**:
 a "Ready." line-input loop (`sdlscr_lineinput`) that understands `SHOW WARRANTY` / `SHOW COPYING` (paged via `pager()`)
 and hands every other line to `repl_enter()` (`basrepl.[ch]`: direct mode, stored program lines; `RUN`/`LIST`/`LOAD`/`NEW`/`CLEAR` are language statements).
 The **screen runs in its own worker thread** (`sdlscreen.c`): it renders the layers and collects the keyboard events into a
@@ -22,6 +22,14 @@ keys `sdlscr_pollkey` / `sdlscr_getkey`) and waits for events with `sdlev_wait`.
 (see "Host wiring" in `compiler-and-vm.md`).
 All modules except `sdl*`/`*screen` (and `engine1999.c`) use only the C library, so the BASIC system, including the REPL,
 can be built and tested without SDL.
+
+## The source folders and the hosts
+
+`src/` has one folder per area (the full table with every file is in `CLAUDE.md`, "Where things are"): `common` (types, security policy, JSON), `basic` (tokenizer, compiler, code generator, VM, `rex` regular expressions, `BUILD`), `io` (the I/O drivers), `sound` (synthesizer, `PLAY` parser), `av` (the AV capture core: queue, thread, WAV / video writers, composer; no SDL), `gfx` (drawing core, picture files, fonts, `GFX` / `TXT` statement table), `3d` (the W3D sector renderer, the M3D mesh renderer and the static world), `input` (key sequences, mouse, joystick state), `editor` (screen driver `scrdrv.h`, line editor, full-screen editor, monitor, UI subsystem, terminal painting), `sdl` (the window's display / audio engine and its test hooks: `sdlscript` scripted input and recording, `sdldump` state dump; the fixed step clock `fixclock` is in `common`) and `hosts`.
+
+Two hosts run the same BASIC system: `engine1999` (the window; SDL; the screen thread owns the layers) and `engine1999c` (the console: stdin / stdout, an optional screen mode on a terminal, no SDL). Editing and input behave the same in both because the editors run on the screen driver interface, which each host implements. Programs made with `BUILD` link the BASIC system, the stand-in `engine1999.o` and `engine.lib` into one executable; they take no test options (`--script`, `--record`, ...).
+
+For checking work without a person at the keyboard (scripted input, headless window, PNG screenshots, state dumps, `ASSERT`, a fixed step clock) see [claude-tools-quickref.md](claude-tools-quickref.md) and [build-and-test.md](build-and-test.md).
 
 ## BASIC pipeline (data flow)
 
