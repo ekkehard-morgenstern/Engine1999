@@ -85,6 +85,7 @@ static void avcomp_video( const avmsg_t* m, const shot_layer_t* sl, int n, uint3
         return;                                     // (the capture ended meanwhile)
     }
     if ( superseded || av_late( m->t ) ) {
+        av_stat_add( superseded ? AVST_SUPER : AVST_COMPLATE, 1 );
         avcap_video_dropped( 1 );
         return;
     }
@@ -97,7 +98,9 @@ static void avcomp_video( const avmsg_t* m, const shot_layer_t* sl, int n, uint3
         avmsg_free( f );
         return;
     }
+    uint64_t c0 = avq_now();
     shot_compose( sl, n, backdrop, (uint32_t*) f->data );
+    av_stat_max( AVST_COMPUS, ( avq_now() - c0 ) / 1000U );
     f->t = m->t;                                    // (the time of the picture is the time of the copy)
     avcap_video_post( f );
 }

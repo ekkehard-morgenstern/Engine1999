@@ -74,6 +74,9 @@ void sdllay_draw_texture_many( const sdllayer_t* lay, size_t cnt, SDL_Renderer* 
 void sdllay_set_modified( sdllayer_t* lay );
 bool sdllay_findcolor( const char* name, uint32_t* pargb );     // by the name in the color table ("Gold"), without regard to case
 void sdllay_reset_palette( sdllayer_t* lay );                    // back to the color table
+// counts the switches of the layers' flags and priorities (odd while one is made; atomic): the capture thread copies the layers beside the
+// program thread and tries again when a layer was switched meanwhile (a program that flips two layers is never copied half way)
+extern uint64_t sdllay_switches;
 void sdllay_enable( sdllayer_t* lay );
 void sdllay_disable( sdllayer_t* lay );
 bool sdllay_enabled( const sdllayer_t* lay );

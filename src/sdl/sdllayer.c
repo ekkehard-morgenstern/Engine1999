@@ -223,12 +223,24 @@ void sdllay_set_modified( sdllayer_t* lay ) {
     __atomic_store_n( &lay->modified, true, __ATOMIC_RELEASE );        // (after the data was written)
 }
 
+uint64_t sdllay_switches = 0;
+
+// (the count goes up before the flag changes and again after it: a reader that sees the same even count before and after its work saw no switch)
+static void sdllay_setflag( sdllayer_t* lay, bool off ) {
+    if ( __atomic_load_n( &lay->disabled, __ATOMIC_ACQUIRE ) == off ) {
+        return;
+    }
+    __atomic_add_fetch( &sdllay_switches, 1U, __ATOMIC_ACQ_REL );
+    __atomic_store_n( &lay->disabled, off, __ATOMIC_RELEASE );
+    __atomic_add_fetch( &sdllay_switches, 1U, __ATOMIC_ACQ_REL );
+}
+
 void sdllay_enable( sdllayer_t* lay ) {
-    __atomic_store_n( &lay->disabled, false, __ATOMIC_RELEASE );
+    sdllay_setflag( lay, false );
 }
 
 void sdllay_disable( sdllayer_t* lay ) {
-    __atomic_store_n( &lay->disabled, true, __ATOMIC_RELEASE );
+    sdllay_setflag( lay, true );
 }
 
 bool sdllay_enabled( const sdllayer_t* lay ) {
@@ -239,7 +251,9 @@ void sdllay_switch_priority( sdllayer_t* lay, size_t cnt, uint8_t index1, uint8_
     if ( index1 >= cnt || index2 >= cnt || index1 == index2 ) {
         return;
     }
+    __atomic_add_fetch( &sdllay_switches, 1U, __ATOMIC_ACQ_REL );
     uint8_t t = lay[index1].priority;
-    lay[index1].priority = lay[index2].priority;
-    lay[index2].priority = t;
+    __atomic_store_n( &lay[index1].priority, lay[index2].priority, __ATOMIC_RELEASE );
+    __atomic_store_n( &lay[index2].priority, t, __ATOMIC_RELEASE );
+    __atomic_add_fetch( &sdllay_switches, 1U, __ATOMIC_ACQ_REL );
 }

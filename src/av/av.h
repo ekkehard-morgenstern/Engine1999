@@ -117,6 +117,36 @@ void av_shutdown( void );                           // handles what is queued, c
 bool av_running( void );                            // the thread is there
 
 uint64_t av_count( av_counter_t c );
+
+// The capture log (ENGINE1999_AVLOG=file, read when a video capture opens): while a video capture runs the AV thread appends one line a second
+// to the file with what each stage did in that second (the stages count with av_stat_add() / av_stat_max(), atomic words, any thread), and a line
+// with the totals when the capture ends. It tells where frames went missing: the game (few screen frames), the copy, the composer, the encoder.
+typedef enum _av_stat_t {
+    AVST_SCREEN = 0,        // frames of the screen thread (sampled by the capture thread)
+    AVST_CONV,              // conversions of the layers (sampled by the capture thread)
+    AVST_DUE,               // video frames due
+    AVST_SAME,              // due, but the picture had not changed (the frame before is held: not a drop)
+    AVST_COPIED,            // snapshots handed to the composer
+    AVST_COPYFAIL,          // due, but no clean copy (the layers changed under every try): dropped
+    AVST_RETRY,             // copies tried again (the screen converted, the layers were switched or the 3D picture was written meanwhile)
+    AVST_SNAPPOOL,          // due, but no snapshot free (the composer is behind): dropped
+    AVST_SUPER,             // snapshots dropped by the composer because a newer one was waiting
+    AVST_COMPLATE,          // snapshots dropped by the composer as late
+    AVST_VPOOL,             // composed frames dropped because no frame was free (the encoder is behind)
+    AVST_AVLATE,            // frames dropped by the AV thread as late
+    AVST_SAMESLOT,          // frames dropped by the AV thread because the next one fell into the same 1/fps slot
+    AVST_HELD,              // slots of the file filled with the frame before (no new frame for them)
+    AVST_COPYUS,            // (maximum) the longest copy in microseconds
+    AVST_COMPUS,            // (maximum) the longest composing in microseconds
+    AVST_LAGUS,             // (maximum) the longest time from the copy to the AV thread in microseconds
+    AVST_FEDGIVEN,          // video frames handed to the encoder's feeder
+    AVST_FEDDONE,           // video frames the feeder has written into the pipe
+    AVST_N
+} av_stat_t;
+void av_stat_add( av_stat_t k, uint64_t n );
+void av_stat_max( av_stat_t k, uint64_t v );
+uint64_t av_stat( av_stat_t k );
+
 // where the thread's lines go ("screenshot saved: ...", errors); 0 = stderr. Set it before the first av_post().
 void av_set_report( void (*fn)( void* ud, const char* line ), void* ud );
 void av_reportf( const char* fmt, ... );           // a line through the report function (any thread)

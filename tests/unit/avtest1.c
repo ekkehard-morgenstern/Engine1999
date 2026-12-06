@@ -859,6 +859,57 @@ static void cleanup( void ) {
     rmdir( tdir );
 }
 
+// the AV thread's slots: a frame that the next one follows in the same slot is dropped and counted; the capture log (ENGINE1999_AVLOG) has a
+// head line and the totals, with that drop and the slot held for the frame before
+static void test_avlog( void ) {
+    char name[700], fn[800];
+    snprintf( fn, sizeof(fn), "%s/av.log", tdir );
+    setenv( "ENGINE1999_AVLOG", fn, 1 );
+    uint64_t t0 = avq_now() - 5000U * MS;
+    avmsg_t* m = avmsg_new( AVM_VIDEO_OPEN );
+    snprintf( name, sizeof(name), "%s/slots.bmp", tdir );
+    m->name = strdup( name ); m->w = 8; m->h = 4; m->fps = 10; m->format = AVV_BMP; m->t = t0;
+    av_post( m );
+    post_frame_at( 1, 8, 4, t0 + 5U * MS );         // slot 0
+    post_frame_at( 2, 8, 4, t0 + 20U * MS );        // slot 1 ...
+    post_frame_at( 3, 8, 4, t0 + 30U * MS );        // ... the same slot: frame 2 is never seen
+    post_frame_at( 4, 8, 4, t0 + 250U * MS );       // slot 3: frame 3 is held in slot 2
+    post_close_at( AVM_VIDEO_CLOSE, t0 + 400U * MS );
+    check( av_flush( 3000 ), "flush after the slots" );
+    unsetenv( "ENGINE1999_AVLOG" );
+    snprintf( name, sizeof(name), "%s/slots-000002.bmp", tdir );
+    int b2 = bmp_blue( name );
+    snprintf( name, sizeof(name), "%s/slots-000003.bmp", tdir );
+    int b3 = bmp_blue( name );
+    snprintf( name, sizeof(name), "%s/slots-000005.bmp", tdir );
+    check( b2 == 3 && b3 == 3 && fsize( name ) < 0, "frame 2 is dropped, frame 3 fills two slots, 4 frames in all" );
+    check( strstr( lastreport, "4 frames, 1 dropped" ) != 0, "the report counts the frame dropped in its slot" );
+    if ( strstr( lastreport, "4 frames, 1 dropped" ) == 0 ) printf( "  report: %s\n", lastreport );
+    size_t len = 0;
+    uint8_t* raw = slurp( fn, &len );
+    char* d = raw != 0 ? calloc( len + 1, 1 ) : 0;  // (slurp() gives bytes: a string here)
+    if ( d != 0 ) memcpy( d, raw, len );
+    free( raw );
+    bool head = d != 0 && strstr( d, "# capture " ) != 0 && strstr( d, "slots" ) != 0 && strstr( d, "sameslot" ) != 0;
+    check( head, "the capture log has its head line" );
+    const char* tot = d != 0 ? strstr( d, "\n= " ) : 0;
+    long v[40];
+    int n = 0;
+    if ( tot != 0 ) {
+        char line[600];
+        snprintf( line, sizeof(line), "%s", tot + 3 );
+        char* nl = strchr( line, '\n' );
+        if ( nl != 0 ) *nl = '\0';
+        for ( char* tok = strtok( line, " " ); tok != 0 && n < 40; tok = strtok( 0, " " ) ) {
+            v[n++] = strtol( tok, 0, 10 );
+        }
+    }
+    // (v[0] the time, then the counters in the order of av_stat_t, then the backlog)
+    check( n == 1 + AVST_FEDGIVEN + 1 + 4, "the totals line has every column" );
+    check( n > 1 + AVST_HELD && v[1 + AVST_SAMESLOT] == 1 && v[1 + AVST_HELD] == 1, "the totals count the frame dropped in its slot and the held slot" );
+    free( d );
+}
+
 int main( void ) {
     const char* tmp = getenv( "TMPDIR" );
     snprintf( tdir, sizeof(tdir), "%s/avtest1-XXXXXX", tmp != 0 && tmp[0] != '\0' ? tmp : "/tmp" );
@@ -882,6 +933,7 @@ int main( void ) {
     test_avcap_video();
     test_late();
     test_compose();
+    test_avlog();
     av_shutdown();
     cleanup();
     printf( "avtest1: %d checks, %d failure(s)\n", total, failures );

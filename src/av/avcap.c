@@ -422,6 +422,7 @@ avmsg_t* avcap_video_take( void ) {
     }
     avmsg_t* m = avpool_get( p, AVM_VIDEO );
     if ( m == 0 ) {
+        av_stat_add( AVST_VPOOL, 1 );
         __atomic_add_fetch( &avcap_vlost, 1U, __ATOMIC_ACQ_REL );
         return 0;
     }

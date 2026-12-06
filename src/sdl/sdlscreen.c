@@ -213,6 +213,7 @@ static sdlscr_inputmsg_t*   sdlscr_inputqueue[SDLSCR_INPUTQUEUE_SIZE];
 // memories are never freed while the thread runs (it is ended before cleanup_layers()). The snapshots come from a pool that the capture thread
 // fills itself the first time it needs one; an empty pool (the composer is behind) drops a video frame (counted) and delays a screenshot.
 static uint64_t     sdlscr_convseq = 0;         // atomic: odd while the screen thread converts the layers
+static uint64_t     sdlscr_3dseq = 0;           // atomic: odd while the program thread writes the 3D picture (sdlscr_3d_put(), sdlscr_3d_hide())
 static unsigned     sdlscr_shotkeys = 0;        // atomic: presses of the screenshot key (the screen thread counts, the capture thread takes)
 static SDL_Thread*  sdlcap_thr = 0;
 static int          sdlcap_stop = 0;            // atomic
@@ -223,14 +224,30 @@ static avpool_t     sdlcap_pool;                // the snapshots (taken from by 
 #define SDLCAP_ALIGN(x) ( ( (x) + 15U ) & ~(size_t) 15U )
 #define SDLCAP_SIZE     ( SDLCAP_ALIGN( sizeof(avsnap_t) ) + NLAYERS * SDLCAP_ALIGN( 256U * sizeof(uint32_t) + SDLCAP_NPIX ) + SDLCAP_NPIX * sizeof(uint32_t) )
 
-// the layers from the back to the front as layer_order() gives them, read beside the screen thread
-static int sdlcap_order( int* out ) {
-    int under = __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE );
+// what decides which layers make the picture, read once for a copy: the place of the 3D layer, the priorities, the flags (layers on or off)
+typedef struct _sdlcap_state_t {
+    int     place;
+    uint8_t pri[NLAYERS];
+    bool    off[NLAYERS + 1];       // (the last one: the 3D layer)
+} sdlcap_state_t;
+
+static void sdlcap_read( sdlcap_state_t* st ) {
+    memset( st, 0, sizeof(*st) );
+    st->place = __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE );
+    for ( int j=0; j < NLAYERS; ++j ) {
+        st->pri[j] = __atomic_load_n( &layers[j].priority, __ATOMIC_ACQUIRE );
+        st->off[j] = __atomic_load_n( &layers[j].disabled, __ATOMIC_ACQUIRE );
+    }
+    st->off[NLAYERS] = __atomic_load_n( &lay3d.disabled, __ATOMIC_ACQUIRE );
+}
+
+// the layers from the back to the front as layer_order() gives them
+static int sdlcap_order( const sdlcap_state_t* st, int* out ) {
     int n = 0;
     for ( int pri=0; pri < NLAYERS; ++pri ) {
         for ( int j=0; j < NLAYERS; ++j ) {
-            if ( __atomic_load_n( &layers[j].priority, __ATOMIC_RELAXED ) == (uint8_t) pri ) {
-                if ( j == under ) {
+            if ( st->pri[j] == (uint8_t) pri ) {
+                if ( j == st->place ) {
                     out[n++] = LAY_3D;
                 }
                 out[n++] = j;
@@ -241,28 +258,45 @@ static int sdlcap_order( int* out ) {
     return n;
 }
 
-// which layers are on, their order and the place of the 3D layer: a change of these changes the picture without a conversion
-static uint64_t sdlcap_key( void ) {
-    uint64_t k = (uint64_t)( __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE ) + 1 ) & 15U;
+// a change of these changes the picture without a conversion
+static uint64_t sdlcap_key( const sdlcap_state_t* st ) {
+    uint64_t k = (uint64_t)( st->place + 1 ) & 15U;
     for ( int j=0; j < NLAYERS; ++j ) {
-        k = k << 5 | (uint64_t)( __atomic_load_n( &layers[j].priority, __ATOMIC_RELAXED ) & 15U ) << 1 | ( __atomic_load_n( &layers[j].disabled, __ATOMIC_ACQUIRE ) ? 1U : 0U );
+        k = k << 5 | (uint64_t)( st->pri[j] & 15U ) << 1 | ( st->off[j] ? 1U : 0U );
     }
-    return k << 1 | ( __atomic_load_n( &lay3d.disabled, __ATOMIC_ACQUIRE ) ? 1U : 0U );
+    return k << 1 | ( st->off[NLAYERS] ? 1U : 0U );
 }
 
-// copies the layers into m (purpose AVSNAP_*); false when the screen thread converted them during every try. *pseq: the conversion copied
+// copies the layers into m (purpose AVSNAP_*); false when no clean copy could be made in SDLCAP_TRYNS. *pseq: the conversion copied.
+// A copy is clean when, from its start to its end, the screen thread did not convert (sdlscr_convseq), no layer was switched on or off or
+// moved (sdllay_switches, and the state read at the start is still the state at the end) and the program did not write the 3D picture
+// (sdlscr_3dseq). All the flags are read once, before the copy: a program that flips two layers (draws on the hidden one, switches it on and
+// the other off, then clears and draws the other) was copied half way before (2026-12-06, the owner's movie of 1987: the HUD was missing
+// in some frames, the flag of each layer was read when the copy reached it, so the new page was still off and the old one already off).
+#define SDLCAP_TRYNS    ( UINT64_C(20000000) )      // 20 ms (less than a frame of the capture: 33 ms)
 static bool sdlcap_copy( avmsg_t* m, int purpose, uint64_t* pseq ) {
     uint8_t* base = (uint8_t*) m->data;
     avsnap_t* sn = (avsnap_t*) m->data;
-    for ( int tries=0; tries < 8; ++tries ) {
-        uint64_t s1 = __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE );
-        if ( ( s1 & 1U ) != 0 ) {
-            struct timespec ts = { 0, 500000L };   // (the screen thread converts: 0.5 ms)
+    uint64_t t0 = avq_now();
+    for ( int tries=0; ; ++tries ) {
+        if ( tries > 0 ) {
+            if ( avq_now() - t0 > SDLCAP_TRYNS ) {
+                return false;
+            }
+            av_stat_add( AVST_RETRY, 1 );
+            struct timespec ts = { 0, 300000L };   // 0.3 ms
             nanosleep( &ts, 0 );
-            continue;
         }
+        uint64_t s1 = __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE );
+        uint64_t w1 = __atomic_load_n( &sdllay_switches, __ATOMIC_ACQUIRE );
+        uint64_t d1 = __atomic_load_n( &sdlscr_3dseq, __ATOMIC_ACQUIRE );
+        if ( ( ( s1 | w1 | d1 ) & 1U ) != 0 ) {
+            continue;                               // (one of them is at work)
+        }
+        sdlcap_state_t st, st2;
+        sdlcap_read( &st );
         int ord[NLAYERS + 1];
-        int n = sdlcap_order( ord );
+        int n = sdlcap_order( &st, ord );
         memset( sn, 0, sizeof(*sn) );
         sn->purpose = purpose;
         sn->n = n;
@@ -271,7 +305,7 @@ static bool sdlcap_copy( avmsg_t* m, int purpose, uint64_t* pseq ) {
         for ( int i=0; i < n; ++i ) {
             const sdllayer_t* l = ord[i] == LAY_3D ? &lay3d : &layers[ord[i]];
             avsnap_layer_t* sl = &sn->lay[i];
-            sl->enabled = !__atomic_load_n( &l->disabled, __ATOMIC_ACQUIRE );
+            sl->enabled = !st.off[ord[i]];
             if ( !sl->enabled ) {
                 continue;
             }
@@ -291,12 +325,14 @@ static bool sdlcap_copy( avmsg_t* m, int purpose, uint64_t* pseq ) {
         }
         m->len = off;
         __atomic_thread_fence( __ATOMIC_ACQUIRE );
-        if ( __atomic_load_n( &sdlscr_convseq, __ATOMIC_RELAXED ) == s1 ) {
+        sdlcap_read( &st2 );
+        if ( __atomic_load_n( &sdlscr_convseq, __ATOMIC_RELAXED ) == s1 && __atomic_load_n( &sdllay_switches, __ATOMIC_RELAXED ) == w1
+             && __atomic_load_n( &sdlscr_3dseq, __ATOMIC_RELAXED ) == d1 && memcmp( &st, &st2, sizeof(st) ) == 0 ) {
             *pseq = s1;
+            av_stat_max( AVST_COPYUS, ( avq_now() - t0 ) / 1000U );
             return true;
         }
     }
-    return false;
 }
 
 // a snapshot for the compose thread; false when there is no pooled message or no clean copy (nothing posted)
@@ -306,11 +342,20 @@ static bool sdlcap_snap( int purpose, uint64_t* pseq ) {
     }
     avmsg_t* m = avpool_get( &sdlcap_pool, AVM_LAYERS );
     if ( m == 0 ) {
+        if ( purpose == AVSNAP_VIDEO ) {
+            av_stat_add( AVST_SNAPPOOL, 1 );
+        }
         return false;
     }
     if ( !sdlcap_copy( m, purpose, pseq ) ) {
+        if ( purpose == AVSNAP_VIDEO ) {
+            av_stat_add( AVST_COPYFAIL, 1 );
+        }
         avmsg_free( m );
         return false;
+    }
+    if ( purpose == AVSNAP_VIDEO ) {
+        av_stat_add( AVST_COPIED, 1 );
     }
     m->t = avq_now();                               // (the time of the copy)
     return avcomp_post( m );
@@ -322,6 +367,7 @@ static int sdlcap_main( void* arg ) {
     uint64_t lastseq = UINT64_MAX;                  // (the conversion of the last video frame: none yet)
     uint32_t lastbg = 0;                            // (its backdrop: a new one is drawn by the screen thread without converting a layer)
     uint64_t lastkey = 0;                           // (its layers on and off, their order: sdlcap_key())
+    uint64_t lastfc = 0, lastcv = 0;                // (the screen's frames and conversions at the last due frame: the capture log)
     while ( !__atomic_load_n( &sdlcap_stop, __ATOMIC_ACQUIRE ) ) {
         uint64_t seq = 0;
         if ( keys != __atomic_load_n( &sdlscr_shotkeys, __ATOMIC_ACQUIRE ) && sdlcap_snap( AVSNAP_SHOTKEY, &seq ) ) {
@@ -332,9 +378,20 @@ static int sdlcap_main( void* arg ) {
         }
         bool first = false;
         if ( avcap_video_due( &first ) ) {
+            uint64_t fc = sdlscr_getframecnt(), cv = __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE ) / 2U;
+            if ( !first ) {                         // (for the capture log: what the screen did since the last due frame)
+                av_stat_add( AVST_SCREEN, fc - lastfc );
+                av_stat_add( AVST_CONV, cv - lastcv );
+            }
+            lastfc = fc; lastcv = cv;
+            av_stat_add( AVST_DUE, 1 );
             uint32_t bg = __atomic_load_n( &sdlscr_bgcol, __ATOMIC_ACQUIRE );
-            uint64_t key = sdlcap_key();
-            if ( first || __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE ) != lastseq || bg != lastbg || key != lastkey ) {
+            sdlcap_state_t st;
+            sdlcap_read( &st );
+            uint64_t key = sdlcap_key( &st );
+            if ( !( first || __atomic_load_n( &sdlscr_convseq, __ATOMIC_ACQUIRE ) != lastseq || bg != lastbg || key != lastkey ) ) {
+                av_stat_add( AVST_SAME, 1 );
+            } else {
                 if ( sdlcap_snap( AVSNAP_VIDEO, &seq ) ) {
                     lastseq = seq;
                     lastbg = bg;
@@ -2119,12 +2176,14 @@ void sdlscr_3d_hide( void ) {
     if ( __atomic_load_n( &lay3d_under, __ATOMIC_ACQUIRE ) < 0 ) {
         return;
     }
+    __atomic_add_fetch( &sdlscr_3dseq, 1U, __ATOMIC_ACQ_REL );     // (odd: the capture thread does not copy now)
     __atomic_store_n( &lay3d_under, -1, __ATOMIC_RELEASE );
     lay3d_x0 = -1;
     sdllay_disable( &lay3d );
     for ( int i=0; i < NLAYERS; ++i ) {
         sdllay_set_modified( &layers[i] );          // (the screen is redrawn without the layer)
     }
+    __atomic_add_fetch( &sdlscr_3dseq, 1U, __ATOMIC_ACQ_REL );
 }
 
 void sdlscr_3d_put( int x, int y, const uint32_t* src, int bw, int bh, int scale ) {
@@ -2141,6 +2200,7 @@ void sdlscr_3d_put( int x, int y, const uint32_t* src, int bw, int bh, int scale
     if ( x1 <= x0 || y1 <= y0 ) {
         return;
     }
+    __atomic_add_fetch( &sdlscr_3dseq, 1U, __ATOMIC_ACQ_REL );     // (odd while the picture is written: the capture thread copies it whole or not at all)
     // everything outside the picture stays transparent: cleared only when the region changes (no flicker from a clear-then-fill every frame)
     if ( x0 != lay3d_x0 || y0 != lay3d_y0 || x1 != lay3d_x1 || y1 != lay3d_y1 ) {
         memset( lay3d.argb, 0, sizeof(uint32_t) * (size_t) SDL_SCREENWIDTH * SDL_SCREENHEIGHT );
@@ -2166,6 +2226,7 @@ void sdlscr_3d_put( int x, int y, const uint32_t* src, int bw, int bh, int scale
     sdllay_enable( &lay3d );
     __atomic_store_n( &lay3d_under, t, __ATOMIC_RELEASE );
     sdllay_set_modified( &lay3d );
+    __atomic_add_fetch( &sdlscr_3dseq, 1U, __ATOMIC_ACQ_REL );
 }
 
 // back to the defaults

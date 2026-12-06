@@ -202,6 +202,13 @@ uses none, so sound captures are written as WAV files and video captures as BMP 
 in
 .BR PATH .
 .TP
+.B ENGINE1999_AVLOG
+A file name: while a video or movie capture runs, a line a second is appended there with what each stage of the capture did in that second
+(the screen's frames and layer conversions; frames due, unchanged, copied, not copied cleanly, copies tried again, no free copy; frames the composer dropped
+as superseded or late, no free frame; frames the AV thread dropped as late or in the slot of the next one, slots held with the frame before; the longest copy,
+composing and lag in microseconds; the frames the encoder has not taken yet; the milliseconds ffmpeg and the Engine ran and waited for a processor core), after a head line for the capture and before a line of totals at its end.
+For finding out where the frames of a capture went missing; off by default.
+.TP
 .B ENGINE1999_AUDIOBUF
 The size of the audio device's buffer in samples (256 to 16384, default 2048; the device may grant another size).
 A bigger buffer helps where the sound stutters or distorts because the system (a virtual machine, a busy computer) calls the

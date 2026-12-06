@@ -37,6 +37,7 @@
 #include <strings.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
+#include <dirent.h>
 
 extern char** environ;
 
@@ -63,6 +64,27 @@ uint64_t av_count( av_counter_t c ) {
 
 static void av_inc( av_counter_t c, uint64_t n ) {
     __atomic_add_fetch( &av_counters[c], n, __ATOMIC_ACQ_REL );
+}
+
+static uint64_t     av_stats[AVST_N];               // atomic words (av_stat_add(); the maxima are taken back to 0 by the log)
+
+void av_stat_add( av_stat_t k, uint64_t n ) {
+    if ( (unsigned) k < AVST_N ) {
+        __atomic_add_fetch( &av_stats[k], n, __ATOMIC_RELAXED );
+    }
+}
+
+void av_stat_max( av_stat_t k, uint64_t v ) {
+    if ( (unsigned) k >= AVST_N ) {
+        return;
+    }
+    uint64_t o = __atomic_load_n( &av_stats[k], __ATOMIC_RELAXED );
+    while ( v > o && !__atomic_compare_exchange_n( &av_stats[k], &o, v, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED ) ) {
+    }
+}
+
+uint64_t av_stat( av_stat_t k ) {
+    return (unsigned) k < AVST_N ? __atomic_load_n( &av_stats[k], __ATOMIC_RELAXED ) : 0;
 }
 
 static uint64_t     av_lag = AV_MAXLAG_DEFAULT;    // atomic word (av_set_maxlag())
@@ -340,6 +362,7 @@ typedef struct _av_feeder_t {
     int         stop;           // atomic: no more messages come
     int         err;            // atomic: a write failed (ffmpeg is gone)
     uint64_t    ord;            // (AV thread) the order of the messages handed over (their t in the feeder's queue)
+    bool        video;          // (set before the start) it feeds the picture: counted for the capture log (AVST_FEDDONE)
 } av_feeder_t;
 
 static void* av_feeder_main( void* arg ) {
@@ -367,6 +390,9 @@ static void* av_feeder_main( void* arg ) {
                     __atomic_store_n( &f->err, 1, __ATOMIC_RELEASE );
                 }
             }
+            if ( f->video ) {
+                av_stat_add( AVST_FEDDONE, 1 );
+            }
             avmsg_free( l );
             l = n;
         }
@@ -375,9 +401,10 @@ static void* av_feeder_main( void* arg ) {
     return 0;
 }
 
-static bool av_feeder_start( av_feeder_t* f, int fd ) {
+static bool av_feeder_start( av_feeder_t* f, int fd, bool video ) {
     memset( f, 0, sizeof(*f) );
     f->fd = fd;
+    f->video = video;
     avq_init( &f->q );
     if ( pthread_create( &f->th, 0, av_feeder_main, f ) != 0 ) {
         close( fd );
@@ -576,7 +603,7 @@ static void av_audio_start( const avmsg_t* m ) {
             argv[n++] = av_audio_name;
             argv[n] = 0;
             if ( av_spawn( argv, &fd, 1, &av_apid ) ) {
-                if ( av_feeder_start( &av_afeed, fd ) ) {
+                if ( av_feeder_start( &av_afeed, fd, false ) ) {
                     av_asink = AS_PIPE;
                     av_audio_open = true;
                     av_reportf( "audio capture: %s (%s through ffmpeg)", av_audio_name, av_formats[fmt].name );
@@ -760,6 +787,7 @@ static void av_video_emit( avmsg_t* m, uint64_t count ) {
         m->repeat = count > 100000U ? 100000 : (int) count;
         av_video_n += (uint64_t) m->repeat;
         av_inc( AVC_VIDEOFRAMES, (uint64_t) m->repeat );
+        av_stat_add( AVST_FEDGIVEN, 1 );
         av_feeder_give( &av_vfeed, m );
         return;
     }
@@ -778,6 +806,146 @@ static void av_video_emit( avmsg_t* m, uint64_t count ) {
     avmsg_free( m );
 }
 
+// -- the capture log (ENGINE1999_AVLOG, av.h) ------------------------------------------------------------------
+// The AV thread's own: opened when a video capture opens, a line a second while it runs (av_main()), the totals when it ends.
+
+static FILE*        av_log = 0;
+static uint64_t     av_log_t0 = 0, av_log_next = 0;
+static uint64_t     av_log_base[AVST_N];            // the counters at the start of the capture
+static uint64_t     av_log_prev[AVST_N];            // ... at the last line
+
+static const char*  av_log_names[AVST_N] = {
+    "screen", "conv", "due", "same", "copied", "copyfail", "retry", "snappool", "super", "complate", "vpool", "avlate", "sameslot", "held",
+    "copyus", "compus", "lagus", "fedgiven", "feddone"
+};
+
+// The CPU time of a process's threads and their time waiting for a core (Linux: /proc/<pid>/task/*/schedstat, ns), summed; false without it.
+// The log shows both for ffmpeg and the Engine: an encoder that is behind with little waiting is waiting for its input, with much waiting
+// it does not get a core (nice 10 against the game's threads).
+static bool av_schedstat( pid_t pid, uint64_t* run, uint64_t* wait ) {
+    char dn[64];
+    if ( pid > 0 ) {
+        snprintf( dn, sizeof(dn), "/proc/%d/task", (int) pid );
+    } else {
+        snprintf( dn, sizeof(dn), "/proc/self/task" );
+    }
+    *run = 0; *wait = 0;
+    DIR* d = opendir( dn );
+    if ( d == 0 ) {
+        return false;
+    }
+    struct dirent* e;
+    while ( ( e = readdir( d ) ) != 0 ) {
+        if ( e->d_name[0] < '0' || e->d_name[0] > '9' ) {
+            continue;
+        }
+        char fn[128];
+        snprintf( fn, sizeof(fn), "%s/%.20s/schedstat", dn, e->d_name );
+        FILE* f = fopen( fn, "r" );
+        if ( f == 0 ) {
+            continue;
+        }
+        unsigned long long r = 0, w = 0;
+        if ( fscanf( f, "%llu %llu", &r, &w ) == 2 ) {
+            *run += r; *wait += w;
+        }
+        fclose( f );
+    }
+    closedir( d );
+    return true;
+}
+
+static uint64_t     av_log_sched0[4], av_log_sched[4];    // ffmpeg's run / wait, the Engine's run / wait at the start and at the last line (ns)
+
+static void av_log_sched_read( uint64_t v[4] ) {
+    v[0] = v[1] = 0;
+    if ( av_vpid > 0 ) {
+        av_schedstat( av_vpid, &v[0], &v[1] );
+    }
+    av_schedstat( 0, &v[2], &v[3] );
+}
+
+// the four times since the last line (total: since the start) in ms; a thread that ended takes its time with it, so never below 0
+static void av_log_sched_put( bool total ) {
+    uint64_t v[4];
+    av_log_sched_read( v );
+    for ( int i=0; i < 4; ++i ) {
+        uint64_t from = total ? av_log_sched0[i] : av_log_sched[i];
+        fprintf( av_log, " %8" PRIu64, ( v[i] > from ? v[i] - from : 0U ) / UINT64_C(1000000) );
+        av_log_sched[i] = v[i];
+    }
+}
+
+static bool av_stat_is_max( int k ) {
+    return k == AVST_COPYUS || k == AVST_COMPUS || k == AVST_LAGUS;
+}
+
+static void av_log_open( void ) {
+    const char* fn = getenv( "ENGINE1999_AVLOG" );
+    if ( av_log != 0 || fn == 0 || fn[0] == '\0' ) {
+        return;
+    }
+    av_log = fopen( fn, "a" );
+    if ( av_log == 0 ) {
+        return;
+    }
+    av_log_t0 = avq_now();
+    av_log_next = av_log_t0 + UINT64_C(1000000000);
+    for ( int k=0; k < AVST_N; ++k ) {
+        av_log_base[k] = av_log_prev[k] = av_stat( (av_stat_t) k );
+        if ( av_stat_is_max( k ) ) {
+            __atomic_store_n( &av_stats[k], 0, __ATOMIC_RELAXED );
+            av_log_base[k] = av_log_prev[k] = 0;   // (for a maximum: the largest of the capture so far)
+        }
+    }
+    av_log_sched_read( av_log_sched0 );
+    memcpy( av_log_sched, av_log_sched0, sizeof(av_log_sched) );
+    fprintf( av_log, "# capture %s (%d x %d, %d fps); per second: the counters of av.h (AVST_*), the maxima in microseconds; backlog: frames the encoder has not taken;"
+                     " ffcpu / ffwait: ms ffmpeg ran / waited for a core, cpu / wait: the same for the Engine\n# %6s",
+             av_video_name, av_video_w, av_video_h, av_video_fps, "t" );
+    for ( int k=0; k < AVST_FEDGIVEN; ++k ) {
+        fprintf( av_log, " %8s", av_log_names[k] );
+    }
+    fprintf( av_log, " %8s %8s %8s %8s %8s\n", "backlog", "ffcpu", "ffwait", "cpu", "wait" );
+    fflush( av_log );
+}
+
+// a line: the counts since the last line (total: since the start, and the log is closed)
+static void av_log_line( bool total ) {
+    if ( av_log == 0 ) {
+        return;
+    }
+    uint64_t now = avq_now();
+    fprintf( av_log, "%s%6.1f", total ? "= " : "  ", (double)( now - av_log_t0 ) / 1e9 );
+    for ( int k=0; k < AVST_N; ++k ) {
+        uint64_t v = av_stat( (av_stat_t) k );
+        if ( k < AVST_FEDGIVEN ) {
+            if ( av_stat_is_max( k ) ) {
+                uint64_t all = v > av_log_prev[k] ? v : av_log_prev[k];
+                fprintf( av_log, " %8" PRIu64, total ? all : v );                  // (total: the largest of the capture)
+                __atomic_store_n( &av_stats[k], 0, __ATOMIC_RELAXED );
+                av_log_prev[k] = all;
+            } else {
+                fprintf( av_log, " %8" PRIu64, v - ( total ? av_log_base[k] : av_log_prev[k] ) );
+                av_log_prev[k] = v;
+            }
+        }
+    }
+    uint64_t given = av_stat( AVST_FEDGIVEN ), done = av_stat( AVST_FEDDONE );
+    fprintf( av_log, " %8" PRIu64, given > done ? given - done : 0U );
+    av_log_sched_put( total );
+    fputc( '\n', av_log );
+    fflush( av_log );
+    av_log_next += UINT64_C(1000000000);
+    if ( av_log_next <= now ) {
+        av_log_next = now + UINT64_C(1000000000);
+    }
+    if ( total ) {
+        fclose( av_log );
+        av_log = 0;
+    }
+}
+
 static void av_video_close_at( uint64_t t ) {
     if ( !av_video_open ) {
         return;
@@ -792,6 +960,7 @@ static void av_video_close_at( uint64_t t ) {
         av_vpend = 0;
     }
     av_video_open = false;
+    av_log_line( true );
     bool movie = av_video_movie, bmp = av_vsink == VS_BMP, ok;
     uint64_t afr = av_audio_frames, apad = av_audio_pad;
     int arate = av_audio_rate;
@@ -904,8 +1073,8 @@ static void av_video_start( const avmsg_t* m ) {
             argv[n++] = av_video_name;
             argv[n] = 0;
             if ( av_spawn( argv, fds, movie ? 2 : 1, &av_vpid ) ) {
-                bool vok = av_feeder_start( &av_vfeed, fds[0] );
-                bool aok = !movie || av_feeder_start( &av_afeed, fds[1] );
+                bool vok = av_feeder_start( &av_vfeed, fds[0], true );
+                bool aok = !movie || av_feeder_start( &av_afeed, fds[1], false );
                 if ( !vok && movie && aok ) {
                     av_feeder_end( &av_afeed );
                 }
@@ -915,6 +1084,7 @@ static void av_video_start( const avmsg_t* m ) {
                 if ( vok && aok ) {
                     av_vsink = VS_PIPE;
                     av_video_open = true;
+                    av_log_open();
                     if ( movie ) {
                         av_asink = AS_PIPE;
                         av_apid = 0;                // (the movie's ffmpeg is av_vpid)
@@ -950,6 +1120,7 @@ static void av_video_start( const avmsg_t* m ) {
     }
     av_vsink = VS_BMP;
     av_video_open = true;
+    av_log_open();
     if ( fmt == AVV_BMP || av_video_fps <= 0 ) {
         av_reportf( "%s capture: %s-000001.bmp ... (BMP)", what, av_video_name );
     }
@@ -965,14 +1136,24 @@ static bool av_video_frame( avmsg_t* m ) {
         av_video_emit( m, 1 );
         return true;
     }
+    uint64_t now = avq_now();
+    av_stat_max( AVST_LAGUS, now > m->t ? ( now - m->t ) / 1000U : 0U );
     if ( av_late( m->t ) ) {                        // (too late: the held frame stays longer)
         ++av_video_lost;
+        av_stat_add( AVST_AVLATE, 1 );
         av_inc( AVC_DROPPED, 1 );
         return false;
     }
     uint64_t n = av_video_slots_before( m->t );     // (slots before this frame: the held one shows in them)
     if ( av_vpend != 0 ) {                          // (the first frame also takes the slots before it: nothing else was there)
-        av_video_emit( av_vpend, n > av_video_slot ? n - av_video_slot : 0U );
+        uint64_t count = n > av_video_slot ? n - av_video_slot : 0U;
+        if ( count == 0 ) {                         // (this frame falls into the held one's slot: the held one is never seen)
+            ++av_video_lost;
+            av_stat_add( AVST_SAMESLOT, 1 );
+        } else if ( av_video_slot > 0 ) {
+            av_stat_add( AVST_HELD, count - 1U );
+        }
+        av_video_emit( av_vpend, count );
         av_video_slot = n > av_video_slot ? n : av_video_slot;
     }
     av_vpend = m;
@@ -1015,6 +1196,9 @@ static void* av_main( void* arg ) {
     pthread_sigmask( SIG_BLOCK, &pipeset, 0 );
     for (;;) {
         avmsg_t* l = avq_take( &av_q );
+        if ( av_log != 0 && av_video_open && avq_now() >= av_log_next ) {
+            av_log_line( false );
+        }
         if ( l != 0 ) {
             av_handle_list( l );
             continue;

@@ -52,7 +52,7 @@ cat > "$T/insttest.bas" <<'EOP'
 60 END
 EOP
 cd "$T" || exit 1
-DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" timeout 180 "$ENG" > "$T/win.out" 2>&1 &
+DISPLAY=":$N" SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$T/out.raw" ENGINE1999_SOUNDLOG="$T/snd.log" ENGINE1999_AVLOG="$T/av.log" timeout 180 "$ENG" > "$T/win.out" 2>&1 &
 ENGPID=$!
 sleep 3
 DISPLAY=":$N" "$T/xtype" 'LOAD "insttest"
@@ -210,6 +210,42 @@ PLAY "T240 O3 L1 A"
     vidmsg="$vidmsg, \"capv\" MP4, the movie \"capm\" MP4 with sound, the keys Ctrl+LShift+LAlt+V / M / S"
 fi
 echo "video captures: $vidmsg ok"
+# a program that flips two graphics layers as w3dkit does (draws on the hidden one, switches it on and the other off, clears and draws that one
+# next) during a BMP capture: every frame must show one of the two pages (2026-12-06: the capture thread read the flag of each layer when its
+# copy came to it, so a flip during a copy gave frames without either page, the HUD of 1987 flickered in the owner's movie)
+cat > "$T/fliptest.bas" <<'EOP'
+10 VIDEO FORMAT "bmp"
+20 CLS:GFX TARGET 0:GFX LINE 0,0,639,299,2,BF:GFX TARGET 3:GFX LINE 0,0,639,299,5,BF:GFX LAYER 3,OFF:B=3
+30 FRAME:BEGIN VIDEO CAPTURE "flip"
+40 FOR I=1 TO 160
+50   GFX TARGET B:GFX CLEAR 0
+60   FOR J=1 TO 200:NEXT J
+70   GFX LINE 0,0,639,299,2+B,BF
+80   GFX LAYER B,ON:GFX LAYER 3-B,OFF:B=3-B
+90   FRAME
+100 NEXT I
+110 END CAPTURE
+120 GFX RESET
+EOP
+DISPLAY=":$N" "$T/xtype" 'LOAD "fliptest"
+RUN
+' || { echo "FAILED: hosttest (typing failed)"; exit 1; }
+i=0
+while ! grep -q 'capture saved: .*flip-000001.bmp' "$T/win.out" 2> /dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+sleep 1
+nf=$(ls "$T"/flip-*.bmp 2> /dev/null | wc -l)
+[ "$nf" -ge 20 ] || { echo "FAILED: hosttest (the flipping program's capture has $nf frames, expected 20 or more; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
+# the pixel at (320, 150) of each frame (24 bit BMP, bottom-up rows): two colours, one a page
+cols=$(for f in "$T"/flip-*.bmp; do od -An -v -tx1 -j $((54 + (149 * 640 + 320) * 3)) -N3 "$f" | tr -d ' \n'; echo; done | sort | uniq -c | sort -rn)
+nc=$(echo "$cols" | wc -l)
+[ "$nc" -le 2 ] || { echo "FAILED: hosttest (frames of the flipping program show neither page: $nf frames, pixel colours with counts: $(echo $cols))"; exit 1; }
+# the capture log (ENGINE1999_AVLOG): a head line for each video capture, a line a second, the totals; the flipping program's capture copied every frame it took
+grep -q '^# capture .*flip' "$T/av.log" 2> /dev/null || { echo "FAILED: hosttest (ENGINE1999_AVLOG has no head line of the flipping program's capture)"; exit 1; }
+tot=$(awk '/^# capture / { f = /flip/ } f && /^= / { print; exit }' "$T/av.log")
+[ -n "$tot" ] || { echo "FAILED: hosttest (ENGINE1999_AVLOG has no totals line of the flipping program's capture)"; exit 1; }
+copied=$(echo "$tot" | awk '{ print $7 }')
+[ "$copied" -ge 20 ] || { echo "FAILED: hosttest (ENGINE1999_AVLOG: $copied frames copied, expected 20 or more: $tot)"; exit 1; }
+echo "flipped layers in a capture: $nf frames, every one shows a page; the capture log: $copied copied ok"
 # the recording: 32-bit float, stereo (left, right), 44100 Hz. Find the start of the sound, then the amplitudes of 220 Hz and 660 Hz in a window of the first note (0.2 .. 0.7 s)
 # and of the second one (1.2 .. 1.7 s), with the Goertzel algorithm.
 od -An -v -f -w8 "$T/out.raw" | awk '
