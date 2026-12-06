@@ -99,7 +99,7 @@ all: $(PROGS)
 # "make vmtest1" is short for "make build/vmtest1"
 $(TESTPROGS): %: $(B)/%
 
-.PHONY: all $(TESTPROGS) grammar grammar-check vmref vmref-check kit games install uninstall man-check check hosttest flicktest dist orig clean distclean
+.PHONY: all $(TESTPROGS) grammar grammar-check vmref vmref-check kit games install uninstall man-check check hosttest flicktest cap3dtest dist orig clean distclean
 
 # the quick reference of the language (docs/grammar.md and docs/grammar.html) from data/bascomp.ebnf; needs perl
 grammar:
@@ -290,6 +290,10 @@ check: $(addprefix $(B)/,$(CHECKTESTS)) engine1999 engine1999c
 # make flicktest: the window host's layer flip (stale pictures of a double buffer) with Xvfb, ffmpeg and XTest typing (flicktest.sh); skipped if the tools are missing.
 flicktest: engine1999
 	sh tests/scripts/flicktest.sh
+
+# make cap3dtest: the capture of a program that flips two layers under a 3D picture (cap3dtest.sh); skipped if the tools are missing.
+cap3dtest: engine1999
+	sh tests/scripts/cap3dtest.sh
 
 hosttest: engine1999 $(B)/gl3dtest1
 	sh tests/scripts/hosttest.sh

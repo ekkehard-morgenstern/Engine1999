@@ -233,12 +233,21 @@ typedef struct _sdlcap_state_t {
 
 static void sdlcap_read( sdlcap_state_t* st ) {
     memset( st, 0, sizeof(*st) );
-    st->place = __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE );
     for ( int j=0; j < NLAYERS; ++j ) {
         st->pri[j] = __atomic_load_n( &layers[j].priority, __ATOMIC_ACQUIRE );
         st->off[j] = __atomic_load_n( &layers[j].disabled, __ATOMIC_ACQUIRE );
     }
     st->off[NLAYERS] = __atomic_load_n( &lay3d.disabled, __ATOMIC_ACQUIRE );
+    // The place of the 3D picture as lay3d_settle() makes it, but with the flags read here: the screen thread settles it once a frame, so for up to a
+    // frame after a program's flip (the new page on, the old one off) lay3d_place still names the old page, and the picture then lay over the new
+    // one and hid the part of the HUD inside the 3D region (the owner's movie of 2026-12-06, 05:13: the compass, the coordinates, REC and the axes
+    // were missing in 3 % of the frames, the bar below the 3D region was not).
+    int place = __atomic_load_n( &lay3d_place, __ATOMIC_ACQUIRE );
+    int want = __atomic_load_n( &lay3d_under, __ATOMIC_ACQUIRE );
+    if ( want < 0 || ( want < NLAYERS && !st->off[want] ) || place < 0 ) {
+        place = want;
+    }
+    st->place = place;
 }
 
 // the layers from the back to the front as layer_order() gives them
