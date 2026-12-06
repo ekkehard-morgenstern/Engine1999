@@ -628,8 +628,13 @@ static bool repl_read_program( repl_t* repl, FILE* f, program_t* pgm ) {
     }
     bool ok = true;
     bool firstline = true;
+    // a script without line numbers (roadmap item 107): when the first line with content has no number, every line gets its file line number * 10
+    // (so ERL / 10 is the line of the file); a file that mixes numbered and unnumbered lines stays an error
+    bool autonum = false;
+    unsigned long fileline = 0, numberedlines = 0;
     char* text = 0; size_t cap = 0; ssize_t len;
     while ( ok && ( len = getline( &text, &cap, lf ) ) >= 0 ) {
+        ++fileline;
         while ( len > 0 && ( text[ len - 1 ] == '\n' || text[ len - 1 ] == '\r' ) ) {
             text[ --len ] = '\0';
         }
@@ -651,12 +656,36 @@ static bool repl_read_program( repl_t* repl, FILE* f, program_t* pgm ) {
         if ( !tokenize_line( text, tokbuf, &hdr ) ) {
             repl_report( repl, "? Syntax error in program file" );
             ok = false;
-        } else if ( hdr.lineno == LINENO_NONE ) {
-            repl_report( repl, "? Line number missing in program file" );
+        } else if ( hdr.lineno == LINENO_NONE && numberedlines == 0U && fileline <= 99999UL ) {
+            autonum = true;
+            size_t nsz = strlen( text ) + 16U;
+            char* numbered = (char*) malloc( nsz );
+            if ( numbered != 0 ) {
+                snprintf( numbered, nsz, "%lu %s", fileline * 10UL, text );
+            }
+            if ( numbered == 0 ) {
+                repl_report( repl, "? Out of memory" );
+                ok = false;
+            } else {
+                clear_buffer( tokbuf );
+                if ( !tokenize_line( numbered, tokbuf, &hdr ) ) {
+                    repl_report( repl, "? Syntax error in program file" );
+                    ok = false;
+                } else if ( !enter_line( pgm, (const uint8_t*) tokbuf->buffer, 0 ) ) {
+                    repl_report( repl, "? Out of memory" );
+                    ok = false;
+                }
+                free( numbered );
+            }
+        } else if ( hdr.lineno == LINENO_NONE || autonum ) {
+            repl_report( repl, autonum ? "? Program file mixes numbered and unnumbered lines" : "? Line number missing in program file" );
             ok = false;
-        } else if ( !enter_line( pgm, (const uint8_t*) tokbuf->buffer, 0 ) ) {
-            repl_report( repl, "? Out of memory" );
-            ok = false;
+        } else {
+            ++numberedlines;
+            if ( !enter_line( pgm, (const uint8_t*) tokbuf->buffer, 0 ) ) {
+                repl_report( repl, "? Out of memory" );
+                ok = false;
+            }
         }
     }
     free( text );

@@ -122,6 +122,12 @@ frame-stmt := FRAME [ num-expr ] .
 clip-stmt := CLIPBOARD str-expr .
 -- TOOL runs a tool, a BASIC program of the tools folder (the editors), in a state of its own and comes back when it ends: the stored program, its variables and the
 -- text on the screen stay. The optional text is the tool's argument (it reads it as ARG$(1): a file to open). Window host only.
+-- SORT a() [, descending [, first [, last]]] sorts the elements of an array in place (flat row-major indices first .. last, default all; descending <> 0: downwards; numbers by value,
+-- strings by bytes). UBOUND(a() [, d]) is the highest index of dimension d (default 1; 0 = the number of dimensions). Roadmap item 109.
+sort-stmt := SORT empty-array-ref [ TOK_COMMA num-expr [ TOK_COMMA num-expr [ TOK_COMMA num-expr ] ] ] .
+-- WRITEFILE name$, a$ [, append] writes the string as the whole file (append <> 0: behind the end of the file); READFILE$(name$) is the whole file as a string
+-- (at most 65535 bytes). Both go through the I/O drivers (driver: names) and the security policy. Roadmap item 111.
+writefile-stmt := WRITEFILE str-expr TOK_COMMA str-expr [ TOK_COMMA num-expr ] .
 tool-stmt := TOOL str-expr [ TOK_COMMA str-expr ] .
 -- ASN(x) and ACS(x) are the arc sine and cosine in the unit of DEG/RAD/GRAD; SINH COSH TANH ASINH ACOSH ATANH the hyperbolic functions; ROUND(x[,n]) rounds to n decimals
 -- (halves away from zero; n < 0: tens, hundreds), CINT(x) to an integer, CDBL(x) is x.
@@ -133,6 +139,16 @@ xfunc-call := ( MIN | MAX | ATAN2 ) TOK_LPAREN num-expr TOK_COMMA num-expr TOK_R
               REMATCH TOK_LPAREN str-expr TOK_COMMA str-expr [ TOK_COMMA num-expr [ TOK_COMMA str-expr ] ] TOK_RPAREN | REGROUPS |
               REGROUP TOK_STRING TOK_LPAREN num-expr TOK_RPAREN |
               REREPLACE TOK_STRING TOK_LPAREN str-expr TOK_COMMA str-expr TOK_COMMA str-expr [ TOK_COMMA str-expr ] TOK_RPAREN |
+              -- String helpers (roadmap item 108): UPPER$ LOWER$ TRIM$ LTRIM$ RTRIM$ (s$); REPLACE$(s$, old$, new$ [, count]) replaces every (the first count) old$;
+              -- SEGMENT$(s$, n, sep$) is the n-th piece of s$ between separators, SEGMENTS(s$, sep$) the number of pieces.
+              ( UPPER | LOWER | TRIM | LTRIM | RTRIM ) TOK_STRING TOK_LPAREN str-expr TOK_RPAREN |
+              REPLACE TOK_STRING TOK_LPAREN str-expr TOK_COMMA str-expr TOK_COMMA str-expr [ TOK_COMMA num-expr ] TOK_RPAREN |
+              SEGMENT TOK_STRING TOK_LPAREN str-expr TOK_COMMA num-expr TOK_COMMA str-expr TOK_RPAREN |
+              SEGMENTS TOK_LPAREN str-expr TOK_COMMA str-expr TOK_RPAREN |
+              -- UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH in s$ become the characters (roadmap item 114); SHELLSTATUS is the exit status of the last shell command
+              UNESCAPE TOK_STRING TOK_LPAREN str-expr TOK_RPAREN | SHELLSTATUS |
+              READFILE TOK_STRING TOK_LPAREN str-expr TOK_RPAREN |
+              UBOUND TOK_LPAREN empty-array-ref [ TOK_COMMA num-expr ] TOK_RPAREN |
               ROUND TOK_LPAREN num-expr [ TOK_COMMA num-expr ] TOK_RPAREN |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) TOK_LPAREN num-expr TOK_RPAREN |
               EXISTS TOK_LPAREN str-expr TOK_RPAREN |

@@ -92,6 +92,9 @@ bool iodev_allowed( const char* operation, const iodrv_t* drv, const char* path 
 
 // whole files (LOAD, MERGE, CHAIN read; SAVE writes)
 bool iodev_read_all( const char* name, const char* defaultdriver, uint8_t** pdata, size_t* plen, const char** perr );
+extern int iodev_shell_status;                         // the exit status of the last shell command (-1: none yet); set by SHEX and by closing an "sh:" channel
+void iodev_set_shell_status( int pcloseresult );        // decodes a pclose() result into iodev_shell_status
+bool iodev_append_all( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr );   // like iodev_write_all, but behind the end of the file
 bool iodev_write_all( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr );
 bool iodev_exists( const char* name, const char* defaultdriver );
 bool iodev_list( const char* spec, const char* defaultdriver, hlstyle_t style, void* styleud, files_emit_t emit, void* emitud,

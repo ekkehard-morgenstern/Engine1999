@@ -35,6 +35,7 @@
 #include <sys/socket.h>
 #include <strings.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 #include "iodev.h"
 #include "policy.h"
@@ -597,9 +598,13 @@ static void* sh_open( iodrv_t* drv, const char* path, unsigned mode, char* err, 
     return h;
 }
 
+int iodev_shell_status = -1;
+void iodev_set_shell_status( int r ) {
+    iodev_shell_status = r == -1 ? -1 : WIFEXITED( r ) ? WEXITSTATUS( r ) : WIFSIGNALED( r ) ? 128 + WTERMSIG( r ) : -1;
+}
 static bool sh_close( void* handle ) {
     filehandle_t* h = (filehandle_t*) handle;
-    pclose( h->f );             // the exit status of the command is not an I/O error
+    iodev_set_shell_status( pclose( h->f ) );             // the exit status of the command is not an I/O error
     free( h );
     return true;
 }
@@ -1657,7 +1662,14 @@ bool iodev_read_all( const char* name, const char* defaultdriver, uint8_t** pdat
     return true;
 }
 
+static bool iodev_write_mode( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr, unsigned mode );
 bool iodev_write_all( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr ) {
+    return iodev_write_mode( name, defaultdriver, data, len, perr, IOMODE_WRITE );
+}
+bool iodev_append_all( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr ) {
+    return iodev_write_mode( name, defaultdriver, data, len, perr, IOMODE_WRITE | IOMODE_APPEND );
+}
+static bool iodev_write_mode( const char* name, const char* defaultdriver, const void* data, size_t len, const char** perr, unsigned mode ) {
     iodrv_t* drv = 0; const char* path = 0;
     if ( !iodev_resolve( name, defaultdriver, &drv, &path, perr ) ) {
         return false;
@@ -1668,7 +1680,7 @@ bool iodev_write_all( const char* name, const char* defaultdriver, const void* d
     }
     char err[80];
     err[0] = '\0';
-    void* h = drv->open( drv, path, IOMODE_WRITE, err, sizeof(err) );
+    void* h = drv->open( drv, path, mode, err, sizeof(err) );
     if ( h == 0 ) {
         *perr = strcmp( err, "Permission denied" ) == 0 ? "Permission denied" : strcmp( err, "Is a directory" ) == 0 ? "Is a directory" :
             strcmp( err, "Bad file name" ) == 0 ? "Bad file name" : strcmp( err, "Disk full" ) == 0 ? "Disk full" :

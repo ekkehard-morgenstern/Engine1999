@@ -2185,6 +2185,8 @@ static void usage( FILE* out, const char* prog ) {
         "               environment variable\n"
         "\n"
         "Options:\n"
+        "  -e code      a line of a program (repeatable; ':' separates statements; no file name then, the lines are numbered by the loader: loops, LABEL and\n"
+        "               GOTO work across several -e); the arguments after the options are the program's\n"
         "  -i           after running the file, go on with the lines from standard input\n"
         "  --color[=when]  syntax colors in LIST and FILES: always, never or auto (the default: on a terminal, unless NO_COLOR is set)\n"
         "  --screen     run the session on a screen on the terminal's alternate screen (the default if standard input and output are terminals)\n"
@@ -2215,6 +2217,7 @@ static int host_main( int argc, char** argv ) {
     const char* colormode = "auto";
     const char* file = 0;
     int i = 1;
+    char* ecode = 0; size_t ecodelen = 0;        // the lines of -e options (roadmap item 112)
     for ( ; i < argc; ++i ) {
         const char* arg = argv[i];
         if ( strcmp( arg, "-h" ) == 0 || strcmp( arg, "--help" ) == 0 ) {
@@ -2243,7 +2246,24 @@ static int host_main( int argc, char** argv ) {
             }
             return EXIT_SUCCESS;
         }
-        if ( strcmp( arg, "-i" ) == 0 ) {
+        if ( strcmp( arg, "-e" ) == 0 ) {
+            if ( i + 1 >= argc ) {
+                fprintf( stderr, "%s: option '-e' needs a line of code\n", argv[0] );
+                return 2;
+            }
+            const char* line = argv[ ++i ];
+            size_t ll = strlen( line );
+            char* bigger = (char*) realloc( ecode, ecodelen + ll + 2U );
+            if ( bigger == 0 ) {
+                fprintf( stderr, "out of memory\n" );
+                return 2;
+            }
+            ecode = bigger;
+            memcpy( ecode + ecodelen, line, ll );
+            ecodelen += ll;
+            ecode[ ecodelen++ ] = '\n';
+            ecode[ ecodelen ] = '\0';
+        } else if ( strcmp( arg, "-i" ) == 0 ) {
             interact = true;
         } else if ( strcmp( arg, "--screen" ) == 0 ) {
             con_screenopt = 1;
@@ -2285,16 +2305,20 @@ static int host_main( int argc, char** argv ) {
     if ( basdbg_on( BASDBG_KEYS ) ) {
         return con_keydump();
     }
-    // the rest of the command line is for the program: ARGC, ARG$(n); ARG$(0) is the file ("-" for standard input)
+    if ( ecode != 0 && file != 0 ) {         // with -e the first word after the options is already an argument of the program
+        --i;
+        file = 0;
+    }
+    // the rest of the command line is for the program: ARGC, ARG$(n); ARG$(0) is the file ("-" for standard input, "-e" for -e lines)
     const char** progargs = 0;
     int numprogargs = 0;
-    if ( file != 0 || i > 1 ) {
+    if ( file != 0 || i > 1 || ecode != 0 ) {
         progargs = (const char**) calloc( (size_t)( argc - i ) + 2U, sizeof(char*) );
         if ( progargs == 0 ) {
             fprintf( stderr, "out of memory\n" );
             return 2;
         }
-        progargs[ numprogargs++ ] = file != 0 ? file : "-";
+        progargs[ numprogargs++ ] = ecode != 0 ? "-e" : file != 0 ? file : "-";
         for ( ; i < argc; ++i ) {
             progargs[ numprogargs++ ] = argv[i];
         }
@@ -2313,6 +2337,16 @@ static int host_main( int argc, char** argv ) {
     repl.argc = numprogargs;
     repl.argv = progargs;
     int status = EXIT_SUCCESS;
+    if ( ecode != 0 ) {                      // the -e lines are a program file in the memory driver
+        const char* werr = 0;
+        if ( !iodev_write_all( "mem:e99-expr.bas", 0, ecode, ecodelen, &werr ) ) {
+            fprintf( stderr, "%s: %s\n", argv[0], werr != 0 ? werr : "can't keep the -e lines" );
+            cleanup_repl( &repl );
+            return 2;
+        }
+        free( ecode );
+        file = "mem:e99-expr.bas";
+    }
     if ( file != 0 ) {
         if ( !repl_load_file( &repl, file ) ) {
             cleanup_repl( &repl );

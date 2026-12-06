@@ -595,6 +595,23 @@ The 4096 extended instructions are as follows:
                             the PNUM / PSTR that follow with the parameter bit PRTARG_USING put each value into the next field of the format (the format
                             starts again when it is used up) and the literal text around the fields; "Type mismatch" if a value does not fit the kind of
                             field, "Illegal argument" if the format has no field. Parameter 1: ends it (prints the literal text behind the last field that was used).
+    0001 10010101       FILX - whole files ( name [a append] -- s | ) C=0 P=1
+                            Parameter 3: SHELLSTATUS ( -- n ) (roadmap item 114): the exit status (0 .. 255; 128 + n when a signal ended it) of the last shell command run by a backtick literal
+                            (SHEX) or by OPEN "sh:...", known when the channel is closed; -1 before the first.
+                            Roadmap item 111. Parameter 0: READFILE$(name) ( name -- s ): the whole file (through the I/O drivers and the security policy, like LOAD), at most 65535 bytes else
+                            "String too long". Parameter 1: WRITEFILE name, a ( name a -- ) writes the string as the whole file (it is truncated); parameter 2: WRITEFILE name, a, append
+                            ( name a append -- ): append <> 0 writes behind the end of the file. Errors are the I/O errors of OPEN ("File not found", "Permission denied", ...).
+    0001 10010100       SORT - sort an array in place (param=varoffs) ( desc first last -- ) C=0 P=1
+                            Roadmap item 109. Sorts the elements with the flat (row-major) indices first .. last (last -1: to the end; both clipped to the array) in ascending order, or
+                            descending when desc is not 0: numbers by value, strings by bytes. Not stable. "Not an array" for a plain variable.
+    0001 10010011       ABND - upper bound of an array dimension (param=varoffs) ( d -- n ) C=0 P=1
+                            The highest index of dimension d (1 = the first); d = 0 gives the number of dimensions. "Subscript out of range" for d above the number of dimensions.
+    0001 10010010       STRX - string helpers ( args -- s | n ) C=0 P=1
+                            Roadmap item 108. The parameter is op * 16 + the number of arguments. Op 0 UPPER$(s), 1 LOWER$(s) ( s -- s ): case of ASCII and the Latin-9 letters; 2 TRIM$(s), 3 LTRIM$(s),
+                            4 RTRIM$(s) ( s -- s ): blanks, tabs, CR and LF removed at both / the left / the right end; 5 REPLACE$(s, old, new [, count]) ( s old new [count] -- s ): every old (the first count
+                            when count > 0) replaced by new, an empty old is "Illegal argument", a result above 65535 bytes "String too long"; 6 SEGMENT$(s, n, sep) ( s n sep -- s ): the n-th (from 1) piece of s
+                            between the separator sep (a string, not empty), "" beyond the last; 7 SEGMENTS(s, sep) ( s sep -- n ): the number of pieces, separators + 1;
+                            8 UNESCAPE$(s) ( s -- s ): \n \r \t \a \b \f \v \e \0 \\ \" \' and \xHH (two hex digits) become the characters, any other escape is "Illegal argument".
     0001 10010001       REX - regular expressions ( args -- n | s ) C=0 P=1
                             Roadmap item 115 (rex.[ch], POSIX regcomp / regexec). The parameter is op * 16 + the number of arguments. Op 0: REMATCH(s, re [, start [, flags]]) ( s re [start [flags]] -- n ):
                             the position (1 = first byte) of the first match at or after start (1 by default), 0 if none; the groups are kept. Op 1: REGROUP$(n) ( n -- s ): group n (0 .. 9) of the last
@@ -821,5 +838,9 @@ The 4096 extended instructions are as follows:
 #define INS_INSR        UINT16_C(0X18F)
 #define INS_INSS        UINT16_C(0X190)
 #define INS_REX         UINT16_C(0X191)
+#define INS_STRX        UINT16_C(0X192)
+#define INS_ABND        UINT16_C(0X193)
+#define INS_SORT        UINT16_C(0X194)
+#define INS_FILX        UINT16_C(0X195)
 
 #endif

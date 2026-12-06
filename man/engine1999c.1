@@ -38,10 +38,31 @@ A script can start with a line
 .BR #!/usr/bin/env\ engine1999c ;
 the loader skips a first line that begins with
 .BR #! .
+A program file may have no line numbers at all: the lines then get their file line number times 10 (so an error "in line 70" is line 7 of the file) and jumps use
+.BR LABEL .
+A file that mixes numbered and unnumbered lines is an error.
 .SH OPTIONS
 Options come before the file. Everything after the file (or after
 .BR \- )
 belongs to the program.
+.TP
+.BI \-e " code"
+A line of a program; repeatable. With
+.B \-e
+there is no file: the lines are the program (statements are separated by
+.BR : ),
+they are numbered by the loader like a script without line numbers (so loops,
+.B LABEL
+and
+.B GOTO
+work across several
+.BR \-e ),
+and the words after the options are the program's arguments
+.RB ( ARG$(0)
+is
+.BR \-e ).
+The exit status is that of a file. Example:
+.BR "engine1999c \-e 'PRINT 6*7'" .
 .TP
 .B \-i
 After running the file, go on with the lines from standard input.

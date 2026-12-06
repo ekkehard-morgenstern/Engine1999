@@ -789,6 +789,46 @@ bool cgen_from_toolstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
     return cgen_gen_tool( cgen, node->numbranches == 2U ? UINT16_C(1) : UINT16_C(0) ) || cgen_out_of_code_memory( comp );
 }
 
+bool cgen_from_writefilestmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
+    // NT_WRITEFILESTMT     WRITEFILE name$, a$ [, append]: 2 string branches and an optional numeric one
+    if ( node == NODE_NONE ) {
+        return cgen_bad_node( comp );
+    }
+    if ( node->type != NT_WRITEFILESTMT || ( node->numbranches != 2U && node->numbranches != 3U ) ) {
+        return cgen_unexpected_node( comp );
+    }
+    if ( !cgen_from_strexpr( cgen, comp, node->branches[0] ) || !cgen_from_strexpr( cgen, comp, node->branches[1] ) ) {
+        return false;
+    }
+    if ( node->numbranches == 3U && !cgen_from_numexpr( cgen, comp, node->branches[2] ) ) {
+        return false;
+    }
+    return cgen_gen_filx( cgen, node->numbranches == 3U ? UINT16_C(2) : UINT16_C(1) ) || cgen_out_of_code_memory( comp );
+}
+
+bool cgen_from_sortstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
+    // NT_SORTSTMT     SORT a() [, descending [, first [, last]]]: branches the NT_EMPTYARRAYREF and 0 .. 3 numeric expressions
+    if ( node == NODE_NONE ) {
+        return cgen_bad_node( comp );
+    }
+    if ( node->type != NT_SORTSTMT || node->numbranches < 1U || node->numbranches > 4U || node->branches[0] == NODE_NONE ||
+         node->branches[0]->type != NT_EMPTYARRAYREF || node->branches[0]->datalen != UINT16_C(3) ) {
+        return cgen_unexpected_node( comp );
+    }
+    uint16_t aoffs = (uint16_t)( ( ( (uint16_t) node->branches[0]->data[1] ) << UINT8_C(8) ) | node->branches[0]->data[2] );
+    static const int32_t defaults[3] = { 0, 0, -1 };
+    for ( uint16_t i=1; i <= 3U; ++i ) {
+        if ( i < node->numbranches ) {
+            if ( !cgen_from_numexpr( cgen, comp, node->branches[i] ) ) {
+                return false;
+            }
+        } else if ( !cgen_gen_phim( cgen, defaults[i-1U] ) ) {
+            return cgen_out_of_code_memory( comp );
+        }
+    }
+    return cgen_gen_sort( cgen, aoffs ) || cgen_out_of_code_memory( comp );
+}
+
 bool cgen_from_joystmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
     // NT_JOYSTMT      JOY statement (data: 1 byte of kind, 1 = DEADZONE; 1 branch of numeric expression)
     if ( node == NODE_NONE ) {

@@ -56,6 +56,16 @@ typedef struct _testcase_t {
 
 static const testcase_t cases[] = {
     // the security policy (policy.h): a program that runs may use its folder only; what is typed at the prompt is not restricted; no terminal: no questions
+    { "script: a program file without line numbers (roadmap item 107)", "#!/usr/bin/env engine1999c\n\n' count\nFOR I=1 TO 3\n  PRINT I\nNEXT\nGOTO DONE\nPRINT \"skipped\"\nLABEL DONE\nPRINT \"end\"\n", "prog.bas", "", "1\n2\n3\nend\n", "", 0, false },
+    { "script: an error names the file line * 10", "PRINT 1\nPRINT 1/0\n", "prog.bas", "", "1\n", "? Division by zero in line 20\n", 1, false },
+    { "script: numbered and unnumbered lines mixed is an error", "PRINT 1\n20 PRINT 2\n", "prog.bas", "", "", "? Program file mixes numbered and unnumbered lines\n", 2, false },
+    { "script: unnumbered lines after numbered ones is an error", "10 PRINT 1\nPRINT 2\n", "prog.bas", "", "", "? Line number missing in program file\n", 2, false },
+    { "array: SORT and UBOUND of an array parameter (roadmap item 109)", "DIM A(4)\nA(0)=4:A(1)=2:A(2)=3:A(3)=1\nCALL S(A())\nPRINT A(0);A(3)\nEND\nPROC S(X())\nSORT X():PRINT UBOUND(X())\nEND PROC\n", "prog.bas", "", "3\n14\n", "", 0, false },
+    { "files: READFILE$ / WRITEFILE in the program's folder, the policy elsewhere (roadmap item 111)", "10 ON ERROR GOTO 100\n20 WRITEFILE \"f.txt\",\"a\"+CHR$(10):WRITEFILE \"f.txt\",\"b\",1\n30 PRINT SEGMENTS(READFILE$(\"f.txt\"),CHR$(10));LEN(READFILE$(\"f.txt\")):KILL \"f.txt\"\n40 WRITEFILE \"../contest1-wf.txt\",\"x\"\n50 PRINT \"wrote\":END\n100 PRINT ERR$:END\n", "prog.bas", "", "23\nPermission denied\n", "", 0, false },
+    { "-e: one line of code (roadmap item 112)", 0, "-e 'PRINT 6*7'", "", "42\n", "", 0, false },
+    { "-e: several lines make a program, the arguments follow", 0, "-e 'FOR I=1 TO 3' -e 'PRINT I;ARG$(I)' -e 'NEXT' -e 'BYE ARGC' x y", "", "1x\n2y\n3\n", "", 2, false },
+    { "-e: an error gives status 1 and the generated line number", 0, "-e 'PRINT 1/0'", "", "", "? Division by zero in line 10\n", 1, false },
+    { "shell: SHELLSTATUS after a literal and after a closed sh: channel (roadmap item 114)", "10 A$=`exit 3`:PRINT SHELLSTATUS\n20 OPEN \"sh:exit 7\" FOR INPUT AS #1:CLOSE #1:PRINT SHELLSTATUS\n30 A$=`echo hi`:PRINT A$;SHELLSTATUS\n", "--allow=shell prog.bas", "", "3\n7\nhi0\n", "", 0, false },
     { "listing: a UTF-8 program file", "10 PRINT \"gr\xc3\xbc\xc3\x9f \xe2\x82\xac\"\n", "prog.bas", "", "gr\xfc\xdf \xa4\n", "", 0, false },
     { "listing: a Latin-9 program file", "10 PRINT \"gr\xfc\xdf \xa4\"\n", "prog.bas", "", "gr\xfc\xdf \xa4\n", "", 0, false },
     { "policy: a program may not write outside its folder", "10 ON ERROR GOTO 100\n20 OPEN \"../contest1-polx.txt\" FOR OUTPUT AS #1\n30 PRINT \"wrote\":CLOSE #1:KILL \"../contest1-polx.txt\":END\n100 PRINT ERR$:END\n", "prog.bas", "", "Permission denied\n", "", 0, false },

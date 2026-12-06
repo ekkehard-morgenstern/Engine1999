@@ -357,7 +357,9 @@ bool comp_eat_arrayindex( compiler_t* comp, node_t** pnode ) {
         return true;
     }
     if ( comp_eat_strexpr( comp, pnode ) && *pnode != NODE_NONE ) {
-        return true;
+        // a string in parentheses behind a name: not a function the Engine has (roadmap item 113), and arrays have no string subscripts yet
+        comp_error( comp, "Unknown function or array with a string subscript" );
+        return false;
     }
     return false;
 }
@@ -1991,9 +1993,10 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
         return false;
     }
     uint8_t xid = comp->currext;
-    bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD || xid == XF_REGROUP || xid == XF_REREPLACE;
+    bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD || xid == XF_REGROUP || xid == XF_REREPLACE || xid == XF_READFILE || xid == XF_UNESCAPE ||
+                 xid == XF_UPPER || xid == XF_LOWER || xid == XF_TRIM || xid == XF_LTRIM || xid == XF_RTRIM || xid == XF_REPLACE || xid == XF_SEGMENT;
     if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ||
-         xid == XF_ASSERT || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
+         xid == XF_ASSERT || xid == XF_SORT || xid == XF_WRITEFILE || xid == XF_SHELLSTATUS || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
     if ( xid == XF_JOY ) {
@@ -2096,13 +2099,48 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
         }
         return true;
     }
-    if ( xid == XF_REMATCH || xid == XF_REREPLACE ) {
+    if ( xid == XF_UBOUND ) {
+        // UBOUND ( empty-array-ref [ , num-expr ] )
+        node_t* aref = NODE_NONE; node_t* dim = NODE_NONE;
+        if ( !comp_eat_emptyarrayref( comp, &aref ) || aref == NODE_NONE ) {
+            comp_error( comp, "Array reference expected" );
+            return false;
+        }
+        if ( comp->currtok == TOK_COMMA ) {
+            if ( !comp_fetchtok( comp ) || !comp_eat_numexpr( comp, &dim ) || dim == NODE_NONE ) {
+                comp_error( comp, "Numeric expression expected" );
+                return false;
+            }
+        }
+        if ( comp->currtok != TOK_RPAREN || !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Closing parenthesis ')' expected" );
+            return false;
+        }
+        uint8_t udata[2] = { TOK_XFUNC, XF_UBOUND };
+        if ( !( dim != NODE_NONE ? comp_create_node( comp, pnode, NT_SYSNUMFUNCARGCALL, UINT8_C(2), UINT16_C(2), udata, aref, dim ) :
+                comp_create_node( comp, pnode, NT_SYSNUMFUNCARGCALL, UINT8_C(1), UINT16_C(2), udata, aref ) ) || *pnode == NODE_NONE ) {
+            out_of_memory( comp );
+            return false;
+        }
+        return true;
+    }
+    if ( xid == XF_REMATCH || xid == XF_REREPLACE || ( xid >= XF_UPPER && xid <= XF_SEGMENTS ) || xid == XF_READFILE || xid == XF_UNESCAPE ) {
         // REMATCH ( str-expr , str-expr [ , num-expr [ , str-expr ] ] )     the subject, the pattern, the start position, the flags
         // REREPLACE$ ( str-expr , str-expr , str-expr [ , str-expr ] )     the subject, the pattern, the replacement, the flags
         node_t* kids[4] = { NODE_NONE, NODE_NONE, NODE_NONE, NODE_NONE };
-        int minargs = xid == XF_REMATCH ? 2 : 3, maxargs = xid == XF_REMATCH ? 4 : 4, n = 0;
+        // the argument counts and which argument is a number ('N') or a string ('S'), per word
+        int minargs = 3, maxargs = 4, n = 0;
+        const char* kinds = "SSSS";
+        switch ( xid ) {
+            case XF_REMATCH:  minargs = 2; kinds = "SSNS"; break;
+            case XF_UPPER: case XF_LOWER: case XF_TRIM: case XF_LTRIM: case XF_RTRIM: case XF_READFILE: case XF_UNESCAPE: minargs = maxargs = 1; break;
+            case XF_REPLACE:  kinds = "SSSN"; break;
+            case XF_SEGMENT:    minargs = maxargs = 3; kinds = "SNS"; break;
+            case XF_SEGMENTS:   minargs = maxargs = 2; break;
+            default: break;
+        }
         for ( ;; ) {
-            bool numarg = xid == XF_REMATCH && n == 2;
+            bool numarg = kinds[n] == 'N';
             bool eok = numarg ? comp_eat_numexpr( comp, &kids[n] ) : comp_eat_strexpr( comp, &kids[n] );
             if ( !eok || kids[n] == NODE_NONE ) {
                 comp_error( comp, numarg ? "Numeric expression expected" : "String expression expected" );
@@ -2116,6 +2154,10 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
                 return false;
             }
         }
+        if ( comp->currtok == TOK_COMMA && n >= maxargs ) {
+            comp_error( comp, "Closing parenthesis ')' expected" );
+            return false;
+        }
         if ( n < minargs ) {
             comp_error( comp, "Comma ',' expected" );
             return false;
@@ -2125,8 +2167,10 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
             return false;
         }
         uint8_t rdata[3] = { TOK_XFUNC, xid, (uint8_t) n };
-        uint8_t rtype = xid == XF_REREPLACE ? NT_SYSSTRFUNCARGCALL : NT_SYSNUMFUNCARGCALL;
-        bool rok = n == 2 ? comp_create_node( comp, pnode, rtype, UINT8_C(2), UINT16_C(3), rdata, kids[0], kids[1] ) :
+        bool strres = xid == XF_REREPLACE || xid == XF_READFILE || xid == XF_UNESCAPE || ( xid >= XF_UPPER && xid <= XF_SEGMENT );
+        uint8_t rtype = strres ? NT_SYSSTRFUNCARGCALL : NT_SYSNUMFUNCARGCALL;
+        bool rok = n == 1 ? comp_create_node( comp, pnode, rtype, UINT8_C(1), UINT16_C(3), rdata, kids[0] ) :
+                   n == 2 ? comp_create_node( comp, pnode, rtype, UINT8_C(2), UINT16_C(3), rdata, kids[0], kids[1] ) :
                    n == 3 ? comp_create_node( comp, pnode, rtype, UINT8_C(3), UINT16_C(3), rdata, kids[0], kids[1], kids[2] ) :
                             comp_create_node( comp, pnode, rtype, UINT8_C(4), UINT16_C(3), rdata, kids[0], kids[1], kids[2], kids[3] );
         if ( !rok || *pnode == NODE_NONE ) {
@@ -2258,7 +2302,7 @@ bool comp_eat_sysnoargnumcall( compiler_t* comp, node_t** pnode ) {
     // sys-noarg-num := sys-noarg-num-name .
     // sys-noarg-num-call := sys-no-arg-num .
     uint8_t tok = comp->currtok;
-    if ( tok == TOK_XFUNC && ( comp->currext == XF_TIMER || comp->currext == XF_REGROUPS ) ) {      // TIMER, REGROUPS: no argument; the node's data are TOK_XFUNC and the extension id
+    if ( tok == TOK_XFUNC && ( comp->currext == XF_TIMER || comp->currext == XF_REGROUPS || comp->currext == XF_SHELLSTATUS ) ) {      // TIMER, REGROUPS: no argument; the node's data are TOK_XFUNC and the extension id
         uint8_t td[2] = { TOK_XFUNC, comp->currext };
         if ( !comp_fetchtok( comp ) ) {
             return false;
@@ -4337,6 +4381,63 @@ bool comp_eat_clipstmt( compiler_t* comp, node_t** pnode ) {
     return true;
 }
 
+bool comp_eat_writefilestmt( compiler_t* comp, node_t** pnode ) {
+    // writefile-stmt := WRITEFILE str-expr TOK_COMMA str-expr [ TOK_COMMA num-expr ] .       (WRITEFILE is an extension word)
+    if ( comp->currtok != TOK_XFUNC || comp->currext != XF_WRITEFILE || !comp_fetchtok( comp ) ) {
+        return false;
+    }
+    node_t* name = NODE_NONE; node_t* text = NODE_NONE; node_t* app = NODE_NONE;
+    if ( !comp_eat_strexpr( comp, &name ) || name == NODE_NONE ) {
+        comp_error( comp, "String expression expected" );
+        return false;
+    }
+    if ( comp->currtok != TOK_COMMA || !comp_fetchtok( comp ) || !comp_eat_strexpr( comp, &text ) || text == NODE_NONE ) {
+        comp_error( comp, "String expression expected" );
+        return false;
+    }
+    if ( comp->currtok == TOK_COMMA ) {
+        if ( !comp_fetchtok( comp ) || !comp_eat_numexpr( comp, &app ) || app == NODE_NONE ) {
+            comp_error( comp, "Numeric expression expected" );
+            return false;
+        }
+    }
+    if ( !( app != NODE_NONE ? comp_create_node( comp, pnode, NT_WRITEFILESTMT, UINT8_C(3), UINT16_C(0), 0, name, text, app ) :
+            comp_create_node( comp, pnode, NT_WRITEFILESTMT, UINT8_C(2), UINT16_C(0), 0, name, text ) ) || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return true;
+}
+
+bool comp_eat_sortstmt( compiler_t* comp, node_t** pnode ) {
+    // sort-stmt := SORT empty-array-ref [ TOK_COMMA num-expr [ TOK_COMMA num-expr [ TOK_COMMA num-expr ] ] ] .       (SORT is an extension word)
+    if ( comp->currtok != TOK_XFUNC || comp->currext != XF_SORT || !comp_fetchtok( comp ) ) {
+        return false;
+    }
+    node_t* kids[4] = { NODE_NONE, NODE_NONE, NODE_NONE, NODE_NONE };
+    if ( !comp_eat_emptyarrayref( comp, &kids[0] ) || kids[0] == NODE_NONE ) {
+        comp_error( comp, "Array reference expected" );
+        return false;
+    }
+    int n = 1;
+    while ( n < 4 && comp->currtok == TOK_COMMA ) {
+        if ( !comp_fetchtok( comp ) || !comp_eat_numexpr( comp, &kids[n] ) || kids[n] == NODE_NONE ) {
+            comp_error( comp, "Numeric expression expected" );
+            return false;
+        }
+        ++n;
+    }
+    bool ok = n == 1 ? comp_create_node( comp, pnode, NT_SORTSTMT, UINT8_C(1), UINT16_C(0), 0, kids[0] ) :
+              n == 2 ? comp_create_node( comp, pnode, NT_SORTSTMT, UINT8_C(2), UINT16_C(0), 0, kids[0], kids[1] ) :
+              n == 3 ? comp_create_node( comp, pnode, NT_SORTSTMT, UINT8_C(3), UINT16_C(0), 0, kids[0], kids[1], kids[2] ) :
+                       comp_create_node( comp, pnode, NT_SORTSTMT, UINT8_C(4), UINT16_C(0), 0, kids[0], kids[1], kids[2], kids[3] );
+    if ( !ok || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return true;
+}
+
 bool comp_eat_toolstmt( compiler_t* comp, node_t** pnode ) {
     // tool-stmt := TOOL str-expr [ TOK_COMMA str-expr ] .       (TOOL is an extension word)
     if ( comp->currtok != TOK_XFUNC || comp->currext != XF_TOOL || !comp_fetchtok( comp ) ) {
@@ -4517,6 +4618,12 @@ bool comp_eat_progstmt( compiler_t* comp, node_t** pnode ) {
         return true;
     }
     if ( comp_eat_toolstmt( comp, pnode ) && *pnode != NODE_NONE ) {
+        return true;
+    }
+    if ( comp_eat_sortstmt( comp, pnode ) && *pnode != NODE_NONE ) {
+        return true;
+    }
+    if ( comp_eat_writefilestmt( comp, pnode ) && *pnode != NODE_NONE ) {
         return true;
     }
     if ( comp_eat_librarystmt( comp, pnode ) && *pnode != NODE_NONE ) {

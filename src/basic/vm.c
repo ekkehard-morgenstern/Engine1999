@@ -954,6 +954,65 @@ static bool vm_array_flat( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
     return vm_error( vm, "Unsupported variable type" );
 }
 
+static int vm_cmp_dbl( const void* a, const void* b ) { double x = *(const double*) a, y = *(const double*) b; return x < y ? -1 : x > y ? 1 : 0; }
+static int vm_cmp_int( const void* a, const void* b ) { int x = *(const int16_t*) a, y = *(const int16_t*) b; return x < y ? -1 : x > y ? 1 : 0; }
+static int vm_cmp_str( const void* a, const void* b ) {
+    const vstr_t* x = (const vstr_t*) a; const vstr_t* y = (const vstr_t*) b;
+    size_t lx = x->ptr ? x->len : 0U, ly = y->ptr ? y->len : 0U;
+    int c = memcmp( x->ptr ? x->ptr : "", y->ptr ? y->ptr : "", lx < ly ? lx : ly );
+    return c != 0 ? c : ( lx < ly ? -1 : lx > ly ? 1 : 0 );
+}
+
+// ABND ( d -- n ): the highest index of dimension d (0: the number of dimensions); SORT ( desc first last -- ): sorts the elements first .. last (flat indices) in place
+static bool vm_array_bound_sort( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
+    var_t* var = vmem_var( vm->vmem, varoffs );
+    if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
+        return vm_error( vm, "Not an array" );
+    }
+    if ( opcode == INS_ABND ) {
+        double d;
+        if ( !vm_dpop_num( vm, &d ) ) {
+            return false;
+        }
+        if ( d == 0.0 ) {
+            return vm_dpush_num( vm, (double) var->numdims );
+        }
+        if ( !( d >= 1.0 && d <= (double) var->numdims ) ) {
+            return vm_error( vm, "Subscript out of range" );
+        }
+        return vm_dpush_num( vm, (double) var->dims[ (size_t) d - 1U ] - 1.0 );
+    }
+    double desc, first, last;
+    if ( !vm_dpop_num( vm, &last ) || !vm_dpop_num( vm, &first ) || !vm_dpop_num( vm, &desc ) ) {
+        return false;
+    }
+    size_t n = var->numelems;
+    size_t a = first > 0.0 ? ( first < (double) n ? (size_t) first : n ) : 0U;
+    size_t b = last < 0.0 || last >= (double) n ? n : (size_t) last + 1U;      // one past the last
+    if ( b <= a + 1U ) {
+        return true;
+    }
+    size_t cnt = b - a;
+    int (*cmp)( const void*, const void* ) = 0;
+    void* base = 0; size_t esz = 0;
+    switch ( var->type & VARTYPEM_BASE ) {
+        case VARTYPEV_FLOAT: base = var->elems.dbls + a; esz = sizeof(var->elems.dbls[0]); cmp = vm_cmp_dbl; break;
+        case VARTYPEV_INT:   base = var->elems.ints + a; esz = sizeof(var->elems.ints[0]); cmp = vm_cmp_int; break;
+        case VARTYPEV_STR:   base = var->elems.strs + a; esz = sizeof(var->elems.strs[0]); cmp = vm_cmp_str; break;
+        default: return vm_error( vm, "Unsupported variable type" );
+    }
+    qsort( base, cnt, esz, cmp );
+    if ( desc != 0.0 ) {                                    // reverse the sorted run
+        uint8_t tmp[64];
+        uint8_t* lo = (uint8_t*) base; uint8_t* hi = lo + ( cnt - 1U ) * esz;
+        while ( lo < hi ) {
+            memcpy( tmp, lo, esz ); memcpy( lo, hi, esz ); memcpy( hi, tmp, esz );
+            lo += esz; hi -= esz;
+        }
+    }
+    return true;
+}
+
 static bool vm_read_elem( vm_t* vm, uint16_t varoffs, uint8_t basetype ) {
     uint8_t numdims = 0; uint16_t diminx[MAXDIM]; vmval_t val;
     if ( !vm_pop_subscripts( vm, &numdims, diminx ) ||
@@ -1719,7 +1778,7 @@ static bool vm_shell_execute( vm_t* vm ) {
             break;
         }
     }
-    pclose( pipe );
+    iodev_set_shell_status( pclose( pipe ) );
     if ( text == 0 ) {
         return vm_error( vm, "Out of memory" );
     }
@@ -2893,6 +2952,206 @@ static bool vm_instr( vm_t* vm, uint16_t kind ) {
     return vm_dpush_num( vm, result );
 }
 
+// upper / lower case of one byte in ISO-8859-15 (ASCII, the Latin-9 letters; the sharp s, the micro sign and the like stay)
+static uint8_t vm_latin9_upper( uint8_t c ) {
+    if ( c >= 'a' && c <= 'z' ) { return (uint8_t)( c - 32 ); }
+    if ( c >= 0xE0 && c <= 0xFE && c != 0xF7 ) { return (uint8_t)( c - 32 ); }
+    switch ( c ) { case 0xFF: return 0xBE; case 0xA8: return 0xA6; case 0xB8: return 0xB4; case 0xBD: return 0xBC; default: return c; }
+}
+static uint8_t vm_latin9_lower( uint8_t c ) {
+    if ( c >= 'A' && c <= 'Z' ) { return (uint8_t)( c + 32 ); }
+    if ( c >= 0xC0 && c <= 0xDE && c != 0xD7 ) { return (uint8_t)( c + 32 ); }
+    switch ( c ) { case 0xA6: return 0xA8; case 0xB4: return 0xB8; case 0xBC: return 0xBD; case 0xBE: return 0xFF; default: return c; }
+}
+static bool vm_is_trimblank( char c ) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+// FILX: READFILE$ ( name -- s ) and WRITEFILE ( name a [append] -- ), parameter 0 / 1 / 2 (instset.h)
+static bool vm_filx( vm_t* vm, uint16_t param ) {
+    if ( param == 3 ) {
+        return vm_dpush_num( vm, (double) iodev_shell_status );
+    }
+    double app = 0.0;
+    char* name = 0; size_t namelen = 0; char* data = 0; size_t datalen = 0;
+    if ( ( param == 2 && !vm_dpop_num( vm, &app ) ) || ( param != 0 && !vm_dpop_bstr( vm, &data, &datalen ) ) ) {
+        return false;
+    }
+    if ( !vm_dpop_bstr( vm, &name, &namelen ) ) {
+        free( data );
+        return false;
+    }
+    const char* err = 0;
+    bool ok;
+    if ( memchr( name, '\0', namelen ) != 0 || name[0] == '\0' ) {
+        err = "Bad file name";
+        ok = false;
+    } else if ( param == 0 ) {
+        uint8_t* buf = 0; size_t len = 0;
+        ok = iodev_read_all( name, vm->addrcur, &buf, &len, &err );
+        free( name );
+        if ( ok && len > 65535U ) {
+            free( buf );
+            return vm_error( vm, "String too long" );
+        }
+        if ( !ok ) {
+            return vm_error( vm, err != 0 ? err : "Device I/O error" );
+        }
+        char* str = vm_new_string( vm, (const char*) buf, len );
+        free( buf );
+        return str != 0 && vm_push_string_n( vm, str, len );
+    } else {
+        ok = app != 0.0 ? iodev_append_all( name, vm->addrcur, data, datalen, &err ) : iodev_write_all( name, vm->addrcur, data, datalen, &err );
+    }
+    free( name ); free( data );
+    return ok || vm_error( vm, err != 0 ? err : "Device I/O error" );
+}
+
+// STRX ( ... ): UPPER$ LOWER$ TRIM$ LTRIM$ RTRIM$ REPLACE$ SEGMENT$ SEGMENTS; param = op * 16 + the number of arguments (instset.h)
+static bool vm_strx( vm_t* vm, uint16_t param ) {
+    int op = param >> 4, nargs = param & 15;
+    char* a[3] = { 0, 0, 0 };
+    size_t al[3] = { 0, 0, 0 };
+    double num = 0.0, cnt = 0.0;
+    bool ok = true;
+    // arguments come off the stack last first; SEGMENT$'s middle one and REPLACE$'s fourth are numbers
+    if ( op == 5 && nargs == 4 ) {
+        ok = vm_dpop_num( vm, &cnt );
+    }
+    if ( ok && op == 6 ) {
+        ok = vm_dpop_bstr( vm, &a[2], &al[2] ) && vm_dpop_num( vm, &num ) && vm_dpop_bstr( vm, &a[0], &al[0] );
+    } else {
+        int ns = op == 5 ? 3 : nargs;
+        for ( int i = ns - 1; ok && i >= 0; --i ) {
+            ok = vm_dpop_bstr( vm, &a[i], &al[i] );
+        }
+    }
+    if ( !ok ) {
+        for ( int i=0; i < 3; ++i ) { free( a[i] ); }
+        return false;
+    }
+    char* out = 0; size_t outlen = 0;
+    const char* err = 0;
+    double numres = 0.0;
+    const char* s = a[0]; size_t sl = al[0];
+    switch ( op ) {
+        case 0: case 1:
+            out = (char*) malloc( sl + 1U );
+            if ( out != 0 ) {
+                for ( size_t i=0; i < sl; ++i ) {
+                    out[i] = (char)( op == 0 ? vm_latin9_upper( (uint8_t) s[i] ) : vm_latin9_lower( (uint8_t) s[i] ) );
+                }
+                outlen = sl;
+            }
+            break;
+        case 2: case 3: case 4: {
+            size_t b = 0, e = sl;
+            while ( op != 4 && b < e && vm_is_trimblank( s[b] ) ) { ++b; }
+            while ( op != 3 && e > b && vm_is_trimblank( s[e-1] ) ) { --e; }
+            outlen = e - b;
+            out = (char*) malloc( outlen + 1U );
+            if ( out != 0 ) { memcpy( out, s + b, outlen ); }
+            break;
+        }
+        case 5: {
+            const char* old = a[1]; size_t ol = al[1];
+            const char* nw = a[2];  size_t nl = al[2];
+            if ( ol == 0U || cnt < 0.0 || cnt > 2147483647.0 ) { err = "Illegal argument"; break; }
+            size_t limit = nargs == 4 && cnt > 0.0 ? (size_t) cnt : (size_t) -1;
+            size_t cap = sl + 1U, pos = 0, done = 0;
+            out = (char*) malloc( cap );
+            while ( out != 0 && pos < sl ) {
+                if ( done < limit && sl - pos >= ol && memcmp( s + pos, old, ol ) == 0 ) {
+                    if ( outlen + nl + 1U > cap ) {
+                        cap = ( outlen + nl + 1U ) * 2U;
+                        char* bigger = (char*) realloc( out, cap );
+                        if ( bigger == 0 ) { free( out ); out = 0; break; }
+                        out = bigger;
+                    }
+                    memcpy( out + outlen, nw, nl ); outlen += nl; pos += ol; ++done;
+                } else {
+                    if ( outlen + 2U > cap ) {
+                        cap = ( outlen + 2U ) * 2U;
+                        char* bigger = (char*) realloc( out, cap );
+                        if ( bigger == 0 ) { free( out ); out = 0; break; }
+                        out = bigger;
+                    }
+                    out[outlen++] = s[pos++];
+                }
+                if ( outlen > 65535U ) { err = "String too long"; break; }
+            }
+            break;
+        }
+        case 6: case 7: {
+            const char* sep = op == 6 ? a[2] : a[1]; size_t pl = op == 6 ? al[2] : al[1];
+            if ( pl == 0U || ( op == 6 && !( num >= 1.0 && num < 2147483647.0 ) ) ) { err = "Illegal argument"; break; }
+            size_t want = op == 6 ? (size_t) num : 0U, idx = 1, start = 0, pos = 0, total = 1;
+            bool found = false;
+            while ( pos < sl ) {
+                if ( sl - pos >= pl && memcmp( s + pos, sep, pl ) == 0 ) {
+                    if ( idx == want ) { outlen = pos - start; found = true; start = start; break; }
+                    ++idx; ++total; pos += pl; start = pos;
+                } else {
+                    ++pos;
+                }
+            }
+            if ( op == 7 ) { numres = (double) total; break; }
+            if ( !found && idx == want ) { outlen = sl - start; found = true; }
+            if ( !found ) { outlen = 0; start = sl; }
+            out = (char*) malloc( outlen + 1U );
+            if ( out != 0 ) { memcpy( out, s + start, outlen ); }
+            break;
+        }
+        case 8: {
+            out = (char*) malloc( sl + 1U );
+            for ( size_t i=0; out != 0 && i < sl; ++i ) {
+                if ( s[i] != '\\' ) { out[outlen++] = s[i]; continue; }
+                if ( ++i >= sl ) { err = "Illegal argument"; break; }
+                switch ( s[i] ) {
+                    case 'n': out[outlen++] = '\n'; break;
+                    case 'r': out[outlen++] = '\r'; break;
+                    case 't': out[outlen++] = '\t'; break;
+                    case 'a': out[outlen++] = '\a'; break;
+                    case 'b': out[outlen++] = '\b'; break;
+                    case 'f': out[outlen++] = '\f'; break;
+                    case 'v': out[outlen++] = '\v'; break;
+                    case 'e': out[outlen++] = 27; break;
+                    case '0': out[outlen++] = 0; break;
+                    case '\\': case '"': case '\'': out[outlen++] = s[i]; break;
+                    case 'x': {
+                        int v = 0, got = 0;
+                        while ( got < 2 && i + 1U < sl && isxdigit( (unsigned char) s[i+1U] ) ) {
+                            int c = (unsigned char) s[++i];
+                            v = v * 16 + ( c <= '9' ? c - '0' : ( c | 32 ) - 'a' + 10 );
+                            ++got;
+                        }
+                        if ( got == 0 ) { err = "Illegal argument"; } else { out[outlen++] = (char) v; }
+                        break;
+                    }
+                    default: err = "Illegal argument"; break;
+                }
+                if ( err != 0 ) { break; }
+            }
+            break;
+        }
+        default:
+            err = "Illegal argument";
+            break;
+    }
+    for ( int i=0; i < 3; ++i ) { free( a[i] ); }
+    if ( err != 0 ) {
+        free( out );
+        return vm_error( vm, err );
+    }
+    if ( op == 7 ) {
+        return vm_dpush_num( vm, numres );
+    }
+    if ( out == 0 ) {
+        return vm_error( vm, "Out of memory" );
+    }
+    char* str = vm_new_string( vm, out, outlen );
+    free( out );
+    return str != 0 && vm_push_string_n( vm, str, outlen );
+}
+
 // REX ( ... ): REMATCH / REGROUP$ / REREPLACE$ / REGROUPS; param = op * 16 + the number of arguments (rex.h)
 static bool vm_rex( vm_t* vm, uint16_t param ) {
     int op = param >> 4, nargs = param & 15;
@@ -2933,7 +3192,7 @@ static bool vm_rex( vm_t* vm, uint16_t param ) {
             size_t gl = 0;
             const char* gt = rex_group( (int) grp, &gl );
             out = vm_new_string( vm, gt, gl );
-            return out != 0 && vm_push_string( vm, out );
+            return out != 0 && vm_push_string_n( vm, out, gl );
         }
         if ( op == 0 ) {
             if ( !( start >= 1.0 && start < 2147483647.0 ) ) {
@@ -2959,7 +3218,7 @@ static bool vm_rex( vm_t* vm, uint16_t param ) {
     if ( isstrres ) {
         char* s = vm_new_string( vm, out, outlen );
         free( out );
-        return s != 0 && vm_push_string( vm, s );
+        return s != 0 && vm_push_string_n( vm, s, outlen );
     }
     return vm_dpush_num( vm, (double) pos );
 }
@@ -5169,6 +5428,7 @@ static bool vm_step( vm_t* vm ) {
         case INS_STRN: return vm_string_n( vm, param16 );
         case INS_INSR: return vm_instr( vm, param16 );
         case INS_REX: return vm_rex( vm, param16 );
+        case INS_STRX: return vm_strx( vm, param16 );
         case INS_RAND: return vm_randomize( vm, param16 != 0 );
         case INS_ANGM:
             if ( param16 < 1 || param16 > 3 ) {
@@ -5193,6 +5453,8 @@ static bool vm_step( vm_t* vm ) {
         case INS_PEKS: return vm_peek_string( vm );
         case INS_POKE: return vm_poke( vm );
         case INS_ACNT: case INS_AFLT: return vm_array_flat( vm, opcode, param16 );
+        case INS_FILX: return vm_filx( vm, param16 );
+        case INS_ABND: case INS_SORT: return vm_array_bound_sort( vm, opcode, param16 );
         case INS_GFXC: return vm_gfx_command( vm, param16 );
         case INS_GFXQ: return vm_gfx_query( vm, param16 );
         case INS_DSGN: return vm_design_start( vm, param16 );

@@ -10,6 +10,10 @@ echo 'PRINT 1+2' | engine1999c    BASIC lines on standard input
 engine1999c                       on a terminal: a banner and "Ready." prompts, like the window version
 ```
 
+**`-e code` (2026-12-06, roadmap item 112):** `engine1999c -e 'PRINT 6*7'`; the option is repeatable and each is one program line (`:` separates statements); with `-e` there is no file name, the lines are kept in the `mem:` driver and loaded like a script without numbers (below: file line * 10, so `-e` number 3 is "line 30"), so `FOR` loops, `LABEL` and `GOTO` work across several `-e`; the words after the options are the program's `ARG$(1..)` (`ARG$(0)` is `-e`); `-i` goes on with standard input afterwards; exit statuses as for a file. Not in the window host (it has `--script`). Tests: `contest1` +3.
+
+**Scripts without line numbers (2026-12-06, roadmap item 107):** a program file whose first line with content has no number is numbered by the loader: every line gets its file line number times 10 (blank lines and the `#!` line keep their place, so `? Division by zero in line 70` is line 7 of the file; files up to 99999 lines); jumps use `LABEL` (`GOTO DONE` ... `LABEL DONE`). A file that mixes numbered and unnumbered lines is an error ("Program file mixes numbered and unnumbered lines" / "Line number missing in program file"). It works for `LOAD`, `RUN`, `CHAIN` and `MERGE` in both hosts (`MERGE` without `APPEND` overwrites lines 10, 20, ...: use `APPEND`); the stdin script `engine1999c -` is unchanged (direct mode lines). Tests: `contest1` +4.
+
 A script can start with a `#!` line (`#!/usr/bin/env engine1999c`): the loader skips a first line that begins with `#!` in text listings (also for `LOAD` and `MERGE` in the window version).
 The file is a `.bas` listing or a binary `.e99` file, found the way `LOAD` finds it (`engine1999c prog` finds `prog.bas`).
 

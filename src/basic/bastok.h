@@ -494,6 +494,20 @@ bool read_brclit( rbuf_t* rbuf, char** ptarget );
 #define XF_REGROUP      UINT8_C(47)         // REGROUP$(n): group n (0 = the whole match) of the last REMATCH
 #define XF_REGROUPS     UINT8_C(48)         // REGROUPS: the number of groups of the last successful REMATCH, -1 if it found nothing
 #define XF_REREPLACE    UINT8_C(49)         // REREPLACE$(s$, re$, new$ [, flags$]): s$ with the first (flag g: every) match replaced
+#define XF_UPPER        UINT8_C(50)         // UPPER$(s$): upper case (ASCII and the Latin-9 letters)
+#define XF_LOWER        UINT8_C(51)         // LOWER$(s$)
+#define XF_TRIM         UINT8_C(52)         // TRIM$(s$): without blanks, tabs and line ends at both ends
+#define XF_LTRIM        UINT8_C(53)         // LTRIM$(s$)
+#define XF_RTRIM        UINT8_C(54)         // RTRIM$(s$)
+#define XF_REPLACE      UINT8_C(55)         // REPLACE$(s$, old$, new$ [, count]): every (at most count) old$ replaced by new$
+#define XF_SEGMENT        UINT8_C(56)         // SEGMENT$(s$, n, sep$): the n-th (1 = first) piece of s$ between separators
+#define XF_SEGMENTS       UINT8_C(57)         // SEGMENTS(s$, sep$): the number of pieces (separators + 1)
+#define XF_UBOUND       UINT8_C(58)         // UBOUND(a() [, d]): the highest index of dimension d (1 = the first; 0 = the number of dimensions)
+#define XF_SORT         UINT8_C(59)         // SORT a() [, descending [, first [, last]]]: sorts the elements (flat indices) in place
+#define XF_READFILE     UINT8_C(60)         // READFILE$(name$): the whole file as a string (at most 65535 bytes)
+#define XF_WRITEFILE    UINT8_C(61)         // WRITEFILE name$, a$ [, append]: the string as the whole file (append <> 0: behind its end)
+#define XF_UNESCAPE     UINT8_C(62)         // UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH of s$ turned into the characters
+#define XF_SHELLSTATUS  UINT8_C(63)         // SHELLSTATUS: the exit status of the last shell command (backtick literal, closed OPEN "sh:..."), -1 before the first
 #define XF_ASSERT       UINT8_C(45)         // ASSERT expr [, message$]: a test condition (assertlog.h; roadmap item 104)
 #define XF_VIDEO        UINT8_C(44)         // VIDEO: in BEGIN / END VIDEO CAPTURE, and VIDEO FORMAT a$
 #define XF_HASH         UINT8_C(36)         // HASH(a [,b [,c [,d]]]): a number in [0, 1) from up to four integers (noise.h)

@@ -79,13 +79,7 @@ the parts when items are done or added.
 | 96 | **1987 / engine**: the world at real scale: a 5 km view with a rings-of-detail terrain, forests and mountains in the distance, haze that starts late and hides every change (the owner's proposal of 2026-11-21: chunks of 500 m, a window of 21 x 21, everything made at the start, fog from 3 .. 4 km; see the numbers and the plan in the row) | Medium | `docs/roadmap/projects.md` |
 | 97 | Performance follow-ups: VM fusion of string / call code, SIMD measurements on other CPUs, cost of a palette change (open) | Low-Medium | [I/O, VM and limits](roadmap/io-and-vm.md) |
 | 98 | Hardware renderer: spread the vertex-buffer uploads over frames (the last stutter source; batching draw calls judged not worth it yet) (open) | Low-Medium | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) |
-| 107 | Scripts: unnumbered program files, auto-numbered, `LABEL` for jumps (open) | Medium | [Language](roadmap/language.md) |
-| 108 | Scripts: string functions `UPPER$` `LOWER$` `TRIM$` `REPLACE$` `FIELD$` (open) | Medium | [Language](roadmap/language.md) |
-| 109 | Scripts: `UBOUND` / `LBOUND`, `SORT`, (`ASSOC` dictionaries, see item 26) (open) | Medium | [Language](roadmap/language.md) |
-| 111 | Scripts: `READFILE$` / `WRITEFILE` (open) | Low-Medium | [Language](roadmap/language.md) |
-| 112 | Scripts: `engine1999c -e 'code'` (open) | Low-Medium | [Language](roadmap/language.md) |
-| 113 | Diagnostics: "Internal error" for unknown functions; undefined variables read 0 silently (strict mode idea) (open) | Medium-Low | [Language](roadmap/language.md) |
-| 114 | Scripts: string escapes (opt-in), exit status of shell commands (open) | Low | [Language](roadmap/language.md) |
+| 113 | Diagnostics: the strict mode for undefined variables (the "Internal error" for unknown functions is fixed) (*decision*) | Medium-Low | [language](roadmap/language.md) |
 
 
 *Token space (2026-11-01):* the one-byte tokens 0..255 are used up (only the unused `PUT`, 13, is free). New words are **extension words**: token 254 (`TOK_XFUNC`) plus a second byte (`XF_*`, table `xkeywtbl` in `bastok.c`): 255 more are possible. `SPACE STRING MIN MAX ATAN2` are the first. Keep this in mind when adding words: a new word is an `xkeywtbl` row plus its parser branch, not a `TOK_` define.

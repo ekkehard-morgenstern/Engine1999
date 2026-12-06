@@ -470,6 +470,39 @@ A number that does not fit its field is printed in full with a `%` in front. A n
 - `SPACE$(n)`: n blanks. `STRING$(n,c)`: n copies of a character; `c` is a character code 0..255 (`STRING$(3,0)` is three zero bytes) or a string, whose first character is used (an empty string is "Illegal argument"). n is 0..65535, else "Illegal argument".
 - **New reserved words** `SPACE STRING MIN MAX ATAN2`, but they are the first **extension words**: the one-byte token space (0..255) is full, so these are stored as the token `TOK_XFUNC` (254) followed by one byte naming the word (`XF_*` in `bastok.h`, table `xkeywtbl` in `bastok.c`). To the programmer nothing differs from any other reserved word (they list in upper case, `--list-keywords` and the man page include them). **New words are added to that table from now on**: 255 more are possible. Instructions `MTH2 0x17E` (`( x y -- z )`, parameter 1 MIN, 2 MAX, 3 ATAN2) and `STRN 0x17F` (`( n c -- s )`, parameter 0 code, 1 string, 2 `SPACE$`). Tests: `vmtest1` (17), `repltest1` (2), `asmtest1` (2).
 
+## Escapes and shell status: `UNESCAPE$`, `SHELLSTATUS` (2026-12-06, roadmap item 114)
+
+Two new reserved words (extension words 62, 63):
+
+- `UNESCAPE$(s$)`: turns the escapes of `s$` into characters: `\n` (10), `\r`, `\t`, `\a`, `\b`, `\f`, `\v`, `\e` (27), `\0` (0), `\\`, `\"`, `\'` and `\xHH` (one or two hex digits); any other escape or a lone backslash at the end is "Illegal argument". String literals themselves are **not** changed (a backslash stays a backslash: paths and the screen strings of the games keep working): write `UNESCAPE$("a\nb")`. Design decision (revisit if unwanted): no `E"..."` literal prefix, a function does the job without touching the tokenizer.
+- `SHELLSTATUS`: the exit status (0 .. 255; 128 + the signal number when a signal ended the command) of the last shell command, run by a backtick literal or by `OPEN "sh:..."` (known when the channel is closed); -1 before the first. No argument, like `TIMER`.
+
+## Whole files: `READFILE$`, `WRITEFILE` (2026-12-06, roadmap item 111)
+
+Two new reserved words (extension words 60, 61; one instruction `FILX` 0x195), for scripts that need neither a channel number nor `CLOSE`:
+
+- `READFILE$(name$)`: the whole file as a string (binary safe). `name$` may carry a driver (`mem:`, `local:`, `config:`, `res:` ...) and the security policy applies as for `OPEN`; more than 65535 bytes is "String too long"; errors are those of `OPEN` ("File not found", "Permission denied", "Is a directory", ...).
+- `WRITEFILE name$, a$ [, append]`: writes `a$` as the whole file (an existing file is truncated); `append` <> 0 writes behind its end (the file is made if it is not there). `WRITEFILE "x", ""` makes an empty file.
+- `FOR I=1 TO SEGMENTS(T$,CHR$(10)):PRINT SEGMENT$(T$,I,CHR$(10)):NEXT` splits what `READFILE$` gave into lines (item 108). Not made: `READFILE$` of more than 65535 bytes in parts (use `OPEN` and `INPUT$`).
+
+## Arrays: `UBOUND`, `SORT` (2026-12-06, roadmap item 109)
+
+Two new reserved words (extension words 58 and 59; instructions `ABND` 0x193 and `SORT` 0x194):
+
+- `UBOUND(a() [, d])`: the highest index of dimension `d` of the array `a` (1 = the first, the default; `DIM A(5)` gives 4, `DIM M(3,4)` gives `UBOUND(M(),2)` = 3); `d` = 0 gives the number of dimensions; a `d` above that is "Subscript out of range". The array is written with empty parentheses as in `FOR EACH` / `ERASE`; an array parameter of a `PROC` works. There is no `LBOUND`: the lower bound is always 0 (`OPTION BASE` is not a feature).
+- `SORT a() [, descending [, first [, last]]]`: sorts the elements in place, by value for numbers, by bytes for strings (`"Zed" < "app"`), not stable. `first` and `last` are flat (row-major) indices, default the whole array; both are clipped to the array; `descending` <> 0 sorts downwards. A multi-dimensional array is sorted as one run of its elements.
+- Design decision (revisit if unwanted): `ASSOC` (a dictionary) is not part of this; `DYNAMIC` / `ASSOC` stay reserved words without a function (roadmap item 26).
+
+## String helpers: `UPPER$`, `LOWER$`, `TRIM$`, `LTRIM$`, `RTRIM$`, `REPLACE$`, `SEGMENT$`, `SEGMENTS` (2026-12-06, roadmap item 108)
+
+Eight new reserved words (extension words 50 .. 57; one instruction `STRX`; none of them is used as a name in `demos/` or `tools/`; `PIECE` was dropped because `tools/house3d.bas` has a `PROC PIECE`, and `FIELD` is a reserved word since the random access files):
+
+- `UPPER$(s$)`, `LOWER$(s$)`: the case of the ASCII letters and of the Latin-9 letters (ä Ä, ÿ Ÿ, š Š, ž Ž, œ Œ ...); `ß`, `×`, `÷`, `µ` stay.
+- `TRIM$(s$)`, `LTRIM$(s$)`, `RTRIM$(s$)`: space, tab, CR and LF removed at both / the left / the right end.
+- `REPLACE$(s$, old$, new$ [, count])`: every `old$` replaced by `new$` (left to right, not overlapping), or the first `count` of them when `count` > 0; an empty `old$` is "Illegal argument"; a result above 65535 bytes "String too long".
+- `SEGMENT$(s$, n, sep$)`: the `n`-th (1 = first) piece of `s$` between the separator `sep$` (any string, not empty); "" beyond the last piece; `n` < 1 is "Illegal argument". `SEGMENTS(s$, sep$)`: the number of pieces, separators + 1 (so `SEGMENTS("", ",")` is 1). Together: `FOR I=1 TO SEGMENTS(L$,","):PRINT SEGMENT$(L$,I,","):NEXT`.
+- Binary safe (zero bytes are ordinary bytes). A wrong argument count or type is a compile error.
+
 ## Regular expressions: `REMATCH`, `REGROUP$`, `REGROUPS`, `REREPLACE$` (2026-12-06, roadmap item 115)
 
 Four new reserved words (extension words 46 .. 49), on the POSIX `regcomp()` / `regexec()` of the C library (`rex.[ch]`; both hosts and built executables, no policy needed):

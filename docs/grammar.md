@@ -144,8 +144,18 @@ clip-stmt := CLIPBOARD str-expr .
 
 > TOOL runs a tool, a BASIC program of the tools folder (the editors), in a state of its own and comes back when it ends: the stored program, its variables and the
 > text on the screen stay. The optional text is the tool's argument (it reads it as ARG$(1): a file to open). Window host only.
+> SORT a() [, descending [, first [, last]]] sorts the elements of an array in place (flat row-major indices first .. last, default all; descending \<\> 0: downwards; numbers by value,
+> strings by bytes). UBOUND(a() [, d]) is the highest index of dimension d (default 1; 0 = the number of dimensions). Roadmap item 109.
 
 ```ebnf
+sort-stmt := SORT empty-array-ref [ "," num-expr [ "," num-expr [ "," num-expr ] ] ] .
+```
+
+> WRITEFILE name$, a$ [, append] writes the string as the whole file (append \<\> 0: behind the end of the file); READFILE$(name$) is the whole file as a string
+> (at most 65535 bytes). Both go through the I/O drivers (driver: names) and the security policy. Roadmap item 111.
+
+```ebnf
+writefile-stmt := WRITEFILE str-expr "," str-expr [ "," num-expr ] .
 tool-stmt := TOOL str-expr [ "," str-expr ] .
 ```
 
@@ -161,6 +171,16 @@ xfunc-call := ( MIN | MAX | ATAN2 ) "(" num-expr "," num-expr ")" |
               REMATCH "(" str-expr "," str-expr [ "," num-expr [ "," str-expr ] ] ")" | REGROUPS |
               REGROUP "$" "(" num-expr ")" |
               REREPLACE "$" "(" str-expr "," str-expr "," str-expr [ "," str-expr ] ")" |
+    (* String helpers (roadmap item 108): UPPER$ LOWER$ TRIM$ LTRIM$ RTRIM$ (s$); REPLACE$(s$, old$, new$ [, count]) replaces every (the first count) old$; *)
+    (* SEGMENT$(s$, n, sep$) is the n-th piece of s$ between separators, SEGMENTS(s$, sep$) the number of pieces. *)
+              ( UPPER | LOWER | TRIM | LTRIM | RTRIM ) "$" "(" str-expr ")" |
+              REPLACE "$" "(" str-expr "," str-expr "," str-expr [ "," num-expr ] ")" |
+              SEGMENT "$" "(" str-expr "," num-expr "," str-expr ")" |
+              SEGMENTS "(" str-expr "," str-expr ")" |
+    (* UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH in s$ become the characters (roadmap item 114); SHELLSTATUS is the exit status of the last shell command *)
+              UNESCAPE "$" "(" str-expr ")" | SHELLSTATUS |
+              READFILE "$" "(" str-expr ")" |
+              UBOUND "(" empty-array-ref [ "," num-expr ] ")" |
               ROUND "(" num-expr [ "," num-expr ] ")" |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) "(" num-expr ")" |
               EXISTS "(" str-expr ")" |
