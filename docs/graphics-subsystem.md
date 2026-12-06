@@ -90,6 +90,7 @@ TXT FILL x1,y1,x2,y2 [, chr [, fg [, bg]]]   fills an area; an omitted part is l
 TXT COPY x1,y1,x2,y2, tx, ty          copies an area (may overlap)                 (MOVE)
 TXT INVERT x1,y1,x2,y2                swaps pen and paper in an area              (INV)
 TXT SAVE a$   /   TXT LOAD a$         the whole text screen as an 8000 byte string / back   (SCRSV, SCRLD)
+TXT DUMP f$   /   GFX DUMP f$        state dump for tests (item 103): the text screen as UTF-8 text, one line a row (both hosts; the console host in screen mode) / layers, palettes, sprites and the text state as JSON (window host); `f$` goes through the I/O subsystem (driver names, the security policy: a write)
 -- tiles
 TILE DEF n, a$                        tile image n (0..255) from 384 bytes;  TILE GET n, a$ reads it back
 TILE SET x, y, n                      the cell (0..40, 0..12) of the visible tile screen shows tile n

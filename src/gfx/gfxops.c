@@ -65,6 +65,8 @@ static const gfxcmd_t cmds[] = {
     { "TXT", "INVERT",   GFXOP_TXTINVERT,"nnnn",     0, false },
     { "TXT", "SAVE",     GFXOP_TXTSAVE,  "v",        0, false },
     { "TXT", "LOAD",     GFXOP_TXTLOAD,  "s",        0, false },
+    { "TXT", "DUMP",     GFXOP_TXTDUMP,  "s",        0, false },
+    { "GFX", "DUMP",     GFXOP_GFXDUMP,  "s",        0, false },
     { "",    "CLS",      GFXOP_CLS,      "",         0, false },
     { "",    "LOCATE",   GFXOP_LOCATE,   "nn",       0, false },
     { "",    "HTAB",     GFXOP_HTAB,     "n",        0, false },

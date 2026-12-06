@@ -67,6 +67,17 @@ See
 in
 .BR engine1999\-basic (7).
 .TP
+.B \-\-headless
+Run without an X server or a visible window, on SDL's offscreen video driver
+(a
+.B SDL_VIDEODRIVER
+set in the environment wins; the
+.B dummy
+driver works too).
+Screenshots,
+.B \-\-script
+and the hardware 3D renderer (where OpenGL is available) still work.
+.TP
 .BR \-\-fixedstep [= hz ]
 Run on a fixed step clock (for tests, with
 .BR \-\-script ):

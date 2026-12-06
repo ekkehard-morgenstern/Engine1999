@@ -806,6 +806,14 @@ static int sdlscr_worker( void* arg ) {
         SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC
     );
     if ( renderer == 0 ) {
+        // no accelerated renderer (the "dummy" video driver, no GPU): draw in software on the window's surface
+        renderer = SDL_CreateRenderer( window, -1, SDL_RENDERER_SOFTWARE );
+    }
+    if ( renderer == 0 ) {
+        SDL_Surface* ws = SDL_GetWindowSurface( window );
+        if ( ws != 0 ) renderer = SDL_CreateSoftwareRenderer( ws );
+    }
+    if ( renderer == 0 ) {
         print_sdlerror( "create renderer" );
         goto ERR3;
     }

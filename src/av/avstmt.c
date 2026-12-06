@@ -32,6 +32,8 @@
 #include "bmp.h"
 #include "iodev.h"
 #include "gfxops.h"
+#include "textscreen.h"
+#include "keyseq.h"
 #include <spawn.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -231,6 +233,51 @@ bool avstmt_screenshot( const char* s, size_t slen, const char* defdrv, const ch
     }
     free( data );
     free( pix );
+    return ok;
+}
+
+bool avstmt_dump_write( const char* s, size_t slen, const char* defdrv, const void* data, size_t len, const char** err ) {
+    static char errbuf[200];
+    if ( slen == 0 || strlen( s ) != slen ) {
+        *err = "Illegal argument (file name)";
+        return false;
+    }
+    const char* ioerr = 0;
+    if ( !iodev_write_all( s, defdrv, data, len, &ioerr ) ) {
+        snprintf( errbuf, sizeof(errbuf), "%s", ioerr ? ioerr : "Can't write the file" );
+        *err = errbuf;
+        return false;
+    }
+    return true;
+}
+
+bool avstmt_dump_text( const char* s, size_t slen, const char* defdrv, const char** err ) {
+    int w = 0, h = 0;
+    txtscr_getscreensize( &w, &h );
+    if ( w < 1 || h < 1 ) {
+        *err = "No text screen";
+        return false;
+    }
+    char* row = (char*) malloc( (size_t) w + 1U );
+    char* out = (char*) malloc( (size_t) h * ( (size_t) w * 4U + 1U ) + 1U );       // (a Latin-9 byte is at most 3 bytes of UTF-8)
+    if ( row == 0 || out == 0 ) {
+        free( row ); free( out );
+        *err = "Out of memory";
+        return false;
+    }
+    size_t n = 0;
+    for ( int y=0; y < h; ++y ) {
+        for ( int x=0; x < w; ++x ) {
+            unsigned c = TXTSCR_CELL_CHR( txtscr_getdisplaycell( y, x ) );
+            row[x] = (char)( c < 32 || c == 127 ? ' ' : c );
+        }
+        int e = w;
+        while ( e > 0 && row[e-1] == ' ' ) --e;
+        n += keyseq_latin9_to_utf8( row, (size_t) e, out + n );
+        out[n++] = '\n';
+    }
+    bool ok = avstmt_dump_write( s, slen, defdrv, out, n, err );
+    free( row ); free( out );
     return ok;
 }
 

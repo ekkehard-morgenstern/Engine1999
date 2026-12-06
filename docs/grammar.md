@@ -684,13 +684,16 @@ gfx-stmt := GFX ( LAYER num-expr "," ( ON | OFF ) | PRIORITY num-expr "," num-ex
                       DRAW str-expr | VSYNC | RESET [ ALL ] |
                       LOAD str-expr [ "," num-expr "," num-expr [ "," PALETTE ] ] |
                       SAVE str-expr [ "," num-expr "," num-expr "," num-expr "," num-expr ] |
-                      PALLOAD num-expr "," str-expr | PALSAVE num-expr "," str-expr ) .
+                      PALLOAD num-expr "," str-expr | PALSAVE num-expr "," str-expr |
+                      DUMP str-expr ) .
 txt-stmt := TXT ( FILL num-expr "," num-expr "," num-expr "," num-expr [ "," num-expr [ "," num-expr
                                                                                                           [ "," num-expr ] ] ] |
                       COPY num-expr "," num-expr "," num-expr "," num-expr "," num-expr "," num-expr |
-                      INVERT num-expr "," num-expr "," num-expr "," num-expr | SAVE str-var-ref | LOAD str-expr ) .
+                      INVERT num-expr "," num-expr "," num-expr "," num-expr | SAVE str-var-ref | LOAD str-expr | DUMP str-expr ) .
 ```
 
+> State dump (roadmap item 103, for tests): TXT DUMP f$ writes the text screen as UTF-8 text (both hosts, console in screen mode); GFX DUMP f$ writes the
+> layers (on / off, place, palette), active sprites, text cursor / colours and the target as JSON (window host); the file goes through the I/O subsystem.
 > Picture files (docs/graphics-subsystem.md "Picture files"): Windows BMP; the name gets ".bmp" if it has no extension. GFX LOAD / SAVE: the target
 > layer (a rectangle); GFX PALLOAD / PALSAVE: the palette of a layer (as a 16 x 16 picture); SPRITE / TILE LOAD / SAVE: a sheet of images of
 > 16 x 24 pixels, row by row, first image, how many, SAVE: columns of the sheet. PALETTE installs the file's palette first.

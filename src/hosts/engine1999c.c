@@ -961,6 +961,13 @@ static bool con_gfx_op( void* usrdata, int op, const double* a, int na, const ch
         }
         return avstmt_capture( op, (int) a[0], s, slen, defdrv, err );
     }
+    if ( op == GFXOP_TXTDUMP ) {                // (roadmap item 103: the text screen as a text file; GFX DUMP has no layers to tell about here)
+        if ( !con_screen ) {
+            *err = "Not available in the console host's line mode";
+            return false;
+        }
+        return avstmt_dump_text( s, slen, ( (repl_t*) usrdata )->vm.addrcur, err );
+    }
     if ( con_screen ) {
         // screen mode: the text statements work on the text screen, as in the window
         switch ( op ) {

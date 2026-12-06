@@ -26,6 +26,29 @@ printf 'wait 10\nfrobnicate 1\n' > "$T/bad.scr"
 [ $st = 2 ] || fail "a script with a syntax error ended with status $st, expected 2"
 grep -q 'bad.scr:2: unknown command' "$T/bad.out" || fail "the syntax error was not reported with its line: $(cat "$T/bad.out")"
 
+# --headless (item 101): no X server at all (DISPLAY unset), SDL's offscreen video driver; typing, text dump and a BMP shot work
+cat > "$T/head.scr" <<EOS
+waitprompt
+typeln "PRINT 6*7"
+waittext "42"
+dumptext "$T/head.txt"
+shot "$T/head.bmp"
+typeln "SPRITE 3,100,50,7 : SPRITE 3,ON : PRINT \"UML \xc3\xa4\xc3\xb6\" : TXT DUMP \"$T/dump.txt\" : GFX DUMP \"$T/dump.json\""
+waitprompt
+quit 0
+EOS
+env -u DISPLAY timeout 60 "$ENG" --headless --allow=write --script="$T/head.scr" > "$T/head.out" 2>&1 < /dev/null; st=$?
+[ $st = 0 ] || fail "--headless without a display ended with status $st: $(cat "$T/head.out")"
+grep -q '^42$' "$T/head.txt" || fail "--headless: the text dump has no 42"
+[ -s "$T/head.bmp" ] || fail "--headless: no screenshot"
+# the state dump (item 103): TXT DUMP is the text screen as UTF-8, GFX DUMP the layers / palettes / sprites as JSON
+grep -q '^UML äö$' "$T/dump.txt" || fail "TXT DUMP: the UTF-8 line is missing: $(tail -3 "$T/dump.txt")"
+grep -q '"n": 3, "x": 100, "y": 50, "image": 7' "$T/dump.json" || fail "GFX DUMP: sprite 3 is missing"
+grep -q '"name": "graphics", "enabled": ' "$T/dump.json" || fail "GFX DUMP: no layer list"
+if command -v python3 > /dev/null 2>&1; then
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d["layers"])==5 and len(d["layers"][0]["palette"])==256' "$T/dump.json" || fail "GFX DUMP: not valid JSON of the expected shape"
+fi
+
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 N=90
 while [ -e "/tmp/.X11-unix/X$N" ] && [ $N -lt 120 ]; do N=$((N+1)); done

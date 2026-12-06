@@ -194,6 +194,8 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXOP_SCREENSHOT 166            // SCREENSHOT [file$]                       (the composed picture as a BMP; no name: shot-YYYYMMDD-HHMMSS-n.bmp in the current directory)
 #define GFXOP_CAPBEGIN  374             // BEGIN AUDIO | VIDEO | AUDIO VIDEO CAPTURE [file$]   (kind 1 audio, 2 video, 3 both; roadmap item 83)
 #define GFXOP_CAPEND    375             // END [AUDIO | VIDEO | AUDIO VIDEO | ALL] CAPTURE    (kind 1 / 2 / 3; ALL and no word: 3)
+#define GFXOP_TXTDUMP   377             // TXT DUMP file$                                     (the text screen as plain UTF-8 text, one line per row, trailing blanks cut; both hosts in screen mode)
+#define GFXOP_GFXDUMP   378             // GFX DUMP file$                                     (the window's layers, palettes, sprites and text state as JSON; window host only)
 #define GFXOP_CAPFORMAT 376             // AUDIO FORMAT a$ / VIDEO FORMAT a$                  (kind 1 / 2, the format's name)
 #define GFXOP_W3DLIFT   165             // W3D LIFT h                             (the height of the feet above the floor: a jump; the eye rises with it and steps up to step + h can be taken)
 #define GFXOP_W3DSLOPE  170             // W3D SLOPE s, kind, gx, gy [, ox, oy]   (kind 0 floor, 1 ceiling, 2 both; rise per unit in x and y around the origin, default the middle of the sector's walls)

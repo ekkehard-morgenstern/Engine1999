@@ -32,6 +32,7 @@
 #include "sdlmain.h"
 #include "sdlscreen.h"
 #include "sdlscript.h"
+#include "sdldump.h"
 #include "fixclock.h"
 #include "sdlevent.h"
 #include "sdlaudio.h"
@@ -1776,6 +1777,18 @@ static bool host_gfx_op( void* usrdata, int op, const double* a, int na, const c
         case GFXOP_GFXLOAD: case GFXOP_GFXSAVE: case GFXOP_PALLOAD: case GFXOP_PALSAVE:
         case GFXOP_SPRLOAD: case GFXOP_SPRSAVE: case GFXOP_TILELOAD: case GFXOP_TILESAVE:
             return host_picture_op( op, a, s, slen, err );
+        case GFXOP_TXTDUMP:     return avstmt_dump_text( s, slen, repl.vm.addrcur, err );       // (roadmap item 103)
+        case GFXOP_GFXDUMP: {
+            size_t jl = 0;
+            char* js = sdldump_gfx( &jl );
+            if ( js == 0 ) {
+                *err = "Out of memory";
+                return false;
+            }
+            bool jok = avstmt_dump_write( s, slen, repl.vm.addrcur, js, jl, err );
+            free( js );
+            return jok;
+        }
         case GFXOP_SCREENSHOT:  return avstmt_screenshot( s, slen, repl.vm.addrcur, err );      // (avstmt.h: shared with the console host)
         case GFXOP_CAPBEGIN: case GFXOP_CAPEND: case GFXOP_CAPFORMAT:
             return avstmt_capture( op, (int) a[0], s, slen, repl.vm.addrcur, err );
@@ -2411,7 +2424,7 @@ static void usage( FILE* out, const char* prog ) {
     basdbg_usage( out );
     fprintf( out, "\nSecurity (what a running program may do; see the manual):\n  %-20s %s\n  %-20s %s\n", "--allow=list", "let programs use these powers without asking: read, write (outside their folder), shell, net, or all",
         "--deny=list", "refuse these powers without asking (the same words)" );
-    fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
+    fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--headless", "run without an X server or a visible window (SDL's offscreen video driver; screenshots and --script still work)", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
     fprintf( out, "\nOther:\n  %-20s %s\n  %-20s %s\n", "--version", "show the version", "-h, --help", "show this text" );
 }
 
@@ -2448,6 +2461,10 @@ static bool parse_args( int argc, char** argv, bool* phelp ) {
                 hz = (int) v;
             }
             fixclock_enable( hz );
+            continue;
+        }
+        if ( strcmp( arg, "--headless" ) == 0 ) {       // no X server needed: SDL's offscreen video driver (a SDL_VIDEODRIVER of the environment wins)
+            setenv( "SDL_VIDEODRIVER", "offscreen", 0 );
             continue;
         }
         if ( strncmp( arg, "--script=", 9U ) == 0 ) {        // (scripted input, sdlscript.h; not for built executables: run_embedded() has no such option)

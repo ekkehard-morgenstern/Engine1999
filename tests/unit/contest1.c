@@ -171,6 +171,7 @@ static const testcase_t cases[] = {
     { "a graphics statement fails", 0, "", "GFX LAYER 1,ON\nPRINT 2\n",                 "2\n", "? Not available in the console host\n", 0, false },
     // AV statements (roadmap item 83 step 4) in line mode: no picture (the render thread runs in screen mode only), no sound device
     { "line mode: SCREENSHOT needs the screen mode", 0, "", "SCREENSHOT \"x\"\nPRINT 2\n", "2\n", "? Not available in the console host's line mode\n", 0, false },
+    { "line mode: TXT DUMP needs the screen mode", 0, "", "TXT DUMP \"x\"\nPRINT 2\n", "2\n", "? Not available in the console host's line mode\n", 0, false },
     { "line mode: no video source", 0, "", "BEGIN VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No video source\n", 0, false },
     { "console host: no audio device", 0, "", "BEGIN AUDIO CAPTURE \"a\"\nBEGIN AUDIO VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No audio device\n? No video source\n", 0, false },
     { "console host: END CAPTURE and the formats work", 0, "", "END CAPTURE\nEND VIDEO CAPTURE\nVIDEO FORMAT \"mkv\"\nAUDIO FORMAT \"mp3\"\nPRINT 2\n", "2\n", "", 0, false },

@@ -46,6 +46,10 @@ the policy (a file outside the program's folder is asked about, as for SAVE).
 // writes a picture to a plain file (no driver, no policy: the caller did that) as BMP, or as PNG / JPEG / GIF / ... (the file's extension) made by ImageMagick's convert
 bool avstmt_write_picture( const uint32_t* pix, int w, int h, const char* ospath, const char** err );
 bool avstmt_screenshot( const char* s, size_t slen, const char* defdrv, const char** err );
+// TXT DUMP file$: the text screen as UTF-8 text; the file is written through the I/O subsystem (driver names, the security policy), like SAVE
+bool avstmt_dump_text( const char* s, size_t slen, const char* defdrv, const char** err );
+// the same for data the caller made (GFX DUMP: the JSON of sdldump_gfx())
+bool avstmt_dump_write( const char* s, size_t slen, const char* defdrv, const void* data, size_t len, const char** err );
 // op: GFXOP_CAPBEGIN / GFXOP_CAPEND / GFXOP_CAPFORMAT; kind: 1 audio, 2 video, 3 both (END: the parts to end)
 bool avstmt_capture( int op, int kind, const char* s, size_t slen, const char* defdrv, const char** err );
 
