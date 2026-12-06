@@ -568,6 +568,7 @@ const char* cgen_opcode_name( uint16_t opcode ) {
         case INS_TOOL:      return "TOOL";
         case INS_RTRP:      return "RTRP";
         case INS_INSR:      return "INSR";
+        case INS_REX:       return "REX";
         case INS_INSS:      return "INSS";
         case INS_AFLT:      return "AFLT";
         case INS_GFXC:      return "GFXC";
@@ -1336,6 +1337,7 @@ bool cgen_gen_poke( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_POKE, f
 bool cgen_gen_bld( codegen_t* cgen, uint16_t kind ) { return cgen_gen_ins12( cgen, INS_BLD, false, true, kind ); }
 bool cgen_gen_bye( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_BYE, false, false, UINT16_C(0) ); }
 bool cgen_gen_argc( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_ARGC, false, false, UINT16_C(0) ); }
+bool cgen_gen_rex( codegen_t* cgen, uint16_t param ) { return cgen_gen_ins12( cgen, INS_REX, false, true, param ); }
 bool cgen_gen_inss( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_INSS, false, false, UINT16_C(0) ); }
 bool cgen_gen_args( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_ARGS, false, false, UINT16_C(0) ); }
 bool cgen_gen_brkm( codegen_t* cgen, uint16_t on ) { return cgen_gen_ins12( cgen, INS_BRKM, false, true, on ); }
@@ -1791,6 +1793,9 @@ UNEXP:      return cgen_unexpected_node( comp );
     if ( !hasargs && nodetype == NT_SYSNOARGNUMCALL && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && node->data[1] == XF_TIMER ) {
         return cgen_gen_math( cgen, 27 ) || cgen_out_of_code_memory( comp );        // TIMER
     }
+    if ( !hasargs && nodetype == NT_SYSNOARGNUMCALL && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && node->data[1] == XF_REGROUPS ) {
+        return cgen_gen_rex( cgen, 3 * 16 ) || cgen_out_of_code_memory( comp );     // REGROUPS
+    }
     if ( datalen != UINT16_C(1) && !( hasargs && datalen >= UINT16_C(2) && datalen <= UINT16_C(3) && node->data[0] == TOK_XFUNC ) ) {
         goto UNEXP;
     }
@@ -1805,6 +1810,9 @@ UNEXP:      return cgen_unexpected_node( comp );
             case XF_MAX:    ok = cgen_gen_mth2( cgen, 2 ); break;
             case XF_ATAN2:  ok = cgen_gen_mth2( cgen, 3 ); break;
             case XF_ROUND:  ok = cgen_gen_mth2( cgen, 4 ); break;
+            case XF_REMATCH:   ok = cgen_gen_rex( cgen, (uint16_t)( 0 * 16 + node->data[2] ) ); break;
+            case XF_REGROUP:   ok = cgen_gen_rex( cgen, (uint16_t)( 1 * 16 + 1 ) ); break;
+            case XF_REREPLACE: ok = cgen_gen_rex( cgen, (uint16_t)( 2 * 16 + node->data[2] ) ); break;
             case XF_INSTR:  ok = cgen_gen_insr( cgen, datalen == UINT16_C(3) && node->data[2] ? 1 : 0 ); break;
             case XF_ASN: case XF_ACS: case XF_SINH: case XF_COSH: case XF_TANH: case XF_ASINH: case XF_ACOSH: case XF_ATANH:
                 ok = cgen_gen_math( cgen, (uint16_t)( 17 + node->data[1] - XF_ASN ) ); break;     // MATH kinds 17..24

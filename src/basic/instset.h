@@ -595,6 +595,12 @@ The 4096 extended instructions are as follows:
                             the PNUM / PSTR that follow with the parameter bit PRTARG_USING put each value into the next field of the format (the format
                             starts again when it is used up) and the literal text around the fields; "Type mismatch" if a value does not fit the kind of
                             field, "Illegal argument" if the format has no field. Parameter 1: ends it (prints the literal text behind the last field that was used).
+    0001 10010001       REX - regular expressions ( args -- n | s ) C=0 P=1
+                            Roadmap item 115 (rex.[ch], POSIX regcomp / regexec). The parameter is op * 16 + the number of arguments. Op 0: REMATCH(s, re [, start [, flags]]) ( s re [start [flags]] -- n ):
+                            the position (1 = first byte) of the first match at or after start (1 by default), 0 if none; the groups are kept. Op 1: REGROUP$(n) ( n -- s ): group n (0 .. 9) of the last
+                            match, empty if it did not take part. Op 2: REREPLACE$(s, re, new [, flags]) ( s re new [flags] -- s ): the first (flag g: every) match replaced; \1 .. \9 and & in new.
+                            Op 3: REGROUPS ( -- n ): the number of groups of the last successful REMATCH, -1 after a failed one. Flags: i n b g. A bad pattern or flag is "Illegal argument" or
+                            "Bad regular expression: ...", a result above 65535 bytes "String too long". Binary safe subject; the pattern may not hold a zero byte.
     0001 10010000       INSS - the definition of an instrument ( n -- s ) C=0 P=0
                             INSTRUMENT$(n): the definition string of instrument n (0..63) as it is now (the program's own or the factory one), in the form
                             mml_inst_string() writes and INSTRUMENT n, a$ reads back; 0..3 give only "NAME SINE" etc. (the basic waves are not definable). Else "Illegal argument".
@@ -814,5 +820,6 @@ The 4096 extended instructions are as follows:
 #define INS_RTRP        UINT16_C(0X18E)
 #define INS_INSR        UINT16_C(0X18F)
 #define INS_INSS        UINT16_C(0X190)
+#define INS_REX         UINT16_C(0X191)
 
 #endif

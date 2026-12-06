@@ -82,7 +82,6 @@ the parts when items are done or added.
 | 107 | Scripts: unnumbered program files, auto-numbered, `LABEL` for jumps (open) | Medium | [Language](roadmap/language.md) |
 | 108 | Scripts: string functions `UPPER$` `LOWER$` `TRIM$` `REPLACE$` `FIELD$` (open) | Medium | [Language](roadmap/language.md) |
 | 109 | Scripts: `UBOUND` / `LBOUND`, `SORT`, (`ASSOC` dictionaries, see item 26) (open) | Medium | [Language](roadmap/language.md) |
-| 110 | Bug: the number literals `1E3`, `1E10`, `1E+3` are a syntax error (open) | Medium | [Language](roadmap/language.md) |
 | 111 | Scripts: `READFILE$` / `WRITEFILE` (open) | Low-Medium | [Language](roadmap/language.md) |
 | 112 | Scripts: `engine1999c -e 'code'` (open) | Low-Medium | [Language](roadmap/language.md) |
 | 113 | Diagnostics: "Internal error" for unknown functions; undefined variables read 0 silently (strict mode idea) (open) | Medium-Low | [Language](roadmap/language.md) |

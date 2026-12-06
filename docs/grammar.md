@@ -156,6 +156,11 @@ tool-stmt := TOOL str-expr [ "," str-expr ] .
 ```ebnf
 xfunc-call := ( MIN | MAX | ATAN2 ) "(" num-expr "," num-expr ")" |
               INSTR "(" [ num-expr "," ] str-expr "," str-expr ")" |
+    (* Regular expressions (roadmap item 115, rex.h): REMATCH(s$, re$ [, start [, flags$]]) is the position of the first match (0 = none), REGROUP$(n) group n of the last *)
+    (* match, REGROUPS the number of groups of the last successful REMATCH (-1 after a failed one), REREPLACE$(s$, re$, new$ [, flags$]) the string with the match replaced. *)
+              REMATCH "(" str-expr "," str-expr [ "," num-expr [ "," str-expr ] ] ")" | REGROUPS |
+              REGROUP "$" "(" num-expr ")" |
+              REREPLACE "$" "(" str-expr "," str-expr "," str-expr [ "," str-expr ] ")" |
               ROUND "(" num-expr [ "," num-expr ] ")" |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) "(" num-expr ")" |
               EXISTS "(" str-expr ")" |

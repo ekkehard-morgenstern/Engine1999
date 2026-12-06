@@ -559,10 +559,13 @@ bool eat_numlit( rbuf_t* rbuf, char** ptarget, int* pbase ) {
         } else {
             return false;
         }
-        if ( ++ndig > MAX_ITEMLEN ) {
+        if ( v >= base ) {
+            if ( base == 10 && ndig ) {     // a letter ends a decimal number (E starts an exponent below; 1E3 was refused here before, 1.5E3 was not)
+                break;
+            }
             return false;
         }
-        if ( v >= base ) {
+        if ( ++ndig > MAX_ITEMLEN ) {
             return false;
         }
         ++offs;
@@ -578,18 +581,20 @@ bool eat_numlit( rbuf_t* rbuf, char** ptarget, int* pbase ) {
                 c = rb_peek( rbuf, ++offs );
             } while ( c >= '0' && c <= '9' );
         }
-        if ( rb_peek( rbuf, offs ) == 'E' ) {  // exponent
+        if ( rb_peek( rbuf, offs ) == 'E' ) {  // exponent (without digits after it the E is not part of the number: 1ELSE is 1 ELSE)
+            size_t save = offs;
             ++offs;
             char c = rb_peek( rbuf, offs );
             if ( c == '+' || c == '-' ) {
                 c = rb_peek( rbuf, ++offs );
             }
             if ( c < '0' || c > '9' ) {
-                return false;
+                offs = save;
+            } else {
+                do {
+                    c = rb_peek( rbuf, ++offs );
+                } while ( c >= '0' && c <= '9' );
             }
-            do {
-                c = rb_peek( rbuf, ++offs );
-            } while ( c >= '0' && c <= '9' );
         }
     }
     if ( offs - beg > MAX_ITEMLEN ) {
@@ -840,7 +845,7 @@ static const struct {
     uint8_t     xid;
     const char* name;
 } xkeywtbl[] = {
-    { XF_SPACE, "SPACE" }, { XF_STRING, "STRING" }, { XF_MIN, "MIN" }, { XF_MAX, "MAX" }, { XF_ATAN2, "ATAN2" }, { XF_ERROR, "ERROR" }, { XF_JOY, "JOY" }, { XF_FRAME, "FRAME" }, { XF_LIBRARY, "LIBRARY" }, { XF_LIBRARIES, "LIBRARIES" }, { XF_EXISTS, "EXISTS" }, { XF_UI, "UI" }, { XF_USING, "USING" }, { XF_FORMAT, "FORMAT" }, { XF_CLIPBOARD, "CLIPBOARD" }, { XF_AT, "AT" }, { XF_HTAB, "HTAB" }, { XF_VTAB, "VTAB" }, { XF_TOOL, "TOOL" }, { XF_W3D, "W3D" }, { XF_SCREENSHOT, "SCREENSHOT" }, { XF_JSON, "JSON" }, { XF_M3D, "M3D" }, { XF_HASH, "HASH" }, { XF_NOISE, "NOISE" }, { XF_FBM, "FBM" }, { XF_RIDGED, "RIDGED" }, { XF_TIMER, "TIMER" }, { XF_BEGIN, "BEGIN" }, { XF_CAPTURE, "CAPTURE" }, { XF_AUDIO, "AUDIO" }, { XF_VIDEO, "VIDEO" }, { XF_ASSERT, "ASSERT" },
+    { XF_SPACE, "SPACE" }, { XF_STRING, "STRING" }, { XF_MIN, "MIN" }, { XF_MAX, "MAX" }, { XF_ATAN2, "ATAN2" }, { XF_ERROR, "ERROR" }, { XF_JOY, "JOY" }, { XF_FRAME, "FRAME" }, { XF_LIBRARY, "LIBRARY" }, { XF_LIBRARIES, "LIBRARIES" }, { XF_EXISTS, "EXISTS" }, { XF_UI, "UI" }, { XF_USING, "USING" }, { XF_FORMAT, "FORMAT" }, { XF_CLIPBOARD, "CLIPBOARD" }, { XF_AT, "AT" }, { XF_HTAB, "HTAB" }, { XF_VTAB, "VTAB" }, { XF_TOOL, "TOOL" }, { XF_W3D, "W3D" }, { XF_SCREENSHOT, "SCREENSHOT" }, { XF_JSON, "JSON" }, { XF_M3D, "M3D" }, { XF_HASH, "HASH" }, { XF_NOISE, "NOISE" }, { XF_FBM, "FBM" }, { XF_RIDGED, "RIDGED" }, { XF_TIMER, "TIMER" }, { XF_BEGIN, "BEGIN" }, { XF_CAPTURE, "CAPTURE" }, { XF_AUDIO, "AUDIO" }, { XF_VIDEO, "VIDEO" }, { XF_ASSERT, "ASSERT" }, { XF_REMATCH, "REMATCH" }, { XF_REGROUP, "REGROUP" }, { XF_REGROUPS, "REGROUPS" }, { XF_REREPLACE, "REREPLACE" },
     { XF_ASN, "ASN" }, { XF_ACS, "ACS" }, { XF_SINH, "SINH" }, { XF_COSH, "COSH" }, { XF_TANH, "TANH" }, { XF_ASINH, "ASINH" }, { XF_ACOSH, "ACOSH" }, { XF_ATANH, "ATANH" },
     { XF_ROUND, "ROUND" }, { XF_CINT, "CINT" }, { XF_CDBL, "CDBL" }, { XF_INSTR, "INSTR" }, { 0, 0 }
 };

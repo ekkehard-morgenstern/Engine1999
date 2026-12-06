@@ -380,6 +380,7 @@ bool cgen_gen_inss( codegen_t* cgen );
 bool cgen_gen_envs( codegen_t* cgen );
 bool cgen_gen_keyd( codegen_t* cgen );
 bool cgen_gen_mth2( codegen_t* cgen, uint16_t kind );     // MIN / MAX / ATAN2 / ROUND (1 / 2 / 3 / 4)
+bool cgen_gen_rex( codegen_t* cgen, uint16_t param );      // REX: regular expressions (op * 16 + number of arguments; instset.h)
 bool cgen_gen_insr( codegen_t* cgen, uint16_t kind );     // INSTR (0: hay, needle; 1: start, hay, needle)
 bool cgen_gen_strn( codegen_t* cgen, uint16_t kind );     // STRING$ (0: code, 1: string) / SPACE$ (2)
 bool cgen_gen_acnt( codegen_t* cgen, uint16_t varoffs );

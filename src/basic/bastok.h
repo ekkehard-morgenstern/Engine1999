@@ -490,6 +490,10 @@ bool read_brclit( rbuf_t* rbuf, char** ptarget );
 #define XF_BEGIN        UINT8_C(41)         // BEGIN [AUDIO] [VIDEO] CAPTURE [file$]: starts a capture (roadmap item 83); END ... CAPTURE ends it
 #define XF_CAPTURE      UINT8_C(42)         // CAPTURE: the last word of BEGIN ... CAPTURE and END ... CAPTURE
 #define XF_AUDIO        UINT8_C(43)         // AUDIO: in BEGIN / END AUDIO CAPTURE, and AUDIO FORMAT a$ (the file format of audio captures)
+#define XF_REMATCH      UINT8_C(46)         // REMATCH(s$, re$ [, start [, flags$]]): position of the first match of a regular expression, 0 if none (rex.h; roadmap item 115)
+#define XF_REGROUP      UINT8_C(47)         // REGROUP$(n): group n (0 = the whole match) of the last REMATCH
+#define XF_REGROUPS     UINT8_C(48)         // REGROUPS: the number of groups of the last successful REMATCH, -1 if it found nothing
+#define XF_REREPLACE    UINT8_C(49)         // REREPLACE$(s$, re$, new$ [, flags$]): s$ with the first (flag g: every) match replaced
 #define XF_ASSERT       UINT8_C(45)         // ASSERT expr [, message$]: a test condition (assertlog.h; roadmap item 104)
 #define XF_VIDEO        UINT8_C(44)         // VIDEO: in BEGIN / END VIDEO CAPTURE, and VIDEO FORMAT a$
 #define XF_HASH         UINT8_C(36)         // HASH(a [,b [,c [,d]]]): a number in [0, 1) from up to four integers (noise.h)

@@ -226,6 +226,7 @@ The first group (0x01x, 0x02x) is arithmetic, logic and comparison; 0x1xx are th
 | 0x18E | `RTRP` | `( -- )` | C=0 P=0 | plain RETURN inside a PROC / FUNC |
 | 0x18F | `INSR` | `( [start] hay needle -- n )` | C=0 P=1 | search in a string |
 | 0x190 | `INSS` | `( n -- s )` | C=0 P=0 | the definition of an instrument |
+| 0x191 | `REX` | `( args -- n \| s )` | C=0 P=1 | regular expressions |
 
 ## Details of the extended instructions
 
@@ -933,6 +934,16 @@ n < 0, start < 1 or start > LEN(var) are errors.
 ```
   INSTRUMENT$(n): the definition string of instrument n (0..63) as it is now (the program's own or the factory one), in the form
   mml_inst_string() writes and INSTRUMENT n, a$ reads back; 0..3 give only "NAME SINE" etc. (the basic waves are not definable). Else "Illegal argument".
+```
+
+### `REX` (0x191)
+
+```
+  Roadmap item 115 (rex.[ch], POSIX regcomp / regexec). The parameter is op * 16 + the number of arguments. Op 0: REMATCH(s, re [, start [, flags]]) ( s re [start [flags]] -- n ):
+  the position (1 = first byte) of the first match at or after start (1 by default), 0 if none; the groups are kept. Op 1: REGROUP$(n) ( n -- s ): group n (0 .. 9) of the last
+  match, empty if it did not take part. Op 2: REREPLACE$(s, re, new [, flags]) ( s re new [flags] -- s ): the first (flag g: every) match replaced; \1 .. \9 and & in new.
+  Op 3: REGROUPS ( -- n ): the number of groups of the last successful REMATCH, -1 after a failed one. Flags: i n b g. A bad pattern or flag is "Illegal argument" or
+  "Bad regular expression: ...", a result above 65535 bytes "String too long". Binary safe subject; the pattern may not hold a zero byte.
 ```
 
 ## Fused instructions

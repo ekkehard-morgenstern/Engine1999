@@ -40,6 +40,7 @@
 #include "joy.h"
 #include "noise.h"
 #include "fixclock.h"
+#include "rex.h"
 #include "instset.h"
 
 // -- helpers ---------------------------------------------------------------
@@ -2892,6 +2893,77 @@ static bool vm_instr( vm_t* vm, uint16_t kind ) {
     return vm_dpush_num( vm, result );
 }
 
+// REX ( ... ): REMATCH / REGROUP$ / REREPLACE$ / REGROUPS; param = op * 16 + the number of arguments (rex.h)
+static bool vm_rex( vm_t* vm, uint16_t param ) {
+    int op = param >> 4, nargs = param & 15;
+    char* a[4] = { 0, 0, 0, 0 };
+    size_t al[4] = { 0, 0, 0, 0 };
+    double start = 1.0, grp = 0.0;
+    const char* err = 0;
+    bool ok = true, isstrres = op == 1 || op == 2;
+    char* out = 0; size_t outlen = 0;
+    long pos = 0;
+    // the arguments come off the stack last first; REMATCH's third one is a number
+    if ( op == 3 ) {
+        return vm_dpush_num( vm, (double) rex_groups() );
+    }
+    if ( op == 1 ) {
+        ok = vm_dpop_num( vm, &grp );
+    } else {
+        int cnt = nargs;
+        if ( op == 0 && nargs == 4 ) {                      // flags, then start (a number), subject and pattern below
+            ok = vm_dpop_bstr( vm, &a[3], &al[3] ) && vm_dpop_num( vm, &start );
+            cnt = 2;
+        } else if ( op == 0 && nargs == 3 ) {
+            ok = vm_dpop_num( vm, &start );
+            cnt = 2;
+        } else if ( op == 2 && nargs == 4 ) {
+            ok = vm_dpop_bstr( vm, &a[3], &al[3] );
+            cnt = 3;
+        }
+        for ( int i = cnt - 1; ok && i >= 0; --i ) {
+            ok = vm_dpop_bstr( vm, &a[i], &al[i] );
+        }
+    }
+    if ( ok ) {
+        if ( op == 1 ) {
+            if ( !( grp >= 0.0 && grp <= 9.0 ) || grp != floor( grp ) ) {
+                return vm_error( vm, "Illegal argument" );
+            }
+            size_t gl = 0;
+            const char* gt = rex_group( (int) grp, &gl );
+            out = vm_new_string( vm, gt, gl );
+            return out != 0 && vm_push_string( vm, out );
+        }
+        if ( op == 0 ) {
+            if ( !( start >= 1.0 && start < 2147483647.0 ) ) {
+                ok = false;
+                err = "Illegal argument";
+            } else {
+                ok = rex_match( a[0], al[0], a[1], al[1], (size_t) start - 1U, a[3], al[3], &pos, &err );
+            }
+        } else {
+            ok = rex_replace( a[0], al[0], a[1], al[1], a[2], al[2], a[3], al[3], &out, &outlen, &err );
+        }
+    }
+    bool bad = !ok;
+    for ( int i=0; i < 4; ++i ) {
+        free( a[i] );
+    }
+    if ( bad ) {
+        if ( err != 0 ) {
+            return vm_error( vm, err );
+        }
+        return false;                                   // (a pop failed: the error is already reported)
+    }
+    if ( isstrres ) {
+        char* s = vm_new_string( vm, out, outlen );
+        free( out );
+        return s != 0 && vm_push_string( vm, s );
+    }
+    return vm_dpush_num( vm, (double) pos );
+}
+
 // STRN ( n c -- s ) / ( n -- s ): STRING$ with a character code (0) or a string (1), SPACE$ (2)
 static bool vm_string_n( vm_t* vm, uint16_t kind ) {
     char c = ' ';
@@ -5096,6 +5168,7 @@ static bool vm_step( vm_t* vm ) {
         case INS_JOYD: return vm_joy_deadzone( vm );
         case INS_STRN: return vm_string_n( vm, param16 );
         case INS_INSR: return vm_instr( vm, param16 );
+        case INS_REX: return vm_rex( vm, param16 );
         case INS_RAND: return vm_randomize( vm, param16 != 0 );
         case INS_ANGM:
             if ( param16 < 1 || param16 > 3 ) {

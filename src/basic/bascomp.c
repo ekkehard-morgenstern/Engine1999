@@ -1991,9 +1991,9 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
         return false;
     }
     uint8_t xid = comp->currext;
-    bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD;
+    bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD || xid == XF_REGROUP || xid == XF_REREPLACE;
     if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ||
-         xid == XF_ASSERT || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
+         xid == XF_ASSERT || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
     if ( xid == XF_JOY ) {
@@ -2096,6 +2096,45 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
         }
         return true;
     }
+    if ( xid == XF_REMATCH || xid == XF_REREPLACE ) {
+        // REMATCH ( str-expr , str-expr [ , num-expr [ , str-expr ] ] )     the subject, the pattern, the start position, the flags
+        // REREPLACE$ ( str-expr , str-expr , str-expr [ , str-expr ] )     the subject, the pattern, the replacement, the flags
+        node_t* kids[4] = { NODE_NONE, NODE_NONE, NODE_NONE, NODE_NONE };
+        int minargs = xid == XF_REMATCH ? 2 : 3, maxargs = xid == XF_REMATCH ? 4 : 4, n = 0;
+        for ( ;; ) {
+            bool numarg = xid == XF_REMATCH && n == 2;
+            bool eok = numarg ? comp_eat_numexpr( comp, &kids[n] ) : comp_eat_strexpr( comp, &kids[n] );
+            if ( !eok || kids[n] == NODE_NONE ) {
+                comp_error( comp, numarg ? "Numeric expression expected" : "String expression expected" );
+                return false;
+            }
+            ++n;
+            if ( n >= maxargs || comp->currtok != TOK_COMMA ) {
+                break;
+            }
+            if ( !comp_fetchtok( comp ) ) {
+                return false;
+            }
+        }
+        if ( n < minargs ) {
+            comp_error( comp, "Comma ',' expected" );
+            return false;
+        }
+        if ( comp->currtok != TOK_RPAREN || !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Closing parenthesis ')' expected" );
+            return false;
+        }
+        uint8_t rdata[3] = { TOK_XFUNC, xid, (uint8_t) n };
+        uint8_t rtype = xid == XF_REREPLACE ? NT_SYSSTRFUNCARGCALL : NT_SYSNUMFUNCARGCALL;
+        bool rok = n == 2 ? comp_create_node( comp, pnode, rtype, UINT8_C(2), UINT16_C(3), rdata, kids[0], kids[1] ) :
+                   n == 3 ? comp_create_node( comp, pnode, rtype, UINT8_C(3), UINT16_C(3), rdata, kids[0], kids[1], kids[2] ) :
+                            comp_create_node( comp, pnode, rtype, UINT8_C(4), UINT16_C(3), rdata, kids[0], kids[1], kids[2], kids[3] );
+        if ( !rok || *pnode == NODE_NONE ) {
+            out_of_memory( comp );
+            return false;
+        }
+        return true;
+    }
     if ( xid == XF_JOY ) {
         // JOY ( str-expr [ TOK_COMMA num-expr ] ) and JOY TOK_STRING ( str-expr [ TOK_COMMA num-expr ] )     the name of the value, the player (1 by default)
         if ( !comp_eat_strexpr( comp, &arg1 ) || arg1 == NODE_NONE ) {
@@ -2158,7 +2197,7 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
     uint8_t data[3] = { TOK_XFUNC, xid, 0 };
     uint16_t datalen = 2;
     bool unary = xid >= XF_ASN && xid <= XF_ATANH;
-    unary = unary || xid == XF_CINT || xid == XF_CDBL;
+    unary = unary || xid == XF_CINT || xid == XF_CDBL || xid == XF_REGROUP;
     if ( xid == XF_ROUND && comp->currtok != TOK_COMMA ) {
         // ROUND(x) is ROUND(x,0)
         uint8_t zero[8];
@@ -2219,8 +2258,8 @@ bool comp_eat_sysnoargnumcall( compiler_t* comp, node_t** pnode ) {
     // sys-noarg-num := sys-noarg-num-name .
     // sys-noarg-num-call := sys-no-arg-num .
     uint8_t tok = comp->currtok;
-    if ( tok == TOK_XFUNC && comp->currext == XF_TIMER ) {      // TIMER: no argument; the node's data are TOK_XFUNC and the extension id
-        uint8_t td[2] = { TOK_XFUNC, XF_TIMER };
+    if ( tok == TOK_XFUNC && ( comp->currext == XF_TIMER || comp->currext == XF_REGROUPS ) ) {      // TIMER, REGROUPS: no argument; the node's data are TOK_XFUNC and the extension id
+        uint8_t td[2] = { TOK_XFUNC, comp->currext };
         if ( !comp_fetchtok( comp ) ) {
             return false;
         }

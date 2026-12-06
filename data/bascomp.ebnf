@@ -128,6 +128,11 @@ tool-stmt := TOOL str-expr [ TOK_COMMA str-expr ] .
 -- INSTR([start,] hay$, needle$) is the position of needle in hay (0 = not found); a numeric first argument is the start position.
 xfunc-call := ( MIN | MAX | ATAN2 ) TOK_LPAREN num-expr TOK_COMMA num-expr TOK_RPAREN |
               INSTR TOK_LPAREN [ num-expr TOK_COMMA ] str-expr TOK_COMMA str-expr TOK_RPAREN |
+              -- Regular expressions (roadmap item 115, rex.h): REMATCH(s$, re$ [, start [, flags$]]) is the position of the first match (0 = none), REGROUP$(n) group n of the last
+              -- match, REGROUPS the number of groups of the last successful REMATCH (-1 after a failed one), REREPLACE$(s$, re$, new$ [, flags$]) the string with the match replaced.
+              REMATCH TOK_LPAREN str-expr TOK_COMMA str-expr [ TOK_COMMA num-expr [ TOK_COMMA str-expr ] ] TOK_RPAREN | REGROUPS |
+              REGROUP TOK_STRING TOK_LPAREN num-expr TOK_RPAREN |
+              REREPLACE TOK_STRING TOK_LPAREN str-expr TOK_COMMA str-expr TOK_COMMA str-expr [ TOK_COMMA str-expr ] TOK_RPAREN |
               ROUND TOK_LPAREN num-expr [ TOK_COMMA num-expr ] TOK_RPAREN |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) TOK_LPAREN num-expr TOK_RPAREN |
               EXISTS TOK_LPAREN str-expr TOK_RPAREN |
