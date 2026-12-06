@@ -2194,6 +2194,7 @@ static void usage( FILE* out, const char* prog ) {
         "  --no-dump    in screen mode, do not write the screen to the terminal when the session ends (also E1999_DUMP=0)\n"
         "  --allow=list  let programs use these powers without asking: read, write (outside their folder), shell, net, or all (see the manual)\n"
         "  --deny=list   refuse these powers without asking (the same words)\n"
+        "  --no-autoexpand  a write beyond the end of a DIM a(DYNAMIC) array is an error, it does not grow (also ENGINE1999_NOAUTOEXPAND=1)\n"
         "  --list-keywords  print the reserved words of the language, one per line\n"
         "  --version    show the version\n"
         "  -h, --help   show this text\n"
@@ -2245,6 +2246,10 @@ static int host_main( int argc, char** argv ) {
                 }
             }
             return EXIT_SUCCESS;
+        }
+        if ( strcmp( arg, "--no-autoexpand" ) == 0 ) {
+            vmem_set_autoexpand( false );
+            continue;
         }
         if ( strcmp( arg, "-e" ) == 0 ) {
             if ( i + 1 >= argc ) {

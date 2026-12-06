@@ -231,6 +231,9 @@ The first group (0x01x, 0x02x) is arithmetic, logic and comparison; 0x1xx are th
 | 0x193 | `ABND` | `( d -- n )` | C=0 P=1 | upper bound of an array dimension (param=varoffs) |
 | 0x194 | `SORT` | `( desc first last -- )` | C=0 P=1 | sort an array in place (param=varoffs) |
 | 0x195 | `FILX` | `( name [a append] -- s \| )` | C=0 P=1 | whole files |
+| 0x196 | `ALBD` | `( d -- n )` | C=0 P=1 | lower bound of an array dimension (param=varoffs) |
+| 0x197 | `RDIM` | `( d1 .. dn n -- )` | C=0 P=1 | resize an array (param=varoffs) |
+| 0x198 | `ABAS` | `( l -- )` | C=0 P=1 | set the lower bound of an array (param=varoffs) |
 
 ## Details of the extended instructions
 
@@ -981,6 +984,27 @@ n < 0, start < 1 or start > LEN(var) are errors.
   Roadmap item 111. Parameter 0: READFILE$(name) ( name -- s ): the whole file (through the I/O drivers and the security policy, like LOAD), at most 65535 bytes else
   "String too long". Parameter 1: WRITEFILE name, a ( name a -- ) writes the string as the whole file (it is truncated); parameter 2: WRITEFILE name, a, append
   ( name a append -- ): append <> 0 writes behind the end of the file. Errors are the I/O errors of OPEN ("File not found", "Permission denied", ...).
+```
+
+### `ALBD` (0x196)
+
+```
+  LBOUND(a(), d): the lowest subscript of dimension d (OPTION BASE, 0 by default). ABND gives the highest one (lower bound + elements - 1).
+```
+
+### `RDIM` (0x197)
+
+```
+  REDIM a(d1, ..) (roadmap item 26): a dynamic array (DIM a(DYNAMIC)) gets exactly d1 used elements (new ones 0 / "", the storage grows to d1 at least; fewer
+  elements free the rest); a static array gets the new sizes (one per dimension, the same number as before), the elements that exist in both shapes keep their
+  values, the others are 0 / "". "Illegal argument" for a size of 0 (static), "Array too large", "Wrong number of subscripts",
+  "Cannot resize an array that is a parameter now" while a PROC / FUNC has the array as its parameter.
+```
+
+### `ABAS` (0x198)
+
+```
+  OPTION BASE a(), l: the lowest subscript of every dimension of the array becomes l (the elements stay where they are, only their subscripts change).
 ```
 
 ## Fused instructions

@@ -386,6 +386,9 @@ bool cgen_gen_insr( codegen_t* cgen, uint16_t kind );     // INSTR (0: hay, need
 bool cgen_gen_strn( codegen_t* cgen, uint16_t kind );     // STRING$ (0: code, 1: string) / SPACE$ (2)
 bool cgen_gen_acnt( codegen_t* cgen, uint16_t varoffs );
 bool cgen_gen_abnd( codegen_t* cgen, uint16_t varoffs );   // ABND: UBOUND
+bool cgen_gen_albd( codegen_t* cgen, uint16_t varoffs );   // ALBD: LBOUND
+bool cgen_gen_rdim( codegen_t* cgen, uint16_t varoffs );   // RDIM: REDIM
+bool cgen_gen_abas( codegen_t* cgen, uint16_t varoffs );   // ABAS: OPTION BASE a(), l
 bool cgen_gen_filx( codegen_t* cgen, uint16_t param );     // FILX: READFILE$ (0) / WRITEFILE (1, 2 with the append flag)
 bool cgen_gen_sort( codegen_t* cgen, uint16_t varoffs );   // SORT
 bool cgen_gen_aflt( codegen_t* cgen, uint16_t varoffs );
@@ -520,6 +523,8 @@ bool cgen_from_clipstmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_toolstmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_writefilestmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_sortstmt( codegen_t* cgen, compiler_t* comp, node_t* node );
+bool cgen_from_redimstmt( codegen_t* cgen, compiler_t* comp, node_t* node );
+bool cgen_from_optionstmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_randomizestmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_anglestmt( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_procstmt( codegen_t* cgen, compiler_t* comp, node_t* node );

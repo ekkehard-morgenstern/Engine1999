@@ -595,6 +595,15 @@ The 4096 extended instructions are as follows:
                             the PNUM / PSTR that follow with the parameter bit PRTARG_USING put each value into the next field of the format (the format
                             starts again when it is used up) and the literal text around the fields; "Type mismatch" if a value does not fit the kind of
                             field, "Illegal argument" if the format has no field. Parameter 1: ends it (prints the literal text behind the last field that was used).
+    0001 10011000       ABAS - set the lower bound of an array (param=varoffs) ( l -- ) C=0 P=1
+                            OPTION BASE a(), l: the lowest subscript of every dimension of the array becomes l (the elements stay where they are, only their subscripts change).
+    0001 10010111       RDIM - resize an array (param=varoffs) ( d1 .. dn n -- ) C=0 P=1
+                            REDIM a(d1, ..) (roadmap item 26): a dynamic array (DIM a(DYNAMIC)) gets exactly d1 used elements (new ones 0 / "", the storage grows to d1 at least; fewer
+                            elements free the rest); a static array gets the new sizes (one per dimension, the same number as before), the elements that exist in both shapes keep their
+                            values, the others are 0 / "". "Illegal argument" for a size of 0 (static), "Array too large", "Wrong number of subscripts",
+                            "Cannot resize an array that is a parameter now" while a PROC / FUNC has the array as its parameter.
+    0001 10010110       ALBD - lower bound of an array dimension (param=varoffs) ( d -- n ) C=0 P=1
+                            LBOUND(a(), d): the lowest subscript of dimension d (OPTION BASE, 0 by default). ABND gives the highest one (lower bound + elements - 1).
     0001 10010101       FILX - whole files ( name [a append] -- s | ) C=0 P=1
                             Parameter 3: SHELLSTATUS ( -- n ) (roadmap item 114): the exit status (0 .. 255; 128 + n when a signal ended it) of the last shell command run by a backtick literal
                             (SHEX) or by OPEN "sh:...", known when the channel is closed; -1 before the first.
@@ -842,5 +851,8 @@ The 4096 extended instructions are as follows:
 #define INS_ABND        UINT16_C(0X193)
 #define INS_SORT        UINT16_C(0X194)
 #define INS_FILX        UINT16_C(0X195)
+#define INS_ALBD        UINT16_C(0X196)
+#define INS_RDIM        UINT16_C(0X197)
+#define INS_ABAS        UINT16_C(0X198)
 
 #endif

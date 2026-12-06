@@ -2443,6 +2443,7 @@ static void usage( FILE* out, const char* prog ) {
     fprintf( out, "\nSecurity (what a running program may do; see the manual):\n  %-20s %s\n  %-20s %s\n", "--allow=list", "let programs use these powers without asking: read, write (outside their folder), shell, net, or all",
         "--deny=list", "refuse these powers without asking (the same words)" );
     fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--headless", "run without an X server or a visible window (SDL's offscreen video driver; screenshots and --script still work)", "--record=file", "write the keys, text and mouse events of the window to a script, with their frame numbers (replay it with --script)", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
+    fprintf( out, "\nArrays:\n  %-20s %s\n", "--no-autoexpand", "a write beyond the end of a DIM a(DYNAMIC) array is an error, it does not grow (also ENGINE1999_NOAUTOEXPAND=1)" );
     fprintf( out, "\nOther:\n  %-20s %s\n  %-20s %s\n", "--version", "show the version", "-h, --help", "show this text" );
 }
 
@@ -2479,6 +2480,10 @@ static bool parse_args( int argc, char** argv, bool* phelp ) {
                 hz = (int) v;
             }
             fixclock_enable( hz );
+            continue;
+        }
+        if ( strcmp( arg, "--no-autoexpand" ) == 0 ) {
+            vmem_set_autoexpand( false );
             continue;
         }
         if ( strcmp( arg, "--headless" ) == 0 ) {       // no X server needed: SDL's offscreen video driver (a SDL_VIDEODRIVER of the environment wins)

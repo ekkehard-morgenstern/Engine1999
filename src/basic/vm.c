@@ -789,7 +789,7 @@ static bool vm_format_function( vm_t* vm, uint16_t isstr ) {
 // -- variables -------------------------------------------------------------
 
 // reads a regular variable or an array element into a value (a string is copied to the heap)
-static bool vm_get_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx, vmval_t* pval ) {
+static bool vm_get_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx, vmval_t* pval ) {
     varvalue_t value;
     if ( !vmem_get_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
         return vm_error( vm, numdims ? "Subscript out of range" : "Undefined variable" );
@@ -817,7 +817,7 @@ static bool vm_get_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t n
 }
 
 // writes a value to a regular variable or an array element; takes ownership of a string value
-static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx, vmval_t val ) {
+static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx, vmval_t val ) {
     varvalue_t value;
     memset( &value, 0, sizeof(value) );
     bool wantstr = ( vartype & VARTYPEM_BASE ) == VARTYPEV_STR;
@@ -847,7 +847,7 @@ static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t n
             value.strlen = len;
             if ( !vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
                 free( val.str );
-                return vm_error( vm, numdims ? "Subscript out of range" : "Undefined variable" );
+                return vm_error( vm, vm->vmem->errtext ? vm->vmem->errtext : numdims ? "Subscript out of range" : "Undefined variable" );
             }
             free( val.str );
             return true;
@@ -856,7 +856,7 @@ static bool vm_set_value( vm_t* vm, uint16_t varoffs, uint8_t vartype, uint8_t n
             return vm_error( vm, "Unsupported variable type" );
     }
     if ( !vmem_set_var( vm->vmem, varoffs, vartype, numdims, diminx, &value ) ) {
-        return vm_error( vm, numdims ? "Subscript out of range" : "Undefined variable" );
+        return vm_error( vm, vm->vmem->errtext ? vm->vmem->errtext : numdims ? "Subscript out of range" : "Undefined variable" );
     }
     return true;
 }
@@ -901,7 +901,7 @@ static bool vm_write_var( vm_t* vm, uint16_t varoffs, uint8_t vartype ) {
 }
 
 // pops the subscripts of an array element access: ( inx ... ndim -- ), ndim is 0 for a regular variable
-static bool vm_pop_subscripts( vm_t* vm, uint8_t* pnumdims, uint16_t diminx[MAXDIM] ) {
+static bool vm_pop_subscripts( vm_t* vm, uint8_t* pnumdims, int32_t diminx[MAXDIM] ) {
     double num;
     if ( !vm_dpop_num( vm, &num ) ) {
         return false;
@@ -914,10 +914,10 @@ static bool vm_pop_subscripts( vm_t* vm, uint8_t* pnumdims, uint16_t diminx[MAXD
         if ( !vm_dpop_num( vm, &num ) ) {
             return false;
         }
-        if ( !( num > -1.0 && num < 65536.0 ) ) {
+        if ( !( num > -2147483649.0 && num < 2147483648.0 ) ) {
             return vm_error( vm, "Subscript out of range" );
         }
-        diminx[ i - 1U ] = (uint16_t) num;
+        diminx[ i - 1U ] = (int32_t) num;
     }
     *pnumdims = numdims;
     return true;
@@ -963,13 +963,51 @@ static int vm_cmp_str( const void* a, const void* b ) {
     return c != 0 ? c : ( lx < ly ? -1 : lx > ly ? 1 : 0 );
 }
 
+// RDIM ( d1 .. dn n -- ): REDIM a(d1, ..): a dynamic array gets d1 used elements, a static one the new dimensions (the elements in both shapes are kept)
+static bool vm_redim( vm_t* vm, uint16_t varoffs ) {
+    var_t* var = vmem_var( vm->vmem, varoffs );
+    if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
+        return vm_error( vm, "Not an array" );
+    }
+    double num;
+    if ( !vm_dpop_num( vm, &num ) ) {
+        return false;
+    }
+    if ( !( num >= 1.0 && num <= (double) MAXDIM ) ) {
+        return vm_error( vm, "Bad number of subscripts" );
+    }
+    uint8_t n = (uint8_t) num;
+    uint32_t dims[MAXDIM];
+    for ( uint8_t i = n; i > 0; --i ) {
+        if ( !vm_dpop_num( vm, &num ) ) {
+            return false;
+        }
+        if ( !( num >= 0.0 && num < 4294967296.0 ) ) {
+            return vm_error( vm, "Array too large" );
+        }
+        dims[ i - 1U ] = (uint32_t) num;
+    }
+    const char* err = vmem_redim( vm->vmem, varoffs, n, dims );
+    return err == 0 ? true : vm_error( vm, err );
+}
+
 // ABND ( d -- n ): the highest index of dimension d (0: the number of dimensions); SORT ( desc first last -- ): sorts the elements first .. last (flat indices) in place
 static bool vm_array_bound_sort( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
     var_t* var = vmem_var( vm->vmem, varoffs );
     if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
         return vm_error( vm, "Not an array" );
     }
-    if ( opcode == INS_ABND ) {
+    if ( opcode == INS_ABAS ) {     // ABAS ( l -- ): the lower bound of every dimension
+        double l;
+        if ( !vm_dpop_num( vm, &l ) ) {
+            return false;
+        }
+        if ( !( l >= -1000000000.0 && l <= 1000000000.0 ) ) {
+            return vm_error( vm, "Illegal argument" );
+        }
+        return vmem_set_lbound( vm->vmem, varoffs, (int32_t) l ) || vm_error( vm, "Not an array" );
+    }
+    if ( opcode == INS_ABND || opcode == INS_ALBD ) {
         double d;
         if ( !vm_dpop_num( vm, &d ) ) {
             return false;
@@ -980,7 +1018,10 @@ static bool vm_array_bound_sort( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
         if ( !( d >= 1.0 && d <= (double) var->numdims ) ) {
             return vm_error( vm, "Subscript out of range" );
         }
-        return vm_dpush_num( vm, (double) var->dims[ (size_t) d - 1U ] - 1.0 );
+        if ( opcode == INS_ALBD ) {
+            return vm_dpush_num( vm, (double) var->lbound[ (size_t) d - 1U ] );
+        }
+        return vm_dpush_num( vm, (double) var->lbound[ (size_t) d - 1U ] + (double) var->dims[ (size_t) d - 1U ] - 1.0 );
     }
     double desc, first, last;
     if ( !vm_dpop_num( vm, &last ) || !vm_dpop_num( vm, &first ) || !vm_dpop_num( vm, &desc ) ) {
@@ -1014,7 +1055,7 @@ static bool vm_array_bound_sort( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
 }
 
 static bool vm_read_elem( vm_t* vm, uint16_t varoffs, uint8_t basetype ) {
-    uint8_t numdims = 0; uint16_t diminx[MAXDIM]; vmval_t val;
+    uint8_t numdims = 0; int32_t diminx[MAXDIM]; vmval_t val;
     if ( !vm_pop_subscripts( vm, &numdims, diminx ) ||
          !vm_get_value( vm, varoffs, VARTYPEF_ARRAY | basetype, numdims, diminx, &val ) ) {
         return false;
@@ -1024,7 +1065,7 @@ static bool vm_read_elem( vm_t* vm, uint16_t varoffs, uint8_t basetype ) {
 
 static bool vm_write_elem( vm_t* vm, uint16_t varoffs, uint8_t basetype ) {
     // ( n inx ... ndim -- )
-    uint8_t numdims = 0; uint16_t diminx[MAXDIM]; vmval_t val;
+    uint8_t numdims = 0; int32_t diminx[MAXDIM]; vmval_t val;
     if ( !vm_pop_subscripts( vm, &numdims, diminx ) || !vm_dpop( vm, &val ) ) {
         return false;
     }
@@ -1033,7 +1074,7 @@ static bool vm_write_elem( vm_t* vm, uint16_t varoffs, uint8_t basetype ) {
 
 // SLFT, SRGT, SMID: ( s n inx ... ndim -- ) or ( s start len inx ... ndim -- ), see instset.h
 static bool vm_set_substring( vm_t* vm, uint16_t opcode, uint16_t varoffs ) {
-    uint8_t numdims = 0; uint16_t diminx[MAXDIM];
+    uint8_t numdims = 0; int32_t diminx[MAXDIM];
     double a = 0.0, b = 0.0; char* s = 0; size_t slen = 0; vmval_t target;
     if ( !vm_pop_subscripts( vm, &numdims, diminx ) ) {
         return false;
@@ -4999,20 +5040,20 @@ static inline var_t* fz_numvar( vm_t* vm, const uint8_t* p ) {
 
 // the element of a one or two dimensional numeric / integer array; false: anything out of the ordinary
 static inline bool fz_elem( const var_t* v, uint8_t basetype, unsigned n, double i0, double i1, size_t* pindex ) {
-    if ( v == 0 || v->type != ( VARTYPEF_ARRAY | basetype ) || v->numdims != n || !( i0 > -1.0 && i0 < 65536.0 ) ) {
+    if ( v == 0 || v->type != ( VARTYPEF_ARRAY | basetype ) || v->numdims != n || !( i0 > -2147483649.0 && i0 < 2147483648.0 ) ) {
         return false;
     }
-    uint16_t u0 = (uint16_t) i0;
-    if ( u0 >= v->dims[0] ) {
+    int64_t u0 = (int64_t)(int32_t) i0 - (int64_t) v->lbound[0];
+    if ( u0 < 0 || u0 >= (int64_t) v->dims[0] ) {
         return false;
     }
     size_t index = (size_t) u0 * v->slice[0];
     if ( n == 2U ) {
-        if ( !( i1 > -1.0 && i1 < 65536.0 ) ) {
+        if ( !( i1 > -2147483649.0 && i1 < 2147483648.0 ) ) {
             return false;
         }
-        uint16_t u1 = (uint16_t) i1;
-        if ( u1 >= v->dims[1] ) {
+        int64_t u1 = (int64_t)(int32_t) i1 - (int64_t) v->lbound[1];
+        if ( u1 < 0 || u1 >= (int64_t) v->dims[1] ) {
             return false;
         }
         index += (size_t) u1 * v->slice[1];
@@ -5454,7 +5495,8 @@ static bool vm_step( vm_t* vm ) {
         case INS_POKE: return vm_poke( vm );
         case INS_ACNT: case INS_AFLT: return vm_array_flat( vm, opcode, param16 );
         case INS_FILX: return vm_filx( vm, param16 );
-        case INS_ABND: case INS_SORT: return vm_array_bound_sort( vm, opcode, param16 );
+        case INS_ABND: case INS_ALBD: case INS_ABAS: case INS_SORT: return vm_array_bound_sort( vm, opcode, param16 );
+        case INS_RDIM: return vm_redim( vm, param16 );
         case INS_GFXC: return vm_gfx_command( vm, param16 );
         case INS_GFXQ: return vm_gfx_query( vm, param16 );
         case INS_DSGN: return vm_design_start( vm, param16 );

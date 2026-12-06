@@ -116,6 +116,14 @@ It is always used when standard input or output is not a terminal.
 In screen mode, do not write the screen to the terminal when the session ends (also
 .BR E1999_DUMP=0 ).
 .TP
+.B \-\-no\-autoexpand
+A write beyond the end of an array made with
+.B DIM A(DYNAMIC)
+is an error ("Subscript out of range"); the array does not grow by itself
+.RB ( REDIM
+still resizes it). Also
+.BR ENGINE1999_NOAUTOEXPAND=1 .
+.TP
 .BI \-\-allow= list
 Let the programs that run use these powers without asking: a comma separated list of
 .BR read ", " write " (files outside the program's folder), " shell " (shell literals and " sh: "), " net " (" tcp: ") and " all .
@@ -311,6 +319,14 @@ selects screen mode,
 .B 0
 the classic line mode (the command line options win; the default: screen mode on a terminal). Also for executables made with
 .BR BUILD .
+.TP
+.B ENGINE1999_NOAUTOEXPAND
+Set to 1 (or anything but empty and 0), a write beyond the end of an array made with
+.B DIM A(DYNAMIC)
+is an error ("Subscript out of range"), the array does not grow (the same as
+.BR \-\-no\-autoexpand ;
+.B REDIM
+still resizes it).
 .TP
 .B E1999_DUMP
 .B 0

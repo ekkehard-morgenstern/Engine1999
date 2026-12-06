@@ -806,6 +806,54 @@ bool cgen_from_writefilestmt( codegen_t* cgen, compiler_t* comp, node_t* node ) 
     return cgen_gen_filx( cgen, node->numbranches == 3U ? UINT16_C(2) : UINT16_C(1) ) || cgen_out_of_code_memory( comp );
 }
 
+bool cgen_from_redimstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
+    // NT_REDIMSTMT    REDIM a(n, ..): branches the NT_EMPTYARRAYREF and the sizes (a numeric expression or an NT_NUMEXLIST)
+    if ( node == NODE_NONE ) {
+        return cgen_bad_node( comp );
+    }
+    if ( node->type != NT_REDIMSTMT || node->numbranches != 2U || node->branches[0] == NODE_NONE || node->branches[1] == NODE_NONE ||
+         node->branches[0]->type != NT_EMPTYARRAYREF || node->branches[0]->datalen != UINT16_C(3) ) {
+        return cgen_unexpected_node( comp );
+    }
+    uint16_t aoffs = (uint16_t)( ( ( (uint16_t) node->branches[0]->data[1] ) << UINT8_C(8) ) | node->branches[0]->data[2] );
+    node_t* sizes = node->branches[1];
+    node_t* single = sizes;
+    node_t** items = sizes->type == NT_NUMEXLIST ? sizes->branches : &single;
+    size_t n = sizes->type == NT_NUMEXLIST ? sizes->numbranches : 1U;
+    if ( n < 1U || n > MAXDIM ) {
+        comp_error( comp, "Bad number of subscripts" );
+        return false;
+    }
+    for ( size_t i=0; i < n; ++i ) {
+        if ( !cgen_from_numexpr( cgen, comp, items[i] ) ) {
+            return false;
+        }
+    }
+    if ( !cgen_gen_phim( cgen, (int32_t) n ) ) {
+        return cgen_out_of_code_memory( comp );
+    }
+    return cgen_gen_rdim( cgen, aoffs ) || cgen_out_of_code_memory( comp );
+}
+
+bool cgen_from_optionstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
+    // NT_OPTIONSTMT   OPTION BASE n: nothing to generate (done when it was compiled); OPTION BASE a(), n: 1 branch (the NT_EMPTYARRAYREF), 4 bytes of data (n, big endian)
+    if ( node == NODE_NONE ) {
+        return cgen_bad_node( comp );
+    }
+    if ( node->type != NT_OPTIONSTMT || node->numbranches > 1U ) {
+        return cgen_unexpected_node( comp );
+    }
+    if ( node->numbranches == 0U ) {
+        return true;
+    }
+    if ( node->datalen != UINT16_C(4) || node->branches[0] == NODE_NONE || node->branches[0]->type != NT_EMPTYARRAYREF || node->branches[0]->datalen != UINT16_C(3) ) {
+        return cgen_unexpected_node( comp );
+    }
+    uint32_t u = ( (uint32_t) node->data[0] << 24 ) | ( (uint32_t) node->data[1] << 16 ) | ( (uint32_t) node->data[2] << 8 ) | node->data[3];
+    uint16_t aoffs = (uint16_t)( ( ( (uint16_t) node->branches[0]->data[1] ) << UINT8_C(8) ) | node->branches[0]->data[2] );
+    return cgen_gen_phim( cgen, (int32_t) u ) && cgen_gen_abas( cgen, aoffs ) ? true : cgen_out_of_code_memory( comp );
+}
+
 bool cgen_from_sortstmt( codegen_t* cgen, compiler_t* comp, node_t* node ) {
     // NT_SORTSTMT     SORT a() [, descending [, first [, last]]]: branches the NT_EMPTYARRAYREF and 0 .. 3 numeric expressions
     if ( node == NODE_NONE ) {

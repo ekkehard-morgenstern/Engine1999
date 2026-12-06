@@ -358,9 +358,9 @@ static tristate_t test_keepvar( varmem_t* vmem, keepvar_t* var ) {
         return tri_undecided;
     }
     // retrieve variable content (or for arrays, a random cell value)
-    uint16_t diminx[MAXDIM]; memset( diminx, 0, sizeof(uint16_t) * MAXDIM );
+    int32_t diminx[MAXDIM]; memset( diminx, 0, sizeof(int32_t) * MAXDIM );
     for ( uint8_t i=UINT8_C(0); i < var->numdims; ++i ) {
-        diminx[i] = (uint16_t) getrand( var->dims[i] );
+        diminx[i] = (int32_t) getrand( var->dims[i] );
     }
     varvalue_t value; memset( &value, 0, sizeof(varvalue_t) );
     uint64_t ti0 = sdlutil_getnsec(0);
@@ -447,9 +447,9 @@ static tristate_t modify_keepvar( varmem_t* vmem, keepvar_t* var ) {
     }
 
     // retrieve variable content (or for arrays, a random cell value)
-    uint16_t diminx[MAXDIM]; memset( diminx, 0, sizeof(uint16_t) * MAXDIM );
+    int32_t diminx[MAXDIM]; memset( diminx, 0, sizeof(int32_t) * MAXDIM );
     for ( uint8_t i=UINT8_C(0); i < var->numdims; ++i ) {
-        diminx[i] = (uint16_t) getrand( var->dims[i] );
+        diminx[i] = (int32_t) getrand( var->dims[i] );
     }
     varvalue_t value; memset( &value, 0, sizeof(varvalue_t) );
 

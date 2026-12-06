@@ -116,9 +116,14 @@ typedef struct _var_t {
         uint32_t    codeoffs;   // label or function
     } v;
     uint8_t         numdims;    // array
-    uint16_t        dims[MAXDIM];
+    uint32_t        dims[MAXDIM];   // elements per dimension (a dynamic array: the used elements)
+    int32_t         lbound[MAXDIM]; // the lowest subscript per dimension (OPTION BASE, 0 by default)
     size_t          slice[MAXDIM];  // elements to skip for one step in the dimension
-    size_t          numelems;
+    size_t          numelems;       // elements in use (all of them in a static array)
+    size_t          capelems;       // elements allocated (>= numelems; the rest is zero / empty: a dynamic array grows into it)
+    uint16_t        aliassrc;       // array parameter: the number + 1 of the array whose elements it uses
+    uint32_t        aliasrefs;      // the array parameters that use this array's elements now (it cannot be moved meanwhile)
+    bool            dynamic;        // DIM a(DYNAMIC): one dimension, grows when an element beyond the used ones is written
     union {
         double*     dbls;
         int16_t*    ints;
@@ -134,6 +139,8 @@ typedef struct _var_t {
 } var_t;
 
 typedef struct _varmem_t {
+    const char*     errtext;    // why the last vmem_set_var() failed (NULL: the subscript is out of range)
+    int32_t         defbase;    // the lower bound of arrays created from now on (OPTION BASE)
     void*           userdata;
     void            (*report)( struct _varmem_t*, void*, const char* );
     void            (*halt)( struct _varmem_t*, void* ) ATTR_NORETURN;
@@ -158,6 +165,16 @@ If it returns true with VAROFFS_NONE, the variable was not found.
 bool vmem_lookup_var( varmem_t* vmem, uint8_t vartype, const char* name, uint16_t* poutoffs );
 bool vmem_create_var( varmem_t* vmem, uint8_t vartype, const char* name, uint8_t numdims, const uint16_t* dims,
     uint8_t numparams, const usrparam_t* params, uint16_t* poutoffs );
+// DIM a(DYNAMIC): an empty array of one dimension with room for VMEM_DYNINIT elements; it grows by writing beyond its end
+#define VMEM_DYNINIT    10U
+bool vmem_create_dynamic( varmem_t* vmem, uint8_t vartype, const char* name, uint16_t* poutoffs );
+// OPTION BASE a(), l: the lower bound of every dimension of one array
+bool vmem_set_lbound( varmem_t* vmem, uint16_t varoffs, int32_t lbound );
+// REDIM a(n, ...): a dynamic array gets exactly n used elements (new ones 0 / ""), a static one the new dimensions (the elements that
+// have a place in both shapes are kept). Returns NULL if it worked, else the error text (an array parameter cannot be resized).
+const char* vmem_redim( varmem_t* vmem, uint16_t varoffs, uint8_t numdims, const uint32_t* dims );
+// whether a write beyond the end of a dynamic array makes it grow (default yes; ENGINE1999_NOAUTOEXPAND=1 or --no-autoexpand: no)
+void vmem_set_autoexpand( bool on );
 bool vmem_delete_var( varmem_t* vmem, uint16_t varoffs );
 // CLEAR: sets all numeric variables to 0, all strings to "" and empties all arrays (they keep their dimensions);
 // labels, functions and the hidden compiler variables (names starting with '@') are left alone
@@ -170,11 +187,15 @@ bool vmem_erase_array( varmem_t* vmem, uint16_t varoffs );
 // The storage of an array, as saved while a PROC / FUNC call has the array as its parameter or as a LOCAL variable.
 typedef struct _vmem_arraystate_t {
     uint8_t     numdims;
-    uint16_t    dims[MAXDIM];
+    uint32_t    dims[MAXDIM];
+    int32_t     lbound[MAXDIM];
     size_t      slice[MAXDIM];
     size_t      numelems;
+    size_t      capelems;
     void*       elems;
     bool        aliased;
+    bool        dynamic;
+    uint16_t    aliassrc;
 } vmem_arraystate_t;
 
 // dst becomes the same array as src (an array parameter: no copy, both names see the same elements); the old state of dst is saved
@@ -183,9 +204,9 @@ bool vmem_array_alias( varmem_t* vmem, uint16_t dstoffs, uint16_t srcoffs, vmem_
 bool vmem_array_fresh( varmem_t* vmem, uint16_t dstoffs, vmem_arraystate_t* saved );
 // puts the saved state back and frees the elements that the variable owned meanwhile (a fresh array)
 void vmem_array_restore( varmem_t* vmem, uint16_t varoffs, vmem_arraystate_t* saved );     // resets all elements: 0 or the empty string
-bool vmem_get_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx,
+bool vmem_get_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx,
     varvalue_t* pvalue );
-bool vmem_set_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx,
+bool vmem_set_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx,
     const varvalue_t* pvalue );
 
 // user-defined function variables: type (incl. VARTYPEF_FUNC), number of parameters, code offset (CODEOFFS_NONE if undefined)

@@ -36,7 +36,9 @@ expr-list   := expr { TOK_COMMA expr } .
 array-index := num-ex-list | str-expr .
 array-sub := TOK_LPAREN array-index TOK_RPAREN .
 
-array-dim-decl := num-ex-list | TOK_DYNAMIC | TOK_ASSOC .   -- (DYNAMIC and ASSOC are parsed but not supported: "Feature not supported yet")
+-- DIM A(DYNAMIC) makes an empty array of one dimension with room for 10 elements: a write beyond its used end makes it grow (doubling, or just enough; gaps are 0 / ""), a read beyond it is
+-- "Subscript out of range". ASSOC is parsed but not supported ("Feature not supported yet"). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
+array-dim-decl := num-ex-list | TOK_DYNAMIC | TOK_ASSOC .
 array-decl := any-base-var-ref TOK_LPAREN array-dim-decl TOK_RPAREN .
 array-decl-list := array-decl { TOK_COMMA array-decl } .
 
@@ -124,6 +126,11 @@ clip-stmt := CLIPBOARD str-expr .
 -- text on the screen stay. The optional text is the tool's argument (it reads it as ARG$(1): a file to open). Window host only.
 -- SORT a() [, descending [, first [, last]]] sorts the elements of an array in place (flat row-major indices first .. last, default all; descending <> 0: downwards; numbers by value,
 -- strings by bytes). UBOUND(a() [, d]) is the highest index of dimension d (default 1; 0 = the number of dimensions). Roadmap item 109.
+-- REDIM a(n [, ...]) gives a dynamic array exactly n used elements (new ones 0 / ""), a static array new sizes (the number of dimensions stays; elements that exist in both shapes are kept).
+-- OPTION BASE n sets the lowest subscript of the arrays declared from there on (n an integer constant, may be negative); OPTION BASE a(), n sets that of one array when the statement runs.
+-- LBOUND(a() [, d]) is the lowest subscript of dimension d. Roadmap item 26 (the DYNAMIC part) and OPTION BASE.
+redim-stmt := REDIM any-base-var-ref TOK_LPAREN num-ex-list TOK_RPAREN .
+option-stmt := OPTION BASE [ empty-array-ref TOK_COMMA ] [ TOK_MINUS ] num-lit .
 sort-stmt := SORT empty-array-ref [ TOK_COMMA num-expr [ TOK_COMMA num-expr [ TOK_COMMA num-expr ] ] ] .
 -- WRITEFILE name$, a$ [, append] writes the string as the whole file (append <> 0: behind the end of the file); READFILE$(name$) is the whole file as a string
 -- (at most 65535 bytes). Both go through the I/O drivers (driver: names) and the security policy. Roadmap item 111.
@@ -148,7 +155,7 @@ xfunc-call := ( MIN | MAX | ATAN2 ) TOK_LPAREN num-expr TOK_COMMA num-expr TOK_R
               -- UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH in s$ become the characters (roadmap item 114); SHELLSTATUS is the exit status of the last shell command
               UNESCAPE TOK_STRING TOK_LPAREN str-expr TOK_RPAREN | SHELLSTATUS |
               READFILE TOK_STRING TOK_LPAREN str-expr TOK_RPAREN |
-              UBOUND TOK_LPAREN empty-array-ref [ TOK_COMMA num-expr ] TOK_RPAREN |
+              ( UBOUND | LBOUND ) TOK_LPAREN empty-array-ref [ TOK_COMMA num-expr ] TOK_RPAREN |
               ROUND TOK_LPAREN num-expr [ TOK_COMMA num-expr ] TOK_RPAREN |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) TOK_LPAREN num-expr TOK_RPAREN |
               EXISTS TOK_LPAREN str-expr TOK_RPAREN |

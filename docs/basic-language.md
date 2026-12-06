@@ -82,7 +82,7 @@ Example, `10 PRINT "HI";A$` and `20 GOTO 10` (the space after a line number is a
 
 - Immediate/system: `LIST SAVE LOAD RUN AUTO RENUM DELETE MERGE CHAIN FILES BUILD BYE QUIT NEW CLEAR EDIT SHOW WARRANTY COPYING`
 - I/O: `PRINT INPUT PUT GET READ DATA RESTORE INKEY`
-- Declarations: `DIM DEF FN DYNAMIC ASSOC LET ERASE LABEL SYMBOL` (`OPTION BASE` and `DEF INT` / `LNG` / `SNG` / `DBL` / `FLT` type declarations are **not** language features, owner's decision 2026-11-08: arrays start at 0, a variable's type is its sigil; the words `OPTION`, `BASE` and `FLT` are ordinary names now)
+- Declarations: `DIM DEF FN DYNAMIC ASSOC LET ERASE LABEL SYMBOL` (`DEF INT` / `LNG` / `SNG` / `DBL` / `FLT` type declarations are **not** language features, owner's decision 2026-11-08: a variable's type is its sigil, `FLT` is an ordinary name; **`OPTION BASE` is a language feature again since 2026-12-06**, see "Dynamic arrays, `REDIM`, `OPTION BASE`" below: `OPTION` is a reserved word, `BASE` an ordinary name)
 - Control flow: `GOTO GOSUB GO TO SUB RETURN IF UNLESS THEN ELSE ENDIF ENDUNLESS END FOR STEP NEXT REPEAT WHILE UNTIL WEND UEND POP EXIT LEAVE ITERATE AFTER EVERY ON OFF`
 - Functions: `ASC CHR VAL LEFT MID RIGHT BIN QUA OCT DEC HEX FRE TI LEN`
 - Operators: `+ - * / \ ^ ** NOT AND OR XOR NAND NOR XNOR LSHIFT RSHIFT = <> < > <= >=`, `@` (address-of), `!`, `#` (channel), `~`, `|`.
@@ -330,7 +330,7 @@ FOR EACH K,V IN A(): PRINT K;V;: NEXT V    ' key (the index) and value
 - Known quirk: the code generator compiles the `ELSE` part of an `IF` before the `THEN` part, so `IF c THEN EXIT ELSE … : NEXT` (the `NEXT` that closes the loop in the `ELSE` part) is
   "EXIT without loop"; write the `NEXT` outside the `IF` or in the `THEN` part. (`AGAIN` has the same quirk.)
 - Design decisions I took (revisit if unwanted): `DOWNTO` with a `STEP` counts down by that amount (the step is negated, so `STEP -1` would count *up*); the key of `FOR EACH` is the flat index and not
-  the subscripts; `AGAIN` in a `FOR EACH` restarts after the element was fetched (does not re-fetch); `DYNAMIC`/`ASSOC` arrays do not exist yet, so only plain arrays can be traversed.
+  the subscripts; `AGAIN` in a `FOR EACH` restarts after the element was fetched (does not re-fetch); a dynamic array (`DIM A(DYNAMIC)`) is traversed over its used elements; `ASSOC` arrays do not exist yet.
 
 ## Procedures and functions: `PROC`, `FUNC`, `CALL`, `LOCAL`, `RETURN value`, `EXIT PROC`
 
@@ -489,9 +489,26 @@ Two new reserved words (extension words 60, 61; one instruction `FILX` 0x195), f
 
 Two new reserved words (extension words 58 and 59; instructions `ABND` 0x193 and `SORT` 0x194):
 
-- `UBOUND(a() [, d])`: the highest index of dimension `d` of the array `a` (1 = the first, the default; `DIM A(5)` gives 4, `DIM M(3,4)` gives `UBOUND(M(),2)` = 3); `d` = 0 gives the number of dimensions; a `d` above that is "Subscript out of range". The array is written with empty parentheses as in `FOR EACH` / `ERASE`; an array parameter of a `PROC` works. There is no `LBOUND`: the lower bound is always 0 (`OPTION BASE` is not a feature).
+- `UBOUND(a() [, d])`: the highest index of dimension `d` of the array `a` (1 = the first, the default; `DIM A(5)` gives 4, `DIM M(3,4)` gives `UBOUND(M(),2)` = 3); `d` = 0 gives the number of dimensions; a `d` above that is "Subscript out of range". The array is written with empty parentheses as in `FOR EACH` / `ERASE`; an array parameter of a `PROC` works. With `OPTION BASE` the highest index is the lower bound + the number of elements - 1; `LBOUND(a() [, d])` is the lowest one (see the next section).
 - `SORT a() [, descending [, first [, last]]]`: sorts the elements in place, by value for numbers, by bytes for strings (`"Zed" < "app"`), not stable. `first` and `last` are flat (row-major) indices, default the whole array; both are clipped to the array; `descending` <> 0 sorts downwards. A multi-dimensional array is sorted as one run of its elements.
-- Design decision (revisit if unwanted): `ASSOC` (a dictionary) is not part of this; `DYNAMIC` / `ASSOC` stay reserved words without a function (roadmap item 26).
+- Design decision (revisit if unwanted): `ASSOC` (a dictionary) is not part of this; `ASSOC` stays a reserved word without a function (roadmap item 26); `DYNAMIC` has a meaning since 2026-12-06, see the next section.
+
+## Dynamic arrays, `REDIM`, `OPTION BASE`, `LBOUND` (2026-12-06, roadmap item 26 (the `DYNAMIC` part))
+
+Three new reserved words (extension words 64 .. 66: `LBOUND`, `REDIM`, `OPTION`; instructions `ALBD` 0x196, `RDIM` 0x197, `ABAS` 0x198; checked against `demos/` and `tools/` with the tokenizer: none is used as a name). `BASE` is not reserved: it is
+read as a plain word after `OPTION`, so `BASE` stays a usable variable name. **Breaking (approved by the owner's request): `OPTION` can no longer be a variable name** (it was free since 2026-11-08).
+
+- **`DIM A(DYNAMIC)`** (also `DIM S$(DYNAMIC)`, `DIM I%(DYNAMIC)`): an empty array of **one dimension** with room for 10 elements. Reading `A(i)` beyond the used elements is "Subscript out of range". **Writing** `A(i)` beyond them makes it grow so that `i`
+  can be written: the room doubles (factor 2), or, if that is not enough, becomes just enough; the elements between the old end and `i` are 0 / `""`. The array keeps the **number of used elements** (`UBOUND(A())` is that number - 1 + the lower bound; `FOR EACH`, `SORT`, `ERASE` use it) and the **allocated** ones. The elements
+  beyond the used ones are always 0 / `""`. A negative offset never grows it. A program that writes with a runaway index will eat memory up to 2^28 elements ("Array too large"): that is the price of the feature; `--no-autoexpand` (both hosts) or `ENGINE1999_NOAUTOEXPAND=1`
+  turns the growing off (a write beyond the end is then "Subscript out of range", `REDIM` still works).
+- **`REDIM A(n [, m ...])`**: a **dynamic** array gets exactly `n` used elements (new ones are 0 / `""`, the room grows to `n` at least; fewer elements free the rest), like `DIM A(n)` would have made it; a **static** array gets the new sizes (the number of dimensions must stay the same,
+  no size may be 0), the elements whose subscripts exist in both shapes keep their values, the others are 0 / `""`. The sizes are run-time expressions. `REDIM` and writes that grow the array **cannot be done while a `PROC` / `FUNC` has the array as a parameter** ("Cannot resize an array that is a parameter now"; also not through the parameter, since the elements
+  would move under it); a `LOCAL` dynamic array starts empty. `ERASE` and `CLEAR` empty a dynamic array (0 used elements).
+- **`OPTION BASE n`**: the lowest subscript of every array **declared after it** (in the program text: `DIM` creates the arrays when it is compiled), `n` an integer constant (`-2`, `1`, ...), default 0; `NEW` and `RUN` start with 0 again. `DIM A(5)` still makes 5 elements: with base 1 they are `A(1)` to `A(5)`.
+  **`OPTION BASE a(), n`** sets the lowest subscript of one array **when the statement runs** (the elements stay where they are, only their subscripts change). `LBOUND(a() [, d])` is the lowest subscript of dimension `d`, `UBOUND` the highest. Subscripts are 32 bit (a dynamic array can have 2^28 elements, a static one 65535 per dimension).
+- Design decisions (revisit if unwanted): `REDIM A(n)` makes `n` elements like `DIM A(n)` (so element `n` itself is **not** there; `REDIM A(n+1)` makes `A(n)` writable); a dynamic array is one-dimensional; REDIM of a dynamic array sets the used count exactly, so it can also shrink it; the per-array
+  `OPTION BASE a(), n` acts at run time, the general `OPTION BASE n` when compiled; no `PUSH` / `POP`.
 
 ## String helpers: `UPPER$`, `LOWER$`, `TRIM$`, `LTRIM$`, `RTRIM$`, `REPLACE$`, `SEGMENT$`, `SEGMENTS` (2026-12-06, roadmap item 108)
 

@@ -217,6 +217,8 @@ bool comp_eat_framestmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_clipstmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_toolstmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_sortstmt( compiler_t* comp, node_t** pnode );
+bool comp_eat_redimstmt( compiler_t* comp, node_t** pnode );
+bool comp_eat_optionstmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_writefilestmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_librarystmt( compiler_t* comp, node_t** pnode );
 bool comp_eat_librariesstmt( compiler_t* comp, node_t** pnode );

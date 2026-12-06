@@ -571,6 +571,9 @@ const char* cgen_opcode_name( uint16_t opcode ) {
         case INS_REX:       return "REX";
         case INS_STRX:      return "STRX";
         case INS_ABND:      return "ABND";
+        case INS_ALBD:      return "ALBD";
+        case INS_ABAS:      return "ABAS";
+        case INS_RDIM:      return "RDIM";
         case INS_SORT:      return "SORT";
         case INS_FILX:      return "FILX";
         case INS_INSS:      return "INSS";
@@ -1352,6 +1355,9 @@ bool cgen_gen_strn( codegen_t* cgen, uint16_t kind ) { return cgen_gen_ins12( cg
 bool cgen_gen_keyd( codegen_t* cgen ) { return cgen_gen_ins12( cgen, INS_KEYD, false, false, UINT16_C(0) ); }
 bool cgen_gen_acnt( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_ACNT, (int32_t) varoffs ); }
 bool cgen_gen_abnd( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_ABND, (int32_t) varoffs ); }
+bool cgen_gen_albd( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_ALBD, (int32_t) varoffs ); }
+bool cgen_gen_abas( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_ABAS, (int32_t) varoffs ); }
+bool cgen_gen_rdim( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_RDIM, (int32_t) varoffs ); }
 bool cgen_gen_filx( codegen_t* cgen, uint16_t param ) { return cgen_gen_ins12( cgen, INS_FILX, false, true, param ); }
 bool cgen_gen_sort( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_SORT, (int32_t) varoffs ); }
 bool cgen_gen_aflt( codegen_t* cgen, uint16_t varoffs ) { return cgen_gen_ins12_imm17( cgen, INS_AFLT, (int32_t) varoffs ); }
@@ -1804,7 +1810,7 @@ UNEXP:      return cgen_unexpected_node( comp );
     if ( !hasargs && nodetype == NT_SYSNOARGNUMCALL && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && node->data[1] == XF_REGROUPS ) {
         return cgen_gen_rex( cgen, 3 * 16 ) || cgen_out_of_code_memory( comp );     // REGROUPS
     }
-    if ( hasargs && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && node->data[1] == XF_UBOUND ) {
+    if ( hasargs && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && ( node->data[1] == XF_UBOUND || node->data[1] == XF_LBOUND ) ) {
         // UBOUND(a() [, d]): branches: the NT_EMPTYARRAYREF and the optional dimension
         if ( ( node->numbranches != 1U && node->numbranches != 2U ) || node->branches[0] == NODE_NONE || node->branches[0]->type != NT_EMPTYARRAYREF ||
              node->branches[0]->datalen != UINT16_C(3) ) {
@@ -1814,7 +1820,7 @@ UNEXP:      return cgen_unexpected_node( comp );
         if ( node->numbranches == 2U ? !cgen_from_numexpr( cgen, comp, node->branches[1] ) : !cgen_gen_phim( cgen, 1 ) ) {
             return node->numbranches == 2U ? false : cgen_out_of_code_memory( comp );
         }
-        return cgen_gen_abnd( cgen, aoffs ) || cgen_out_of_code_memory( comp );
+        return ( node->data[1] == XF_LBOUND ? cgen_gen_albd( cgen, aoffs ) : cgen_gen_abnd( cgen, aoffs ) ) || cgen_out_of_code_memory( comp );
     }
     if ( !hasargs && nodetype == NT_SYSNOARGNUMCALL && datalen == UINT16_C(2) && node->data[0] == TOK_XFUNC && node->data[1] == XF_SHELLSTATUS ) {
         return cgen_gen_filx( cgen, 3 ) || cgen_out_of_code_memory( comp );         // SHELLSTATUS
@@ -3434,6 +3440,8 @@ static bool cgen_from_stmt_node( codegen_t* cgen, compiler_t* comp, node_t* node
         case NT_CLIPSTMT:   return cgen_from_clipstmt( cgen, comp, node );
         case NT_TOOLSTMT:   return cgen_from_toolstmt( cgen, comp, node );
         case NT_SORTSTMT:   return cgen_from_sortstmt( cgen, comp, node );
+        case NT_REDIMSTMT:  return cgen_from_redimstmt( cgen, comp, node );
+        case NT_OPTIONSTMT: return cgen_from_optionstmt( cgen, comp, node );
         case NT_WRITEFILESTMT: return cgen_from_writefilestmt( cgen, comp, node );
         case NT_MERGESTMT:  return cgen_from_mergestmt( cgen, comp, node );
         case NT_CHAINSTMT:  return cgen_from_chainstmt( cgen, comp, node );

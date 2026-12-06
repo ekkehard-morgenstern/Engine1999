@@ -256,7 +256,7 @@ static const testcase_t cases[] = {
     { "LIST # of a closed channel", "10 PRINT 1\nLIST #3",                                  "? File not open\n" },
     { "LIST after LIST # is the screen again", "10 PRINT 1\nOPEN \"mem:l4\" FOR OUTPUT AS #1\nLIST #1\nLIST\nCLOSE #1", "10 PRINT 1\n" },
     { "a binary file with an unused token number (13, the former PUT) is refused, with its line", "A$=\"\"\nA$=A$+CHR$(137)+CHR$(69)+CHR$(57)+CHR$(57)+CHR$(1)+CHR$(0)+CHR$(0)+CHR$(10)+CHR$(0)+CHR$(10)+CHR$(32)+CHR$(11)+CHR$(32)\nA$=A$+CHR$(49)+CHR$(0)+CHR$(0)+CHR$(0)+CHR$(20)+CHR$(0)+CHR$(12)+CHR$(32)+CHR$(76)+CHR$(32)+CHR$(13)+CHR$(32)+CHR$(49)\nA$=A$+CHR$(0)+CHR$(0)+CHR$(0)+CHR$(30)+CHR$(0)+CHR$(15)+CHR$(32)+CHR$(72)+CHR$(32)+CHR$(75)+CHR$(32)+CHR$(138)+CHR$(0)\nA$=A$+CHR$(1)+CHR$(65)+CHR$(0)+CHR$(0)+CHR$(0)+CHR$(40)+CHR$(0)+CHR$(10)+CHR$(32)+CHR$(11)+CHR$(32)+CHR$(50)+CHR$(0)\nOPEN \"mem:oldopt.e99\" FOR OUTPUT AS #1:PRINT #1,A$;:CLOSE #1\nLOAD \"mem:oldopt.e99\"\nLIST", "? Unknown token in line 20 of the program file\n" },
-    { "OPTION, BASE and FLT are ordinary names now", "OPTION=3:BASE=4:FLT=5:PRINT OPTION+BASE+FLT", "12\n" },
+    { "BASE and FLT are ordinary names, OPTION is reserved again", "BASE=4:FLT=5:PRINT BASE+FLT", "9\n" },
     { "PUT is PUTREC",          "OPEN \"mem:pr\" FOR RANDOM AS #1 LEN=8\nFIELD #1,8 AS A$\nLSET A$=\"abc\"\nPUT #1,2\nLSET A$=\"zzz\"\nGETREC #1,2\nPRINT A$;LOC(1)", "abc     2\n" },
     { "PUT is listed as PUTREC", "10 PUT #1,3\nLIST",                                      "10 PUTREC #1,3\n" },
     { "RENUMBER is RENUM",      "5 A=1\n7 A=2\n9 A=3\nRENUMBER ,5\nLIST",              "10 A=1\n15 A=2\n20 A=3\n" },

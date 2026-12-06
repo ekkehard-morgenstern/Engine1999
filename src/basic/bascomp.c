@@ -586,19 +586,23 @@ bool comp_eat_arraydecl( compiler_t* comp, node_t** pnode ) {
     }
 
     uint16_t datalen = declnode->datalen;
+    bool dynamic = false;
     if ( datalen <= UINT16_C(1) ) { // DYNAMIC or ASSOC
-        comp_error( comp, "Feature not supported yet" );
-        return false;
+        if ( datalen != UINT16_C(1) || declnode->data[0] != TOK_DYNAMIC ) {
+            comp_error( comp, "Feature not supported yet" );
+            return false;
+        }
+        dynamic = true;
     }
 
     const uint8_t* datap = declnode->data;
-    uint16_t numdims = datalen / UINT16_C(2);
+    uint16_t numdims = dynamic ? UINT16_C(1) : datalen / UINT16_C(2);
     if ( numdims > MAXDIM ) {
         comp_error( comp, "Internal error (unexpected number of dimensions)" );
         return false;
     }
     uint16_t dims[MAXDIM];
-    for ( uint16_t i=0; i < numdims; ++i ) {
+    for ( uint16_t i=0; i < numdims && !dynamic; ++i ) {
         dims[i] = (uint16_t)( ( ( (uint16_t) datap[0] ) << UINT8_C(8) ) | datap[1] );
         datap += UINT16_C(2);
     }
@@ -630,7 +634,8 @@ bool comp_eat_arraydecl( compiler_t* comp, node_t** pnode ) {
     }
 
     uint16_t varoffs = VAROFFS_NONE;
-    bool ok = vmem_create_var( &comp->rt->varmem, vartype, name, numdims, dims, UINT8_C(0), 0, &varoffs );
+    bool ok = dynamic ? vmem_create_dynamic( &comp->rt->varmem, vartype, name, &varoffs ) :
+              vmem_create_var( &comp->rt->varmem, vartype, name, numdims, dims, UINT8_C(0), 0, &varoffs );
     if ( !ok || varoffs == VAROFFS_NONE ) {
         comp_error( comp, "Failed to create variable" );
         return false;
@@ -1996,7 +2001,7 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
     bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD || xid == XF_REGROUP || xid == XF_REREPLACE || xid == XF_READFILE || xid == XF_UNESCAPE ||
                  xid == XF_UPPER || xid == XF_LOWER || xid == XF_TRIM || xid == XF_LTRIM || xid == XF_RTRIM || xid == XF_REPLACE || xid == XF_SEGMENT;
     if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ||
-         xid == XF_ASSERT || xid == XF_SORT || xid == XF_WRITEFILE || xid == XF_SHELLSTATUS || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
+         xid == XF_ASSERT || xid == XF_SORT || xid == XF_REDIM || xid == XF_OPTION || xid == XF_WRITEFILE || xid == XF_SHELLSTATUS || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
     if ( xid == XF_JOY ) {
@@ -2099,8 +2104,8 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
         }
         return true;
     }
-    if ( xid == XF_UBOUND ) {
-        // UBOUND ( empty-array-ref [ , num-expr ] )
+    if ( xid == XF_UBOUND || xid == XF_LBOUND ) {
+        // UBOUND ( empty-array-ref [ , num-expr ] ), LBOUND the same
         node_t* aref = NODE_NONE; node_t* dim = NODE_NONE;
         if ( !comp_eat_emptyarrayref( comp, &aref ) || aref == NODE_NONE ) {
             comp_error( comp, "Array reference expected" );
@@ -2116,7 +2121,7 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
             comp_error( comp, "Closing parenthesis ')' expected" );
             return false;
         }
-        uint8_t udata[2] = { TOK_XFUNC, XF_UBOUND };
+        uint8_t udata[2] = { TOK_XFUNC, xid };
         if ( !( dim != NODE_NONE ? comp_create_node( comp, pnode, NT_SYSNUMFUNCARGCALL, UINT8_C(2), UINT16_C(2), udata, aref, dim ) :
                 comp_create_node( comp, pnode, NT_SYSNUMFUNCARGCALL, UINT8_C(1), UINT16_C(2), udata, aref ) ) || *pnode == NODE_NONE ) {
             out_of_memory( comp );
@@ -4438,6 +4443,110 @@ bool comp_eat_sortstmt( compiler_t* comp, node_t** pnode ) {
     return true;
 }
 
+// the NT_EMPTYARRAYREF node of an array that is declared already (varnode: the base variable reference)
+static bool comp_arrayref_of( compiler_t* comp, node_t* varnode, node_t** pnode ) {
+    if ( ( varnode->type != NT_NUMBASEVARREF && varnode->type != NT_STRBASEVARREF ) || varnode->datalen < UINT16_C(2) ) {
+        comp_error( comp, "Internal error (base variable reference expected)" );
+        return false;
+    }
+    uint8_t vartype = VARTYPEF_ARRAY | ( varnode->data[0] & VARTYPEM_BASE );
+    uint16_t varoffs = VAROFFS_NONE;
+    if ( !vmem_lookup_var( &comp->rt->varmem, vartype, comp_node_name( comp, varnode, 1U ), &varoffs ) || varoffs == VAROFFS_NONE ) {
+        comp_error( comp, "Undefined variable" );
+        return false;
+    }
+    uint8_t data[3] = { vartype, (uint8_t)( varoffs >> UINT8_C(8) ), (uint8_t) varoffs };
+    if ( !comp_create_node( comp, pnode, NT_EMPTYARRAYREF, UINT8_C(0), UINT16_C(3), data ) || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return true;
+}
+
+bool comp_eat_redimstmt( compiler_t* comp, node_t** pnode ) {
+    // redim-stmt := REDIM any-base-var-ref TOK_LPAREN num-expr-list TOK_RPAREN .       (REDIM is an extension word)
+    if ( comp->currtok != TOK_XFUNC || comp->currext != XF_REDIM || !comp_fetchtok( comp ) ) {
+        return false;
+    }
+    node_t* varnode = NODE_NONE; node_t* aref = NODE_NONE; node_t* sizes = NODE_NONE;
+    if ( !comp_eat_anybasevarref( comp, &varnode ) || varnode == NODE_NONE ) {
+        comp_error( comp, "Array name expected" );
+        return false;
+    }
+    if ( comp->currtok != TOK_LPAREN || !comp_fetchtok( comp ) ) {
+        comp_error( comp, "Opening parenthesis '(' expected" );
+        return false;
+    }
+    if ( !comp_eat_numexlist( comp, &sizes ) || sizes == NODE_NONE ) {
+        comp_error( comp, "Numeric expression expected" );
+        return false;
+    }
+    if ( comp->currtok != TOK_RPAREN || !comp_fetchtok( comp ) ) {
+        comp_error( comp, "Closing parenthesis ')' expected" );
+        return false;
+    }
+    if ( !comp_arrayref_of( comp, varnode, &aref ) ) {
+        return false;
+    }
+    if ( !comp_create_node( comp, pnode, NT_REDIMSTMT, UINT8_C(2), UINT16_C(0), 0, aref, sizes ) || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return true;
+}
+
+bool comp_eat_optionstmt( compiler_t* comp, node_t** pnode ) {
+    // option-stmt := OPTION BASE [ empty-array-ref TOK_COMMA ] int-const .       (OPTION is an extension word, BASE a plain word)
+    if ( comp->currtok != TOK_XFUNC || comp->currext != XF_OPTION || !comp_fetchtok( comp ) ) {
+        return false;
+    }
+    if ( comp->currtok != TOK_NUMIDENT || comp->param == 0 || strcmp( comp->param, "BASE" ) != 0 || !comp_fetchtok( comp ) ) {
+        comp_error( comp, "BASE expected after OPTION" );
+        return false;
+    }
+    node_t* aref = NODE_NONE;
+    if ( comp->currtok == TOK_NUMIDENT || comp->currtok == TOK_INTIDENT || comp->currtok == TOK_STRIDENT ) {
+        if ( !comp_eat_emptyarrayref( comp, &aref ) || aref == NODE_NONE ) {
+            return false;
+        }
+        if ( comp->currtok != TOK_COMMA || !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Comma ',' expected" );
+            return false;
+        }
+    }
+    bool neg = false;
+    if ( comp->currtok == TOK_MINUS ) {
+        neg = true;
+        if ( !comp_fetchtok( comp ) ) {
+            return false;
+        }
+    }
+    node_t* lit = NODE_NONE;
+    if ( !comp_eat_numlit( comp, &lit ) || lit == NODE_NONE || lit->type != NT_NUMLIT || lit->datalen != UINT16_C(8) ) {
+        comp_error( comp, "Integer constant expected" );
+        return false;
+    }
+    double v = comp_extract_float( lit->data, 0 );
+    if ( neg ) {
+        v = -v;
+    }
+    if ( !( v >= -1000000000.0 && v <= 1000000000.0 ) || v != (double)(int32_t) v ) {
+        comp_error( comp, "Integer constant expected" );
+        return false;
+    }
+    uint32_t u = (uint32_t)(int32_t) v;
+    uint8_t ud[4] = { (uint8_t)( u >> 24 ), (uint8_t)( u >> 16 ), (uint8_t)( u >> 8 ), (uint8_t) u };
+    if ( aref == NODE_NONE ) {      // the arrays declared from now on (done now: DIM creates the arrays when it is compiled)
+        comp->rt->varmem.defbase = (int32_t) v;
+    }
+    if ( !( aref != NODE_NONE ? comp_create_node( comp, pnode, NT_OPTIONSTMT, UINT8_C(1), UINT16_C(4), ud, aref ) :
+            comp_create_node( comp, pnode, NT_OPTIONSTMT, UINT8_C(0), UINT16_C(0), 0 ) ) || *pnode == NODE_NONE ) {
+        out_of_memory( comp );
+        return false;
+    }
+    return true;
+}
+
 bool comp_eat_toolstmt( compiler_t* comp, node_t** pnode ) {
     // tool-stmt := TOOL str-expr [ TOK_COMMA str-expr ] .       (TOOL is an extension word)
     if ( comp->currtok != TOK_XFUNC || comp->currext != XF_TOOL || !comp_fetchtok( comp ) ) {
@@ -4624,6 +4733,12 @@ bool comp_eat_progstmt( compiler_t* comp, node_t** pnode ) {
         return true;
     }
     if ( comp_eat_writefilestmt( comp, pnode ) && *pnode != NODE_NONE ) {
+        return true;
+    }
+    if ( comp_eat_redimstmt( comp, pnode ) && *pnode != NODE_NONE ) {
+        return true;
+    }
+    if ( comp_eat_optionstmt( comp, pnode ) && *pnode != NODE_NONE ) {
         return true;
     }
     if ( comp_eat_librarystmt( comp, pnode ) && *pnode != NODE_NONE ) {

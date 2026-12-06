@@ -673,6 +673,8 @@ Explanation of node types:
 #define NT_LIBRARIESSTMT        UINT8_C(0X8E)   // LIBRARIES [name$] (0 or 1 string branch)
 #define NT_ONUISTMT             UINT8_C(0X8F)   // ON UI GOSUB|GOTO target | OFF (data: 1 byte, ERRT_* kind; the target branch unless OFF)
 #define NT_WRITEFILESTMT        UINT8_C(0X94)   // WRITEFILE name$, a$ [, append] (2 string branches and an optional numeric one)
+#define NT_REDIMSTMT            UINT8_C(0X95)   // REDIM a(n, ..) (branches: the NT_EMPTYARRAYREF and the sizes: a numeric expression or the NT_NUMEXLIST)
+#define NT_OPTIONSTMT           UINT8_C(0X96)   // OPTION BASE n / OPTION BASE a(), n (has its effect when compiled; no branches, no code)
 #define NT_SORTSTMT             UINT8_C(0X93)   // SORT a() [, descending [, first [, last]]] (branches: the NT_EMPTYARRAYREF, then 0 .. 3 numeric expressions)
 #define NT_TOOLSTMT             UINT8_C(0X92)   // TOOL name$ [, arg$] (1 or 2 string branches): runs a tool
 #define NT_CLIPSTMT             UINT8_C(0X91)   // CLIPBOARD a$ (1 string branch): puts the text on the clipboard

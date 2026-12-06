@@ -9,9 +9,9 @@ Part of the roadmap: see [the central roadmap](../roadmap.md). The BASIC dialect
 | 12 | `FRAME` done; handlers during `INPUT`/`GET` (2) | **`FRAME [n]` is done 2026-11-01**; timer handlers still do not run while waiting for input | Medium-Low | `VSYNC` and `FRAME` cover the games |
 | 13 | `SWITCH` / `CASE` (13) | multi-way branch | Medium | design questions: fall-through, strings, `AGAIN` / `EXIT` levels (*decision*) |
 | 93 | A finer clock for programs (2) | `TI` counts whole 1/60 s ticks, and a loop that waits for the display (`FRAME`) sees **0, 1 or 2 ticks per frame by turns** (measured 2026-11-15 under Xvfb: 36 % / 28 % / 36 %; on the owner's machine 16 % zeros and twos in one 5000 frame run, none in another): everything that moves by the frame time stutters. `1987` works round it with the average of the last 32 frames. **Idea:** `TI` as a fraction (programs that compare it for equality would break: look at the demos first) or a new function (`TIMER`: seconds as a floating point number, or `MILLIS`), and `FRAME` returning the time of the last frame. Needs a short decision (*decision*) | Medium-Low | `docs/1987.md` "The jumps" has the measurements; a new word needs a token / extension word, grammar, man pages and a `vmtest1` case |
-| 23 | (`OPTION BASE` and `DEF type range` struck 2026-11-08: not language features) `TAB`/`TABMODE`, `DISPLAY(x)`, `BREAKPOINT` (2, 13) | assorted language ideas | Low | each needs a short design decision (*decision*) |
+| 23 | (`DEF type range` struck 2026-11-08: not a language feature; `OPTION BASE` is back since 2026-12-06, item 26) `TAB`/`TABMODE`, `DISPLAY(x)`, `BREAKPOINT` (2, 13) | assorted language ideas | Low | each needs a short design decision (*decision*) |
 | 24 | `DO … LOOP`, `FOR EVER` (11) | test-at-the-end loop | Low | `REPEAT`/`WHILE`/`UNTIL` cover it |
-| 26 | `DYNAMIC`/`ASSOC` arrays, `RECORD`/`TYPE` (11) | structured data | Low | long-term (*decision*) |
+| 26 | `ASSOC` arrays, `RECORD`/`TYPE` (11); `DYNAMIC` arrays, `REDIM`, `OPTION BASE` and `LBOUND` are done (2026-12-06) | structured data | Low | long-term (*decision*) |
 | 31 | `RENUM` / `DELETE` / `CLEAR` corners (1) | range of another `RENUM` statement is not adjusted; both end a running program; `CLEAR` can't un-dimension | Low | |
 | 35 | Direct mode and `PRINT` corners (4) | redefined functions leave dead code; comma zones ignore the screen wrap at column 80 | Low | |
 | 37 | Design decisions to revisit (7) | `UNTIL` inside `REPEAT`, `INPUT` prompt literal, `GET` waits, `RUN` clears variables | Low | only if the owner wants them changed (*decision*) |
@@ -41,7 +41,7 @@ Open: directory handling for `LOAD`/`SAVE` beyond plain paths (there is no `CD`;
 - [x] `FRAME [n]` (wait for the next screen refresh) is done (2026-11-01); `WAIT`, `AFTER` and `EVERY` exist; [ ] handlers do not run during `INPUT`/`GET`
 
 
-- [x] (struck 2026-11-08, owner: not a language feature) `OPTION BASE` — lowest array index (0 or 1); when is it allowed (before the first `DIM`?)
+- [x] `OPTION BASE` — lowest array index: struck 2026-11-08, **reinstated 2026-12-06** (owner): `OPTION BASE n` for the arrays declared after it, `OPTION BASE a(), n` for one array
 - [x] (struck 2026-11-08, owner: no `DEF INT/LNG/SNG/DBL`; the tokens 75..77 are unused now) `INT` / `STR` / `FLT` — tokens exist; presumably default type declarations (like `DEFINT`/`DEFSTR`/`DEFSNG`): syntax and scope (the owner's `../basic1` has `DEF type range`, see section 13)
 - [x] (done 2026-11-08: `PUT` is an alias of `PUTREC`) `PUT` — token exists; random access records will use `FIELD`, `GETREC`, `PUTREC` instead (decision of 2026-10-30, `docs/io-subsystem.md`); the token `PUT` stays unused for now
 - [x] (done: `OFF` is used by `BREAK OFF`, `ON ... OFF`, `ON KEY OFF` ...) `OFF` — token exists; only meaningful together with the timer statements below (`ON … OFF`?)
@@ -85,7 +85,8 @@ useful is the language it planned. The items below are in the order I would sugg
 - [x] (done: `PRINT USING`, `FORMAT$`, `AT`, `HTAB`, `VTAB`; open: `LPRINT USING`) `PRINT USING fmt$` (formatted output); `AT(row[,col])`, `HTAB`, `VTAB` in `PRINT` (`LOCATE` covers the placement)
 - [x] `TIME$`, `DATE$`, `DATETIME$` (done, 2026-10-31; read only: no setting of the clock)
 - [ ] Small aliases: `OLD` for `LOAD`, `CATALOG` for `FILES`, `RENUMBER` (these three done 2026-11-08), `FUNCTION`/`PROCEDURE` spellings; `YIELD` (give the host a time slice) and `SAFETY ON|OFF` (the sandbox switch; see section 8) are AsmBASIC's ideas, too
-- [ ] To think about (the owner decides): `DYNAMIC`/`ASSOC` arrays (parsed since the start, no meaning: `DIM a(n, DYNAMIC, ASSOC)`), `RECORD`/`TYPE`, number tokens that keep their base (check that `&H1F` lists back as hex), AsmBASIC's "undimensioned arrays are 0..10" rule
+- [x] `DIM a(DYNAMIC)` (growing arrays), `REDIM`, `OPTION BASE` (program-wide and per array), `LBOUND`, `--no-autoexpand` (2026-12-06; `docs/basic-language.md` "Dynamic arrays, `REDIM`, `OPTION BASE`, `LBOUND`")
+- [ ] To think about (the owner decides): `ASSOC` arrays (parsed since the start, no meaning: `DIM a(ASSOC)`), `RECORD`/`TYPE`, number tokens that keep their base (check that `&H1F` lists back as hex), AsmBASIC's "undimensioned arrays are 0..10" rule
 
 > **Standing rule (owner, 2026-10-31): editing and input behave the same in the window and the console version** (line input, one-line editor, full-screen editor, monitor, break keys, key codes). Differences are listed here with their reason: Ctrl-D on an empty line ends the input in the console (the window has a close button); the graphics statements are not available in the console host yet.
 

@@ -40,6 +40,7 @@ void init_varmem( varmem_t* vmem ) {
     vmem->numvars    = 0;
     vmem->buckets    = 0;
     vmem->numbuckets = 0;
+    vmem->defbase    = 0;
 }
 
 static void vmem_error( varmem_t* vmem, const char* text ) {
@@ -95,6 +96,7 @@ void cleanup_varmem( varmem_t* vmem ) {
     vmem->numvars    = 0;
     vmem->buckets    = 0;
     vmem->numbuckets = 0;
+    vmem->defbase    = 0;
 }
 
 var_t* vmem_var( varmem_t* vmem, uint16_t varnum ) {
@@ -165,8 +167,8 @@ static size_t get_elemsize( uint8_t vartype ) {
     return 0;
 }
 
-bool vmem_create_var( varmem_t* vmem, uint8_t vartype, const char* name, uint8_t numdims, const uint16_t* dims,
-    uint8_t numparams, const usrparam_t* params, uint16_t* poutoffs ) {
+static bool vmem_create_impl( varmem_t* vmem, uint8_t vartype, const char* name, uint8_t numdims, const uint16_t* dims,
+    uint8_t numparams, const usrparam_t* params, uint16_t* poutoffs, bool dynamic ) {
     // some sanity checks
     if ( ( vartype & VARTYPEM_INVAL ) != 0 || name == 0 || name[0] == '\0' || ( numdims != 0 && dims == 0 ) ||
         numdims > MAXDIM || ( numparams != 0 && params == 0 ) || numparams > MAXPARAM || poutoffs == 0 ) {
@@ -185,7 +187,7 @@ INTERR: vmem_error( vmem, "Internal error (invalid parameter to vmem_create_var(
         goto INTERR;    // arrays of labels aren't supported
     }
     size_t numelems = 1;
-    for ( uint8_t i=0; i < numdims; ++i ) {
+    for ( uint8_t i=0; i < numdims && !dynamic; ++i ) {
         if ( dims[i] == 0 ) {
             goto INTERR;
         }
@@ -244,20 +246,23 @@ OOM:        vmem_error( vmem, "Out of memory" );
     }
     if ( isarray ) {
         var->numdims  = numdims;
-        var->numelems = numelems;
+        var->dynamic  = dynamic;
+        var->numelems = dynamic ? 0 : numelems;
+        var->capelems = dynamic ? (size_t) VMEM_DYNINIT : numelems;
         size_t slice = 1;
         for ( uint8_t i = numdims; i > 0; --i ) {
-            var->dims[ i - 1U ]  = dims[ i - 1U ];
-            var->slice[ i - 1U ] = slice;
+            var->dims[ i - 1U ]   = dynamic ? 0U : dims[ i - 1U ];
+            var->lbound[ i - 1U ] = vmem->defbase;
+            var->slice[ i - 1U ]  = slice;
             slice *= dims[ i - 1U ];
         }
         size_t elemsize = get_elemsize( vartype );
-        if ( numelems > SIZE_MAX / elemsize ) {
+        if ( var->capelems > SIZE_MAX / elemsize ) {
             free( var->name );
             free( var );
             goto TOOLARGE;
         }
-        var->elems.any = calloc( numelems, elemsize );  // zero, 0.0, empty strings
+        var->elems.any = calloc( var->capelems, elemsize );  // zero, 0.0, empty strings
         if ( var->elems.any == 0 ) {
             free( var->name );
             free( var );
@@ -294,6 +299,27 @@ OOM:        vmem_error( vmem, "Out of memory" );
     return true;
 }
 
+bool vmem_create_var( varmem_t* vmem, uint8_t vartype, const char* name, uint8_t numdims, const uint16_t* dims,
+    uint8_t numparams, const usrparam_t* params, uint16_t* poutoffs ) {
+    return vmem_create_impl( vmem, vartype, name, numdims, dims, numparams, params, poutoffs, false );
+}
+
+bool vmem_create_dynamic( varmem_t* vmem, uint8_t vartype, const char* name, uint16_t* poutoffs ) {
+    uint16_t dims[1] = { 1 };       // (the size of a dynamic array is not given)
+    return vmem_create_impl( vmem, vartype | VARTYPEF_ARRAY, name, 1, dims, 0, 0, poutoffs, true );
+}
+
+bool vmem_set_lbound( varmem_t* vmem, uint16_t varoffs, int32_t lbound ) {
+    var_t* var = vmem_var( vmem, varoffs );
+    if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
+        return false;
+    }
+    for ( uint8_t i=0; i < var->numdims; ++i ) {
+        var->lbound[i] = lbound;
+    }
+    return true;
+}
+
 bool vmem_delete_var( varmem_t* vmem, uint16_t varoffs ) {
     var_t* var = vmem_var( vmem, varoffs );
     if ( var == 0 ) {
@@ -318,23 +344,87 @@ bool vmem_delete_var( varmem_t* vmem, uint16_t varoffs ) {
 
 // -- values ------------------------------------------------------------------
 
+static int vmem_autoexpand = -1;        // -1: not known yet (ENGINE1999_NOAUTOEXPAND), 0 off, 1 on
+
+void vmem_set_autoexpand( bool on ) {
+    vmem_autoexpand = on ? 1 : 0;
+}
+
+static bool vmem_autoexpand_on( void ) {
+    if ( vmem_autoexpand < 0 ) {
+        const char* e = getenv( "ENGINE1999_NOAUTOEXPAND" );
+        vmem_autoexpand = e != 0 && e[0] != '\0' && e[0] != '0' ? 0 : 1;
+    }
+    return vmem_autoexpand != 0;
+}
+
+// the offset of a subscript from the lower bound, -1 if it lies outside the used part
+static inline int64_t vmem_sub_offset( const var_t* var, uint8_t dim, int32_t sub ) {
+    int64_t off = (int64_t) sub - (int64_t) var->lbound[dim];
+    return off >= 0 && off < (int64_t) var->dims[dim] ? off : -1;
+}
+
 // returns the address of the element
-static bool vmem_elem_index( const var_t* var, uint8_t numdims, const uint16_t* diminx, size_t* pindex ) {
+static bool vmem_elem_index( const var_t* var, uint8_t numdims, const int32_t* diminx, size_t* pindex ) {
     if ( var->numdims != numdims || diminx == 0 ) {
         return false;
     }
     size_t index = 0;
     for ( uint8_t i=0; i < numdims; ++i ) {
-        if ( diminx[i] >= var->dims[i] ) {
+        int64_t off = vmem_sub_offset( var, i, diminx[i] );
+        if ( off < 0 ) {
             return false;
         }
-        index += diminx[i] * var->slice[i];
+        index += (size_t) off * var->slice[i];
     }
     *pindex = index;
     return true;
 }
 
-bool vmem_get_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx,
+// frees the strings of the elements first .. end-1 of a string array and clears the elements
+static void vmem_clear_elems( var_t* var, size_t first, size_t end ) {
+    if ( end <= first ) {
+        return;
+    }
+    if ( ( var->type & VARTYPEM_BASE ) == VARTYPEV_STR ) {
+        for ( size_t i=first; i < end; ++i ) {
+            free( var->elems.strs[i].ptr );
+        }
+    }
+    size_t es = get_elemsize( var->type );
+    memset( (char*) var->elems.any + first * es, 0, ( end - first ) * es );
+}
+
+// a dynamic array: gets <n> used elements (the new ones are zero / empty; the storage grows to <capneeded> elements at least)
+static bool vmem_dyn_resize( var_t* var, size_t n, size_t capwanted ) {
+    if ( n > MAXELEMS ) {
+        return false;
+    }
+    if ( capwanted < n ) {
+        capwanted = n;
+    }
+    if ( capwanted > MAXELEMS ) {
+        capwanted = MAXELEMS;
+    }
+    if ( n < var->numelems ) {
+        vmem_clear_elems( var, n, var->numelems );      // what lies beyond the used elements stays zero / empty
+    }
+    if ( capwanted > var->capelems ) {
+        size_t es = get_elemsize( var->type );
+        void* p = realloc( var->elems.any, capwanted * es );
+        if ( p == 0 ) {
+            return false;
+        }
+        memset( (char*) p + var->capelems * es, 0, ( capwanted - var->capelems ) * es );
+        var->elems.any = p;
+        var->capelems = capwanted;
+    }
+    var->numelems = n;
+    var->dims[0] = (uint32_t) n;
+    return true;
+}
+
+bool vmem_get_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx,
     varvalue_t* pvalue ) {
     if ( pvalue == 0 || ( vartype & VARTYPEM_INVAL ) != 0 ) {
         return false;
@@ -402,19 +492,52 @@ static void vmem_set_str( varmem_t* vmem, vstr_t* dest, const char* ptr, size_t 
     dest->len = len;
 }
 
-bool vmem_set_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const uint16_t* diminx,
+bool vmem_set_var( varmem_t* vmem, uint16_t varoffs, uint8_t vartype, uint8_t numdims, const int32_t* diminx,
     const varvalue_t* pvalue ) {
     if ( pvalue == 0 || ( vartype & VARTYPEM_INVAL ) != 0 ) {
         return false;
     }
     var_t* var = vmem_var( vmem, varoffs );
+    vmem->errtext = 0;
     if ( var == 0 || var->type != vartype ) {
         return false;
     }
     if ( vartype & VARTYPEF_ARRAY ) {
         size_t index = 0;
         if ( !vmem_elem_index( var, numdims, diminx, &index ) ) {
-            return false;
+            // a write beyond the used elements of a dynamic array makes it grow (gaps are zero / empty)
+            if ( !var->dynamic || numdims != 1U || diminx == 0 || !vmem_autoexpand_on() ) {
+                return false;
+            }
+            if ( var->aliased && (int64_t) diminx[0] - (int64_t) var->lbound[0] >= 0 ) {
+                vmem->errtext = "Cannot resize an array that is a parameter now";
+                return false;
+            }
+            if ( var->aliased ) {
+                return false;
+            }
+            if ( var->aliasrefs > 0 && (int64_t) diminx[0] - (int64_t) var->lbound[0] >= 0 ) {
+                vmem->errtext = "Cannot resize an array that is a parameter now";
+                return false;
+            }
+            int64_t off = (int64_t) diminx[0] - (int64_t) var->lbound[0];
+            if ( off < 0 ) {
+                return false;
+            }
+            if ( off >= (int64_t) MAXELEMS ) {
+                vmem->errtext = "Array too large";
+                return false;
+            }
+            size_t need = (size_t) off + 1U;
+            size_t cap = var->capelems >= need ? var->capelems : var->capelems * 2U;
+            if ( cap < need ) {
+                cap = need;
+            }
+            if ( !vmem_dyn_resize( var, need, cap ) ) {
+                vmem->errtext = "Out of memory";
+                return false;
+            }
+            index = (size_t) off;
         }
         switch ( vartype & VARTYPEM_BASE ) {
             case VARTYPEV_FLOAT:
@@ -508,31 +631,38 @@ bool vmem_erase_array( varmem_t* vmem, uint16_t varoffs ) {
     if ( var == 0 || ( var->type & VARTYPEF_ARRAY ) == 0 ) {
         return false;
     }
-    if ( ( var->type & VARTYPEM_BASE ) == VARTYPEV_STR ) {
-        for ( size_t i=0; i < var->numelems; ++i ) {
-            free( var->elems.strs[i].ptr );
-        }
+    vmem_clear_elems( var, 0, var->numelems );
+    if ( var->dynamic && !var->aliased ) {
+        var->numelems = 0;
+        var->dims[0] = 0;
     }
-    memset( var->elems.any, 0, var->numelems * get_elemsize( var->type ) );
     return true;
 }
 
 static void vmem_array_save( const var_t* var, vmem_arraystate_t* st ) {
     st->numdims = var->numdims;
     memcpy( st->dims, var->dims, sizeof(st->dims) );
+    memcpy( st->lbound, var->lbound, sizeof(st->lbound) );
     memcpy( st->slice, var->slice, sizeof(st->slice) );
     st->numelems = var->numelems;
+    st->capelems = var->capelems;
     st->elems = var->elems.any;
     st->aliased = var->aliased;
+    st->dynamic = var->dynamic;
+    st->aliassrc = var->aliassrc;
 }
 
 static void vmem_array_load( var_t* var, const vmem_arraystate_t* st ) {
     var->numdims = st->numdims;
     memcpy( var->dims, st->dims, sizeof(var->dims) );
+    memcpy( var->lbound, st->lbound, sizeof(var->lbound) );
     memcpy( var->slice, st->slice, sizeof(var->slice) );
     var->numelems = st->numelems;
+    var->capelems = st->capelems;
     var->elems.any = st->elems;
     var->aliased = st->aliased;
+    var->dynamic = st->dynamic;
+    var->aliassrc = st->aliassrc;
 }
 
 bool vmem_array_alias( varmem_t* vmem, uint16_t dstoffs, uint16_t srcoffs, vmem_arraystate_t* saved ) {
@@ -546,6 +676,12 @@ bool vmem_array_alias( varmem_t* vmem, uint16_t dstoffs, uint16_t srcoffs, vmem_
     vmem_array_save( dst, saved );
     vmem_array_load( dst, &from );
     dst->aliased = true;
+    uint16_t root = src->aliased && src->aliassrc ? src->aliassrc : (uint16_t)( src->num + 1U );
+    dst->aliassrc = root;
+    var_t* rv = vmem_var( vmem, (uint16_t)( root - 1U ) );
+    if ( rv != 0 ) {
+        ++rv->aliasrefs;
+    }
     return true;
 }
 
@@ -554,13 +690,21 @@ bool vmem_array_fresh( varmem_t* vmem, uint16_t dstoffs, vmem_arraystate_t* save
     if ( dst == 0 || !( dst->type & VARTYPEF_ARRAY ) ) {
         return false;
     }
-    void* elems = calloc( dst->numelems ? dst->numelems : 1U, get_elemsize( dst->type ) );
+    size_t cap = dst->dynamic ? (size_t) VMEM_DYNINIT : ( dst->numelems ? dst->numelems : 1U );
+    void* elems = calloc( cap, get_elemsize( dst->type ) );
     if ( elems == 0 ) {
         return false;
     }
     vmem_array_save( dst, saved );
     dst->elems.any = elems;
     dst->aliased = false;
+    if ( dst->dynamic ) {       // a local dynamic array starts empty
+        dst->numelems = 0;
+        dst->dims[0] = 0;
+        dst->capelems = cap;
+    } else {
+        dst->capelems = cap;
+    }
     return true;
 }
 
@@ -568,6 +712,12 @@ void vmem_array_restore( varmem_t* vmem, uint16_t varoffs, vmem_arraystate_t* sa
     var_t* var = vmem_var( vmem, varoffs );
     if ( var == 0 ) {
         return;
+    }
+    if ( var->aliased && var->aliassrc ) {
+        var_t* rv = vmem_var( vmem, (uint16_t)( var->aliassrc - 1U ) );
+        if ( rv != 0 && rv->aliasrefs > 0 ) {
+            --rv->aliasrefs;
+        }
     }
     if ( !var->aliased && var->elems.any != saved->elems ) {
         if ( ( var->type & VARTYPEM_BASE ) == VARTYPEV_STR ) {
@@ -578,6 +728,79 @@ void vmem_array_restore( varmem_t* vmem, uint16_t varoffs, vmem_arraystate_t* sa
         free( var->elems.any );
     }
     vmem_array_load( var, saved );
+}
+
+const char* vmem_redim( varmem_t* vmem, uint16_t varoffs, uint8_t numdims, const uint32_t* dims ) {
+    (void) vmem;
+    var_t* var = vmem_var( vmem, varoffs );
+    if ( var == 0 || !( var->type & VARTYPEF_ARRAY ) ) {
+        return "Not an array";
+    }
+    if ( var->aliased || var->aliasrefs > 0 ) {
+        return "Cannot resize an array that is a parameter now";
+    }
+    if ( numdims != var->numdims ) {
+        return "Wrong number of subscripts";
+    }
+    size_t total = 1;
+    for ( uint8_t i=0; i < numdims; ++i ) {
+        if ( dims[i] == 0 && !var->dynamic ) {
+            return "Illegal argument";
+        }
+        if ( dims[i] != 0 && total > MAXELEMS / dims[i] ) {
+            return "Array too large";
+        }
+        total *= dims[i];
+    }
+    if ( total > MAXELEMS ) {
+        return "Array too large";
+    }
+    if ( var->dynamic ) {
+        return vmem_dyn_resize( var, total, total ) ? 0 : "Out of memory";
+    }
+    // a static array: a new block, the elements that exist in both shapes are moved over
+    size_t es = get_elemsize( var->type );
+    void* block = calloc( total, es );
+    if ( block == 0 ) {
+        return "Out of memory";
+    }
+    size_t newslice[MAXDIM]; size_t sl = 1;
+    for ( uint8_t i = numdims; i > 0; --i ) {
+        newslice[ i - 1U ] = sl;
+        sl *= dims[ i - 1U ];
+    }
+    uint32_t idx[MAXDIM] = { 0 };
+    for ( size_t n=0; n < var->numelems; ++n ) {
+        // idx = the subscripts (from 0) of old element n; it keeps its place if it fits in the new shape
+        bool fits = true; size_t dst = 0;
+        for ( uint8_t i=0; i < numdims; ++i ) {
+            if ( idx[i] >= dims[i] ) {
+                fits = false;
+                break;
+            }
+            dst += idx[i] * newslice[i];
+        }
+        if ( fits ) {
+            memcpy( (char*) block + dst * es, (char*) var->elems.any + n * es, es );
+            memset( (char*) var->elems.any + n * es, 0, es );       // the new array owns it now
+        }
+        for ( uint8_t i = numdims; i > 0; --i ) {       // next index, row-major
+            if ( ++idx[ i - 1U ] < var->dims[ i - 1U ] ) {
+                break;
+            }
+            idx[ i - 1U ] = 0;
+        }
+    }
+    vmem_clear_elems( var, 0, var->numelems );      // strings that did not fit
+    free( var->elems.any );
+    var->elems.any = block;
+    for ( uint8_t i=0; i < numdims; ++i ) {
+        var->dims[i] = dims[i];
+        var->slice[i] = newslice[i];
+    }
+    var->numelems = total;
+    var->capelems = total;
+    return 0;
 }
 
 // copies a string value (the empty string is NULL / 0); false if out of memory
@@ -622,7 +845,14 @@ void vmem_copy_vars( varmem_t* dst, varmem_t* src ) {
             }
             continue;
         }
-        if ( d->numdims != s->numdims || d->numelems != s->numelems || memcmp( d->dims, s->dims, sizeof(d->dims) ) != 0 ) {
+        if ( d->dynamic != s->dynamic || d->numdims != s->numdims || memcmp( d->lbound, s->lbound, sizeof(d->lbound) ) != 0 ) {
+            continue;
+        }
+        if ( d->dynamic ) {     // the destination gets as many used elements as the source has
+            if ( d->aliased || d->aliasrefs > 0 || !vmem_dyn_resize( d, s->numelems, s->numelems ) ) {
+                continue;
+            }
+        } else if ( d->numelems != s->numelems || memcmp( d->dims, s->dims, sizeof(d->dims) ) != 0 ) {
             continue;
         }
         switch ( base ) {

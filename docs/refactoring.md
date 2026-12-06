@@ -62,7 +62,7 @@ Verified by hand: tokenize/detokenize round trip of ordinary lines, 3000-byte id
 | Whole tokenized line | 65535 bytes | `linehdr_t.length` |
 | Syntax tree | none (heap nodes, unlimited branches); node data ≤ 65535 bytes | `bascomp.h` `node_t` |
 | Code / data segments | none in practice: heap buffers that grow on demand, 32-bit offsets (wide instruction parameters), soft limit 256 MiB each; was 64 KiB each | `codegen.h` `CODESIZE_MAX`, `DATASIZE_MAX` |
-| Variables | heap; ≤ 65535 variables (16-bit variable number), one array dimension ≤ 65535 | `vars.h` |
+| Variables | heap; ≤ 65535 variables (16-bit variable number), one dimension of a static array ≤ 65535 (a dynamic array: up to `MAXELEMS` = 2^28 elements; subscripts are 32 bit since 2026-12-06) | `vars.h` |
 | Array dimensions / UDF params | 6 / 8 | `MAXDIM`, `MAXPARAM` |
 | `engine1999` input line | 256 bytes | `engine1999.c` `char buf[256]` (not part of this refactor) |
 

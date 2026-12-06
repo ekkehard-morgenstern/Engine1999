@@ -40,7 +40,13 @@ str-ex-list := str-expr { "," str-expr } .
 expr-list   := expr { "," expr } .
 array-index := num-ex-list | str-expr .
 array-sub := "(" array-index ")" .
-array-dim-decl := num-ex-list | DYNAMIC | ASSOC .  (* (DYNAMIC and ASSOC are parsed but not supported: "Feature not supported yet") *)
+```
+
+> DIM A(DYNAMIC) makes an empty array of one dimension with room for 10 elements: a write beyond its used end makes it grow (doubling, or just enough; gaps are 0 / ""), a read beyond it is
+> "Subscript out of range". ASSOC is parsed but not supported ("Feature not supported yet"). The lowest subscript is 0 or the one of OPTION BASE (see option-stmt).
+
+```ebnf
+array-dim-decl := num-ex-list | DYNAMIC | ASSOC .
 array-decl := any-base-var-ref "(" array-dim-decl ")" .
 array-decl-list := array-decl { "," array-decl } .
 empty-array-ref := any-base-var-ref "(" ")" .
@@ -146,8 +152,13 @@ clip-stmt := CLIPBOARD str-expr .
 > text on the screen stay. The optional text is the tool's argument (it reads it as ARG$(1): a file to open). Window host only.
 > SORT a() [, descending [, first [, last]]] sorts the elements of an array in place (flat row-major indices first .. last, default all; descending \<\> 0: downwards; numbers by value,
 > strings by bytes). UBOUND(a() [, d]) is the highest index of dimension d (default 1; 0 = the number of dimensions). Roadmap item 109.
+> REDIM a(n [, ...]) gives a dynamic array exactly n used elements (new ones 0 / ""), a static array new sizes (the number of dimensions stays; elements that exist in both shapes are kept).
+> OPTION BASE n sets the lowest subscript of the arrays declared from there on (n an integer constant, may be negative); OPTION BASE a(), n sets that of one array when the statement runs.
+> LBOUND(a() [, d]) is the lowest subscript of dimension d. Roadmap item 26 (the DYNAMIC part) and OPTION BASE.
 
 ```ebnf
+redim-stmt := REDIM any-base-var-ref "(" num-ex-list ")" .
+option-stmt := OPTION BASE [ empty-array-ref "," ] [ "-" ] num-lit .
 sort-stmt := SORT empty-array-ref [ "," num-expr [ "," num-expr [ "," num-expr ] ] ] .
 ```
 
@@ -180,7 +191,7 @@ xfunc-call := ( MIN | MAX | ATAN2 ) "(" num-expr "," num-expr ")" |
     (* UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH in s$ become the characters (roadmap item 114); SHELLSTATUS is the exit status of the last shell command *)
               UNESCAPE "$" "(" str-expr ")" | SHELLSTATUS |
               READFILE "$" "(" str-expr ")" |
-              UBOUND "(" empty-array-ref [ "," num-expr ] ")" |
+              ( UBOUND | LBOUND ) "(" empty-array-ref [ "," num-expr ] ")" |
               ROUND "(" num-expr [ "," num-expr ] ")" |
               ( ASN | ACS | SINH | COSH | TANH | ASINH | ACOSH | ATANH | CINT | CDBL ) "(" num-expr ")" |
               EXISTS "(" str-expr ")" |
