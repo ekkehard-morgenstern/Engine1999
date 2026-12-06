@@ -114,6 +114,17 @@ A syntax error ends the program with status 2 before the window opens, a command
 .B BUILD
 never take this option.
 .TP
+.BI \-\-record= file
+Write the keys, text and mouse events that the window takes to
+.I file
+as a script, each with the frame it came in (for repeatable bug reports).
+.BI \-\-script= file
+replays it; together with
+.B \-\-fixedstep
+the replay has the same timing in every run. Programs made with
+.B BUILD
+never take this option.
+.TP
 .BI \-\-deny= list
 Refuse these powers without asking (the same words; the last of the options for a power wins).
 .TP

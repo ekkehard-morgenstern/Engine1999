@@ -2442,7 +2442,7 @@ static void usage( FILE* out, const char* prog ) {
     basdbg_usage( out );
     fprintf( out, "\nSecurity (what a running program may do; see the manual):\n  %-20s %s\n  %-20s %s\n", "--allow=list", "let programs use these powers without asking: read, write (outside their folder), shell, net, or all",
         "--deny=list", "refuse these powers without asking (the same words)" );
-    fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--headless", "run without an X server or a visible window (SDL's offscreen video driver; screenshots and --script still work)", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
+    fprintf( out, "\nTesting:\n  %-20s %s\n  %-20s %s\n  %-20s %s\n  %-20s %s\n", "--fixedstep[=hz]", "time is the screen frames (60 a second by default), advanced only when the program waits: reproducible runs, with --script", "--headless", "run without an X server or a visible window (SDL's offscreen video driver; screenshots and --script still work)", "--record=file", "write the keys, text and mouse events of the window to a script, with their frame numbers (replay it with --script)", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
     fprintf( out, "\nOther:\n  %-20s %s\n  %-20s %s\n", "--version", "show the version", "-h, --help", "show this text" );
 }
 
@@ -2483,6 +2483,15 @@ static bool parse_args( int argc, char** argv, bool* phelp ) {
         }
         if ( strcmp( arg, "--headless" ) == 0 ) {       // no X server needed: SDL's offscreen video driver (a SDL_VIDEODRIVER of the environment wins)
             setenv( "SDL_VIDEODRIVER", "offscreen", 0 );
+            continue;
+        }
+        if ( strncmp( arg, "--record=", 9U ) == 0 ) {        // (the input events as a script, sdlscript.h; not for built executables, like --script)
+            char err[1200];
+            if ( arg[9] == '\0' || !sdlscript_record_open( arg + 9, err, sizeof(err) ) ) {
+                fprintf( stderr, "%s: --record: %s\n", argv[0], arg[9] == '\0' ? "a file name is needed" : err );
+                exit( 2 );
+            }
+            atexit( sdlscript_record_close );
             continue;
         }
         if ( strncmp( arg, "--script=", 9U ) == 0 ) {        // (scripted input, sdlscript.h; not for built executables: run_embedded() has no such option)
@@ -2634,6 +2643,7 @@ static int host_main( int argc, char** argv ) {
     sdlscr_setkeydebug( basdbg_on( BASDBG_KEYS ) );
     sdlscr_setframedebug( basdbg_on( BASDBG_FRAMES ) );
     sdl_init();
+    sdlscript_record_start();
     sdlscript_start();                      // (--script=file: a thread that pushes the events; nothing without the option)
 
     srand( time(0) );

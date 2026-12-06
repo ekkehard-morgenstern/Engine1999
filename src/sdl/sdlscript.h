@@ -30,6 +30,7 @@
 #define SDLSCRIPT_H   1
 
 #include "stdtypes.h"
+#include <SDL2/SDL.h>
 
 /*
 Scripted input for the window host (roadmap item 99, "Useful tools for Claude Code"): "engine1999 --script=FILE" feeds a text file of timed events -- keys,
@@ -68,5 +69,15 @@ bool sdlscript_load( const char* file, char* err, size_t errsize );
 // starts the thread that runs the loaded script (after sdl_init(); once)
 void sdlscript_start( void );
 bool sdlscript_loaded( void );
+
+// Recording (roadmap item 106, "engine1999 --record=FILE"): the screen thread hands every input event it takes from SDL to sdlscript_record(), which writes it as a
+// script command with the frame it came in: "atframe N" (frames since the start), then rawkey down|up SYM MODS REPEAT, rawtext "...", rawmouse X Y STATE (the last
+// motion of a frame), rawbutton down|up BUTTON X Y, rawwheel Y. The file is a script: --script=FILE replays it (the raw commands push the events as they were; the
+// run is exact with --fixedstep, and at 60 frames a second close to it without). Not in built executables, like --script.
+bool sdlscript_record_open( const char* file, char* err, size_t errsize );
+bool sdlscript_recording( void );
+void sdlscript_record_start( void );            // after sdl_init(): frame 0 of the recording
+void sdlscript_record( const SDL_Event* ev );   // (screen thread)
+void sdlscript_record_close( void );
 
 #endif

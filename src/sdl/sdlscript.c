@@ -43,7 +43,7 @@
 
 typedef enum _sc_op_t {
     SC_WAIT, SC_WAITFRAMES, SC_WAITPROMPT, SC_WAITTEXT, SC_TYPE, SC_TYPEDELAY, SC_KEY, SC_KEYDOWN, SC_KEYUP, SC_MOUSE, SC_MOUSEDOWN, SC_MOUSEUP, SC_CLICK,
-    SC_WHEEL, SC_SHOT, SC_DUMPTEXT, SC_PIXEL, SC_COMPARE, SC_ECHO, SC_QUIT
+    SC_WHEEL, SC_SHOT, SC_DUMPTEXT, SC_PIXEL, SC_COMPARE, SC_ATFRAME, SC_RAWKEY, SC_RAWTEXT, SC_RAWMOUSE, SC_RAWBUTTON, SC_RAWWHEEL, SC_ECHO, SC_QUIT
 } sc_op_t;
 
 typedef struct _sc_cmd_t {
@@ -337,6 +337,24 @@ static bool sc_parseline( const char* text, int line, const char** msg ) {
             c.str = t[1].s; t[1].s = 0;
             if ( n == 5 ) { c.str2 = t[4].s; t[4].s = 0; }
         }
+    } else if ( sc_ieq( w, "atframe" ) ) {          // atframe N: wait until N frames have passed since the script began (what --record writes; no drift)
+        c.op = SC_ATFRAME; ok = ARGS( 1, 1 ) && sc_number( t[1].s, &c.a, 0, 2000000000L );
+    } else if ( sc_ieq( w, "rawkey" ) ) {           // rawkey down|up SYM MODS [REPEAT]: one key event as the window got it (SDL key code, KMOD_* bits)
+        c.op = SC_RAWKEY;
+        ok = ARGS( 3, 4 ) && ( sc_ieq( t[1].s, "down" ) || sc_ieq( t[1].s, "up" ) ) && sc_number( t[2].s, &c.a, 0, 2147483647L ) && sc_number( t[3].s, &c.b, 0, 65535 ) &&
+            ( n < 5 || sc_number( t[4].s, &c.c, 0, 255 ) );
+        c.d = ok && sc_ieq( t[1].s, "down" );
+    } else if ( sc_ieq( w, "rawtext" ) ) {          // rawtext "text": one text input event (UTF-8)
+        c.op = SC_RAWTEXT; ok = ARGS( 1, 1 ) && t[1].s[0] != '\0' && strlen( t[1].s ) < SDL_TEXTINPUTEVENT_TEXT_SIZE;
+        if ( ok ) { c.str = t[1].s; t[1].s = 0; }
+    } else if ( sc_ieq( w, "rawmouse" ) ) {         // rawmouse X Y [STATE]: a motion event (STATE: SDL's button mask)
+        c.op = SC_RAWMOUSE; ok = ARGS( 2, 3 ) && sc_number( t[1].s, &c.a, -100000, 100000 ) && sc_number( t[2].s, &c.b, -100000, 100000 ) && ( n < 4 || sc_number( t[3].s, &c.c, 0, 255 ) );
+    } else if ( sc_ieq( w, "rawbutton" ) ) {        // rawbutton down|up BUTTON X Y: a button event (SDL button number)
+        c.op = SC_RAWBUTTON;
+        ok = ARGS( 4, 4 ) && ( sc_ieq( t[1].s, "down" ) || sc_ieq( t[1].s, "up" ) ) && sc_number( t[2].s, &c.c, 1, 31 ) && sc_number( t[3].s, &c.a, -100000, 100000 ) && sc_number( t[4].s, &c.b, -100000, 100000 );
+        c.d = ok && sc_ieq( t[1].s, "down" );
+    } else if ( sc_ieq( w, "rawwheel" ) ) {         // rawwheel Y: a wheel event
+        c.op = SC_RAWWHEEL; ok = ARGS( 1, 1 ) && sc_number( t[1].s, &c.a, -100, 100 );
     } else if ( sc_ieq( w, "quit" ) ) {
         c.op = SC_QUIT; ok = ARGS( 0, 1 ) && ( n == 1 || sc_number( t[1].s, &c.a, 0, 255 ) );
     } else {
@@ -400,6 +418,7 @@ static void sc_exit( int status ) {
     fflush( stdout );
     fflush( stderr );
     av_shutdown();
+    sdlscript_record_close();
     _exit( assertlog_status( status ) );
 }
 
@@ -602,7 +621,10 @@ static uint64_t sc_now_ms( void ) {
     return (uint64_t) ts.tv_sec * 1000U + (uint64_t) ts.tv_nsec / 1000000U;
 }
 
+static uint64_t sc_basef;                        // the frame count when the script began (atframe counts from it)
+
 static void sc_run( void ) {
+    sc_basef = sdlscr_getframecnt();
     for ( size_t i=0; i < sc_ncmds; ++i ) {
         const sc_cmd_t* c = &sc_cmds[i];
         if ( sdlscr_term() ) {
@@ -703,6 +725,72 @@ static void sc_run( void ) {
                 sc_sleep_ms( 40 );
                 break;
             }
+            case SC_ATFRAME: {
+                uint64_t until = sc_basef + (uint64_t) c->a, t0 = sc_now_ms();
+                while ( sdlscr_getframecnt() < until && !sdlscr_term() ) {
+                    sc_sleep_ms( 2 );
+                    if ( sc_now_ms() - t0 > 60000U + (uint64_t) c->a * 100U ) sc_fail( c, "atframe: the screen does not run" );
+                }
+                break;
+            }
+            case SC_RAWKEY: {
+                for ( int i=0; i < 200 && SDL_HasEvents( SDL_KEYDOWN, SDL_KEYUP ); ++i ) {      // (the modifier state is global: the key before has to be taken first)
+                    sc_sleep_ms( 2 );
+                }
+                SDL_SetModState( (SDL_Keymod) c->b );
+                SDL_Event e;
+                memset( &e, 0, sizeof(e) );
+                e.type = c->d ? SDL_KEYDOWN : SDL_KEYUP;
+                e.key.timestamp = SDL_GetTicks();
+                e.key.state = c->d ? SDL_PRESSED : SDL_RELEASED;
+                e.key.repeat = (Uint8) c->c;
+                e.key.keysym.sym = (SDL_Keycode) c->a;
+                e.key.keysym.scancode = SDL_GetScancodeFromKey( (SDL_Keycode) c->a );
+                e.key.keysym.mod = (Uint16) c->b;
+                sc_push( &e );
+                break;
+            }
+            case SC_RAWTEXT: {
+                SDL_Event e;
+                memset( &e, 0, sizeof(e) );
+                e.type = SDL_TEXTINPUT;
+                e.text.timestamp = SDL_GetTicks();
+                snprintf( e.text.text, sizeof(e.text.text), "%s", c->str );
+                sc_push( &e );
+                break;
+            }
+            case SC_RAWMOUSE: {
+                SDL_Event e;
+                memset( &e, 0, sizeof(e) );
+                e.type = SDL_MOUSEMOTION;
+                e.motion.timestamp = SDL_GetTicks();
+                e.motion.x = (Sint32) c->a; e.motion.y = (Sint32) c->b;
+                e.motion.state = (Uint32) c->c;
+                sc_push( &e );
+                break;
+            }
+            case SC_RAWBUTTON: {
+                SDL_Event e;
+                memset( &e, 0, sizeof(e) );
+                e.type = c->d ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+                e.button.timestamp = SDL_GetTicks();
+                e.button.button = (Uint8) c->c;
+                e.button.state = c->d ? SDL_PRESSED : SDL_RELEASED;
+                e.button.clicks = 1;
+                e.button.x = (Sint32) c->a; e.button.y = (Sint32) c->b;
+                sc_push( &e );
+                break;
+            }
+            case SC_RAWWHEEL: {
+                SDL_Event e;
+                memset( &e, 0, sizeof(e) );
+                e.type = SDL_MOUSEWHEEL;
+                e.wheel.timestamp = SDL_GetTicks();
+                e.wheel.y = (Sint32) c->a;
+                e.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+                sc_push( &e );
+                break;
+            }
             case SC_SHOT: {
                 size_t cap = (size_t) SHOT_MAXW * (size_t) SHOT_MAXH;
                 uint32_t* pix = (uint32_t*) malloc( sizeof(uint32_t) * cap );
@@ -795,5 +883,110 @@ void sdlscript_start( void ) {
         SDL_DetachThread( th );
     } else {
         fprintf( stderr, "script %s: can't start the thread\n", sc_file );
+    }
+}
+
+// -- recording (--record=FILE, roadmap item 106) -------------------------------------------------------
+
+static FILE*        rec_file;
+static uint64_t     rec_base;                       // the frame count when the recording began
+static uint64_t     rec_last = (uint64_t) -1;       // the frame of the last atframe written
+static bool         rec_pend;                       // a mouse motion waits (only the last one of a frame is written)
+static uint64_t     rec_pframe;
+static int          rec_px, rec_py;
+static unsigned     rec_pstate;
+
+bool sdlscript_record_open( const char* file, char* err, size_t errsize ) {
+    rec_file = fopen( file, "w" );
+    if ( rec_file == 0 ) {
+        snprintf( err, errsize, "%s: %s", file, strerror( errno ) );
+        return false;
+    }
+    fprintf( rec_file, "# Engine1999 input recording (--record): replay it with --script=%s\n# (add --fixedstep for the same timing in every run)\n", file );
+    fflush( rec_file );
+    return true;
+}
+
+bool sdlscript_recording( void ) {
+    return rec_file != 0;
+}
+
+void sdlscript_record_start( void ) {
+    if ( rec_file != 0 ) {
+        rec_base = sdlscr_getframecnt();
+    }
+}
+
+static void rec_frame( uint64_t frame ) {
+    if ( frame != rec_last ) {
+        fprintf( rec_file, "atframe %llu\n", (unsigned long long)( frame - rec_base ) );
+        rec_last = frame;
+    }
+}
+
+static void rec_flushmotion( void ) {
+    if ( rec_pend ) {
+        rec_frame( rec_pframe );
+        fprintf( rec_file, "rawmouse %d %d %u\n", rec_px, rec_py, rec_pstate );
+        rec_pend = false;
+    }
+}
+
+static void rec_string( const char* s ) {
+    fputc( '"', rec_file );
+    for ( const unsigned char* p = (const unsigned char*) s; *p; ++p ) {
+        if ( *p == '"' || *p == '\\' || *p < 32 || *p == 127 ) {
+            fprintf( rec_file, "\\x%02X", *p );
+        } else {
+            fputc( *p, rec_file );
+        }
+    }
+    fputc( '"', rec_file );
+}
+
+void sdlscript_record( const SDL_Event* ev ) {
+    if ( rec_file == 0 ) {
+        return;
+    }
+    uint64_t frame = sdlscr_getframecnt();
+    if ( ev->type == SDL_MOUSEMOTION ) {
+        if ( rec_pend && rec_pframe != frame ) {
+            rec_flushmotion();
+        }
+        rec_pend = true;
+        rec_pframe = frame;
+        rec_px = ev->motion.x; rec_py = ev->motion.y; rec_pstate = ev->motion.state & 255U;
+        return;
+    }
+    if ( ev->type != SDL_KEYDOWN && ev->type != SDL_KEYUP && ev->type != SDL_TEXTINPUT && ev->type != SDL_MOUSEBUTTONDOWN && ev->type != SDL_MOUSEBUTTONUP &&
+         ev->type != SDL_MOUSEWHEEL ) {
+        return;
+    }
+    rec_flushmotion();
+    rec_frame( frame );
+    switch ( ev->type ) {
+        case SDL_KEYDOWN: case SDL_KEYUP:
+            fprintf( rec_file, "rawkey %s %d %u %d\n", ev->type == SDL_KEYDOWN ? "down" : "up", (int) ev->key.keysym.sym, (unsigned) ev->key.keysym.mod, (int) ev->key.repeat );
+            break;
+        case SDL_TEXTINPUT:
+            fputs( "rawtext ", rec_file );
+            rec_string( ev->text.text );
+            fputc( '\n', rec_file );
+            break;
+        case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+            fprintf( rec_file, "rawbutton %s %d %d %d\n", ev->type == SDL_MOUSEBUTTONDOWN ? "down" : "up", (int) ev->button.button, (int) ev->button.x, (int) ev->button.y );
+            break;
+        default:
+            fprintf( rec_file, "rawwheel %d\n", (int)( ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y ) );
+            break;
+    }
+    fflush( rec_file );
+}
+
+void sdlscript_record_close( void ) {
+    if ( rec_file != 0 ) {
+        rec_flushmotion();
+        fclose( rec_file );
+        rec_file = 0;
     }
 }

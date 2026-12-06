@@ -28,6 +28,7 @@
 
 #include "sdlscreen.h"
 #include "fixclock.h"
+#include "sdlscript.h"
 #include "ansi.h"
 #include "sdllayer.h"
 #include "glload.h"
@@ -922,6 +923,7 @@ static int sdlscr_worker( void* arg ) {
         SDL_Event ev;
         while ( SDL_PollEvent( &ev ) ) {
             Uint32 ty = ev.type;
+            sdlscript_record( &ev );                // (--record: nothing unless recording)
             switch ( ty ) {
                 case SDL_QUIT:
                     sdlscr_doexit = true;

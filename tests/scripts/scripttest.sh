@@ -72,6 +72,31 @@ if command -v convert > /dev/null 2>&1; then
     probe 5 "compare \"$T/ref5.png\" 0 3000" 255; st=$?
     [ $st = 0 ] || fail "compare against a PNG reference ended with status $st: $(cat "$T/probe.out")"
 fi
+# recording (item 106): a driven session is recorded with --record, and the recording replayed as a script gives the same screen
+cat > "$T/drive.scr" <<EOS
+waitprompt
+typeln "10 FOR I=1 TO 3 : PRINT \\"Row \\";I;\\" \xc3\xa4\xc3\xb6\\" : NEXT"
+typeln "RUN"
+waitprompt
+mouse 100 80
+click left
+key F5
+typeln "PRINT 6*7"
+waitprompt
+dumptext "$T/rec1.txt"
+quit 0
+EOS
+env -u DISPLAY timeout 60 "$ENG" --headless --fixedstep --record="$T/rec.scr" --script="$T/drive.scr" > "$T/rec.out" 2>&1 < /dev/null; st=$?
+[ $st = 0 ] || fail "the recorded run ended with status $st: $(cat "$T/rec.out")"
+grep -q '^rawtext "R"' "$T/rec.scr" && grep -q '^rawbutton down 1 100 80' "$T/rec.scr" && grep -q '^rawkey down 1073741886 ' "$T/rec.scr" || fail "the recording lacks events: $(head -30 "$T/rec.scr")"
+{ cat "$T/rec.scr"; printf 'waitprompt\ndumptext "%s/rec2.txt"\nquit 0\n' "$T"; } > "$T/replay.scr"
+env -u DISPLAY timeout 60 "$ENG" --headless --fixedstep --script="$T/replay.scr" > "$T/rep.out" 2>&1 < /dev/null; st=$?
+[ $st = 0 ] || fail "the replay ended with status $st: $(cat "$T/rep.out")"
+grep -q 'Row 3 äö' "$T/rec1.txt" || fail "the recorded run did not print its rows: $(cat "$T/rec1.txt")"
+cmp -s "$T/rec1.txt" "$T/rec2.txt" || fail "the replay's screen differs from the recorded run's: $(diff "$T/rec1.txt" "$T/rec2.txt" | head -5)"
+printf 'rawkey sideways 1 0\n' > "$T/badraw.scr"
+"$ENG" --script="$T/badraw.scr" > "$T/bad.out" 2>&1; [ $? = 2 ] || fail "a bad rawkey line must be a syntax error (status 2)"
+
 # ASSERT: a failing assertion in a script run ends the engine with status 4 (the script's quit 0 is not a status of its own choice)
 probe 5 "echo checked" 7; st=$?
 [ $st = 4 ] || fail "a failed ASSERT ended with status $st, expected 4: $(cat "$T/probe.out")"

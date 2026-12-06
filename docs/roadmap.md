@@ -14,7 +14,7 @@ The roadmap is split into **parts** (2026-11-08, it had become too big for one f
 | [I/O, VM and limits](roadmap/io-and-vm.md) | 5, 6, 8, 9 | The I/O subsystem and drivers, error handling, the VM and instruction set leftovers, remaining fixed limits. |
 | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) | 10, 15, 18 | The graphics subsystem, sprite / tile / image tools, the UI subsystem, the 3D renderer. |
 | [Projects, games and packaging](roadmap/projects.md) | 17 | Ideas of 2026-11-03, games and demos, installation, packages. |
-| [Useful tools for Claude Code](roadmap/claude-tools.md) | 99 .. 106 | Features of the Engine that let Claude Code check window and 3D work itself: scripted input (done), PNG screenshots (done), fixed-step clock, no-X window host, state dumps, `ASSERT`, pixel probe, input replay. |
+| [Useful tools for Claude Code](roadmap/claude-tools.md) | 99 .. 106 | Features of the Engine that let Claude Code check window and 3D work itself: all done (2026-12-06): scripted input, PNG screenshots, fixed-step clock, no-X window host, state dumps, `ASSERT`, pixel probe, input recording and replay. |
 | [Done](roadmap/done.md) | | the rows of the items that are finished |
 
 Item numbers are unique over all parts; "section n" in the texts refers to the numbered sections, which are found in the part named above. **When an item is done, strike it in its part (or move its row to `done.md`) and take it off the table below; new items get the next free number, a row in the fitting part and a line in the table below.**
@@ -78,7 +78,6 @@ the parts when items are done or added.
 | 95 | **1987 / engine**: a large procedurally generated world streamed in chunks (noise / hash in C, terrain grid, instancing, `chunks.lib`, JSON prefabs and deltas); step 1, the BASIC prototype in `1987.bas`, done 2026-11-20: the C functions `HASH` / `NOISE` / `FBM`, the terrain grid `M3D GROUND` / `TERRAIN`, instancing (`M3D INSTANCE`), `M3D OBJFREE`, `chunks.lib` with two levels of detail; also the mountains, lakes, city ruins, roads and hay bales of the wild world; open: footstep surface of the new roads, bridges, things in the ruins, meadow content, JSON prefabs and deltas, true GPU instancing | Medium | [Projects, games and packaging](roadmap/projects.md) |
 | 96 | **1987 / engine**: the world at real scale: a 5 km view with a rings-of-detail terrain, forests and mountains in the distance, haze that starts late and hides every change (the owner's proposal of 2026-11-21: chunks of 500 m, a window of 21 x 21, everything made at the start, fog from 3 .. 4 km; see the numbers and the plan in the row) | Medium | `docs/roadmap/projects.md` |
 | 97 | Performance follow-ups: VM fusion of string / call code, SIMD measurements on other CPUs, cost of a palette change (open) | Low-Medium | [I/O, VM and limits](roadmap/io-and-vm.md) |
-| 106 | Recorded input replay (open) | Low | [Useful tools for Claude Code](roadmap/claude-tools.md) |
 | 98 | Hardware renderer: spread the vertex-buffer uploads over frames (the last stutter source; batching draw calls judged not worth it yet) (open) | Low-Medium | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) |
 
 
