@@ -759,6 +759,8 @@ static uint64_t     av_video_t0 = 0;
 static uint64_t     av_video_slot = 0;              // the next slot that has no frame yet
 static uint64_t     av_video_n = 0;                 // frames in the file
 static uint64_t     av_video_lost = 0;              // frames dropped: too late here, and on their way (AVM_VIDEO_CLOSE)
+static uint64_t     av_vwall = 0;                   // the wall time a frame was last handled (av_video_flush(): only a stream that has been idle)
+static bool         av_vpend_part = false;          // the held frame was already written for some slots (av_video_flush())
 static avmsg_t*     av_vpend = 0;                   // the newest frame: written once the next one (or the closing) tells how long it stays
 
 // slots of the stream whose time is before t
@@ -969,10 +971,11 @@ static void av_video_close_at( uint64_t t ) {
         uint64_t count = 1;
         if ( av_video_fps > 0 ) {
             uint64_t n = av_video_slots_before( t );
-            count = n > av_video_slot ? n - av_video_slot : 1U;     // (the last frame is in the file at least once)
+            count = n > av_video_slot ? n - av_video_slot : ( av_vpend_part ? 0U : 1U );     // (the last frame is in the file at least once)
         }
         av_video_emit( av_vpend, count );
         av_vpend = 0;
+        av_vpend_part = false;
     }
     av_video_open = false;
     av_log_line( true );
@@ -1157,6 +1160,7 @@ static bool av_video_frame( avmsg_t* m ) {
         return true;
     }
     uint64_t now = avq_now();
+    av_vwall = now;
     av_stat_max( AVST_LAGUS, now > m->t ? ( now - m->t ) / 1000U : 0U );
     if ( av_late( m->t ) ) {                        // (too late: the held frame stays longer)
         ++av_video_lost;
@@ -1167,17 +1171,63 @@ static bool av_video_frame( avmsg_t* m ) {
     uint64_t n = av_video_slots_before( m->t );     // (slots before this frame: the held one shows in them)
     if ( av_vpend != 0 ) {                          // (the first frame also takes the slots before it: nothing else was there)
         uint64_t count = n > av_video_slot ? n - av_video_slot : 0U;
+        if ( count == 0 && av_vpend_part ) {        // (the held frame was written for these slots already: this one is too late for them)
+            ++av_video_lost;
+            av_stat_add( AVST_SAMESLOT, 1 );
+            return false;                           // (the held frame stays)
+        }
         if ( count == 0 ) {                         // (this frame falls into the held one's slot: the held one is never seen)
             ++av_video_lost;
             av_stat_add( AVST_SAMESLOT, 1 );
         } else if ( av_video_slot > 0 ) {
-            av_stat_add( AVST_HELD, count - 1U );
+            av_stat_add( AVST_HELD, count - ( av_vpend_part ? 0U : 1U ) );
         }
         av_video_emit( av_vpend, count );
         av_video_slot = n > av_video_slot ? n : av_video_slot;
     }
+    av_vpend_part = false;
     av_vpend = m;
     return true;
+}
+
+// A held frame must not wait for the next one without limit: while the picture stays the same no frame comes, ffmpeg gets nothing, its muxer
+// holds back the sound until the picture's time has caught up, the sound's pipe fills and the producer's pool runs empty: sound lost, filled with
+// silence (found with a title screen of a game held for 10 s). So the AV thread writes the held frame for the slots that have passed (a copy;
+// the original stays, for the slots to come) every quarter second at least.
+#define AV_FLUSH_IDLE   ( UINT64_C(500000000) )     // ns: no frame came for that long (frames in a burst, or posted with old times, are left alone)
+#define AV_FLUSH_AGE    ( UINT64_C(300000000) )     // ns: only slots that long gone (frames posted late still arrive in order)
+
+static void av_video_flush( void ) {
+    if ( av_vpend == 0 || av_vsink != VS_PIPE || av_video_fps <= 0 || av_video_err ) {
+        return;
+    }
+    uint64_t now = avq_now();
+    if ( now < av_vwall + AV_FLUSH_IDLE || now < av_video_t0 + AV_FLUSH_AGE ) {
+        return;
+    }
+    uint64_t n = av_video_slots_before( now - AV_FLUSH_AGE );
+    uint64_t min = (uint64_t) av_video_fps / 4U;
+    if ( min < 1U ) {
+        min = 1U;
+    }
+    if ( n < av_video_slot + min ) {
+        return;
+    }
+    avmsg_t* c = avmsg_new( AVM_VIDEO );
+    if ( c == 0 ) {
+        return;
+    }
+    c->data = malloc( av_vpend->len );
+    if ( c->data == 0 ) {
+        avmsg_free( c );
+        return;
+    }
+    memcpy( c->data, av_vpend->data, av_vpend->len );
+    c->len = av_vpend->len; c->w = av_vpend->w; c->h = av_vpend->h; c->t = av_vpend->t;
+    av_stat_add( AVST_HELD, n - av_video_slot );
+    av_video_emit( c, n - av_video_slot );
+    av_video_slot = n;
+    av_vpend_part = true;
 }
 
 static bool av_handle( avmsg_t* m ) {
@@ -1222,6 +1272,9 @@ static void* av_main( void* arg ) {
         if ( l != 0 ) {
             av_handle_list( l );
             continue;
+        }
+        if ( av_video_open ) {
+            av_video_flush();
         }
         if ( __atomic_load_n( &av_state, __ATOMIC_ACQUIRE ) == AVS_STOPPING ) {
             break;

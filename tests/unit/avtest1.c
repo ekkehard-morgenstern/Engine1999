@@ -645,6 +645,27 @@ static void test_video( void ) {
     }
 }
 
+// a picture that stays the same: the held frame goes to ffmpeg while no new one comes (else ffmpeg starves and a movie's sound is lost)
+static void test_hold_flush( void ) {
+    char buf[1200], name[700];
+    if ( !av_ffmpeg_path( buf, sizeof(buf) ) ) {
+        return;
+    }
+    snprintf( name, sizeof(name), "%s/hold.mp4", tdir );
+    uint64_t t0 = avq_now();
+    avmsg_t* m = avmsg_new( AVM_VIDEO_OPEN );
+    m->name = strdup( name ); m->w = 64; m->h = 32; m->fps = 30; m->format = AVV_MP4; m->t = t0;
+    av_post( m );
+    uint64_t given0 = av_stat( AVST_FEDGIVEN );
+    post_frame_at( 50, 64, 32, t0 + 10U * MS );
+    struct timespec ts = { 1, 400000000L };
+    nanosleep( &ts, 0 );
+    check( av_stat( AVST_FEDGIVEN ) >= given0 + 2U, "a held frame is written while no new one comes (1.4 s of a still picture)" );
+    post_close_at( AVM_VIDEO_CLOSE, avq_now() );
+    check( av_flush( 30000 ), "flush after the still picture" );
+    check( fsize( name ) > 500, "ffmpeg wrote hold.mp4" );
+}
+
 static void test_avcap_video( void ) {
     const char* err = 0;
     char used[1200], name[700];
@@ -931,6 +952,7 @@ int main( void ) {
     test_ffmpeg();
     test_avcap();
     test_video();
+    test_hold_flush();
     test_avcap_video();
     test_late();
     test_compose();

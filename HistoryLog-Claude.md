@@ -13,6 +13,11 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
+- **Capture: sound lost during a still picture** (2026-12-06, owner's movie of Deqq's House II, `residue/captures/movie-20261206-101914-1.mp4`: "an audio dropout on the title screen. When the game starts, the audio resumes"):
+  - Found: the title music stops 5 s after the still title screen began (27.06 s) and returns at 34.3 s, when the game starts; `av.log`: no copies for 10 s (picture unchanged), `ffcpu` 2 ms. The AV thread held the newest frame until the next one came, so ffmpeg got no picture, its muxer held the sound back, the sound pipe filled, the producer's pool ran empty and the lost blocks became silence.
+  - `av.c`: `av_video_flush()` (idle loop of the AV thread): when no frame came for 0.5 s it writes a copy of the held frame for the slots older than 0.3 s (at least fps / 4 of them); the held frame stays; a frame that arrives for slots already written is dropped as `sameslot`; the closing writes 0 slots if the frame was written to the end already. Docs: `docs/graphics-subsystem.md` (constant frame rate).
+  - Tests: `avtest1` `test_hold_flush` (a still picture: the held frame is handed to the feeder meanwhile) 158 -> 161 checks; `hosttest.sh` ok. Not checked on the owner's machine: a new recording with a long still screen.
+
 
 ## Log
 
