@@ -559,6 +559,10 @@ static bool sdlscr_enqueuetext( const char text[SDL_TEXTINPUTEVENT_TEXT_SIZE] ) 
     return true;
 }
 
+bool sdlscr_inputwaiting( void ) {
+    return sdlscr_awaitinput;
+}
+
 uint64_t sdlscr_getframecnt( void ) {
     return sdlscr_vblankcnt;
 }

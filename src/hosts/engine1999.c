@@ -31,6 +31,7 @@
 #include "avstmt.h"
 #include "sdlmain.h"
 #include "sdlscreen.h"
+#include "sdlscript.h"
 #include "sdlevent.h"
 #include "sdlaudio.h"
 #include "fulledit.h"
@@ -2409,6 +2410,7 @@ static void usage( FILE* out, const char* prog ) {
     basdbg_usage( out );
     fprintf( out, "\nSecurity (what a running program may do; see the manual):\n  %-20s %s\n  %-20s %s\n", "--allow=list", "let programs use these powers without asking: read, write (outside their folder), shell, net, or all",
         "--deny=list", "refuse these powers without asking (the same words)" );
+    fprintf( out, "\nTesting:\n  %-20s %s\n", "--script=file", "feed a script of timed keys, text, mouse moves, waits and screenshots to the window (see the manual)" );
     fprintf( out, "\nOther:\n  %-20s %s\n  %-20s %s\n", "--version", "show the version", "-h, --help", "show this text" );
 }
 
@@ -2430,6 +2432,14 @@ static bool parse_args( int argc, char** argv, bool* phelp ) {
             if ( !policy_set_option( arg + ( allow ? 8 : 7 ), allow, err, sizeof(err) ) ) {
                 fprintf( stderr, "%s: %s\n", argv[0], err );
                 return false;
+            }
+            continue;
+        }
+        if ( strncmp( arg, "--script=", 9U ) == 0 ) {        // (scripted input, sdlscript.h; not for built executables: run_embedded() has no such option)
+            char err[1200];
+            if ( !sdlscript_load( arg + 9, err, sizeof(err) ) ) {
+                fprintf( stderr, "%s: script: %s\n", argv[0], err );
+                exit( 2 );
             }
             continue;
         }
@@ -2569,6 +2579,7 @@ int main( int argc, char** argv ) {
     sdlscr_setkeydebug( basdbg_on( BASDBG_KEYS ) );
     sdlscr_setframedebug( basdbg_on( BASDBG_FRAMES ) );
     sdl_init();
+    sdlscript_start();                      // (--script=file: a thread that pushes the events; nothing without the option)
 
     srand( time(0) );
 

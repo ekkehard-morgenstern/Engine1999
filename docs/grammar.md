@@ -730,7 +730,8 @@ vtab-stmt := VTAB num-expr .
 
 > SCREENSHOT [file$] saves the picture of the composed layers (640 x 300) as a 24 bit BMP file (default extension .bmp; no name: shot-YYYYMMDD-HHMMSS-n.bmp
 > in the current directory); an extension word. The console host in screen mode saves its text screen (columns \* 8 x rows \* 12). The Print key does
-> the same without a program (window).
+> the same without a program (window). A file name that ends in .png, .jpg, .jpeg, .gif, .tif, .tiff, .webp, .ppm, .pgm, .pnm, .tga, .ico, .jp2 or .avif
+> is written as a BMP next to it, converted by ImageMagick's convert (ENGINE1999\_CONVERT) and the BMP is erased.
 
 ```ebnf
 screenshot-stmt := SCREENSHOT [ str-expr ] .

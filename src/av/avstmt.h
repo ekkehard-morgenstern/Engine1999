@@ -38,9 +38,13 @@ program's thread, where the I/O layer and the security policy live: a name is re
 the policy (a file outside the program's folder is asked about, as for SAVE).
   - SCREENSHOT asks the host's picture source (the window's screen thread, the console's render thread) for the picture (shot_grab_size()),
     encodes the BMP and writes it through the I/O layer (any driver: mem:, ...); errors are the program's.
+  - A name that ends in .png, .jpg, .jpeg, .gif, .tif, .tiff, .webp, .ppm, .pgm, .pnm, .tga, .ico, .jp2 or .avif is made through ImageMagick's "convert" (or
+    "magick"; ENGINE1999_CONVERT names another program): the BMP is written beside it as "name.e99tmp.bmp", converted and erased. File driver only.
   - The captures are written by the AV thread with plain stdio, so only the file driver (plain names, "file:") can take one.
 */
 
+// writes a picture to a plain file (no driver, no policy: the caller did that) as BMP, or as PNG / JPEG / GIF / ... (the file's extension) made by ImageMagick's convert
+bool avstmt_write_picture( const uint32_t* pix, int w, int h, const char* ospath, const char** err );
 bool avstmt_screenshot( const char* s, size_t slen, const char* defdrv, const char** err );
 // op: GFXOP_CAPBEGIN / GFXOP_CAPEND / GFXOP_CAPFORMAT; kind: 1 audio, 2 video, 3 both (END: the parts to end)
 bool avstmt_capture( int op, int kind, const char* s, size_t slen, const char* defdrv, const char** err );

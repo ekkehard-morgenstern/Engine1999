@@ -67,6 +67,20 @@ See
 in
 .BR engine1999\-basic (7).
 .TP
+.BI \-\-script= file
+Feed a script of timed events to the window, as if somebody operated it (for tests): typed text, keys such as
+.BR RETURN ", " F5 " or " ctrl+c ,
+mouse moves, clicks and wheel, waits (for a time, for frames, for the prompt, for a text on the screen), screenshots, a text dump of the
+screen and
+.BR "quit STATUS" .
+One command per line, # starts a comment; the commands are listed in
+.I docs/build\-and\-test.md
+and in
+.IR src/sdl/sdlscript.h .
+A syntax error ends the program with status 2 before the window opens, a command that fails (a wait that times out) with status 3. Programs made with
+.B BUILD
+never take this option.
+.TP
 .BI \-\-deny= list
 Refuse these powers without asking (the same words; the last of the options for a power wins).
 .TP
@@ -129,7 +143,14 @@ Saves the picture of the screen (the composed layers, 640 x 300 pixels, without 
 in the current directory. The file is written by a thread of its own, so the screen does not wait for the disk; the name is printed on the standard error output.
 Ctrl+Shift+P does the same for window managers that take the Print key for themselves. A program does not receive these keys. The statement
 .B SCREENSHOT
-does the same from a program (window version only).
+does the same from a program (window version only); a file name that ends in
+.BR .png ", " .jpg ", " .gif ", " .tif ", " .webp
+and a few other picture formats is written as a BMP next to it, converted by ImageMagick's
+.B convert
+(or
+.BR magick ;
+.B ENGINE1999_CONVERT
+names another program, "none" switches this off) and the BMP is erased.
 .TP
 .B CTRL+left SHIFT+left ALT+A, V, M, S
 A begins an audio capture: everything the Engine plays is recorded into
@@ -190,6 +211,19 @@ The number of the display on which the window opens. Without it the window opens
 Chosen as for any SDL2 program (for example
 .B SDL_AUDIODRIVER=disk
 to write the sound to a file).
+.TP
+.B ENGINE1999_CONVERT
+The program that makes PNG, JPEG, GIF and other picture files for
+.B SCREENSHOT
+(ImageMagick's
+.BR convert ):
+a path or a name looked up in
+.BR PATH ;
+.B none
+switches it off, so only .bmp files can be written. Default:
+.B convert
+and, if there is none,
+.BR magick .
 .TP
 .B ENGINE1999_FFMPEG
 The ffmpeg program that encodes captures in FLAC, OGG, MP3, OPUS, M4A, MP4, MKV or WEBM: a path, or a name looked up in

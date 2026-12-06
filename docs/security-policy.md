@@ -65,7 +65,7 @@ word ends the program with status 2.
 - "This session" lasts for the life of the process (for a `BUILD` executable: for the run); "today" is 24 hours.
 - `LOAD LIBRARY` (found and compiled when a program starts) and the kit of `BUILD` are the engine's own reading and are not checked; `CHAIN` / `LOAD` / `MERGE`
   / `SAVE` / `FILES` / `SPRITE LOAD` / `GFX SAVE` ... by a program go through the drivers and are.
-- **AV captures** (roadmap item 83): `SCREENSHOT` writes through the drivers like `GFX SAVE`; `BEGIN ... CAPTURE file$` resolves and checks its name in the
+- **`SCREENSHOT "x.png"`** (2026-12-06) runs ImageMagick's `convert` (no shell, a fixed argument list: `bmp:<temp> <ext>:<name>`; `%` in names is refused, the format prefix keeps a name from being read as an option) after the same write check as a BMP; the program names no command and no argument other than the file. **AV captures** (roadmap item 83): `SCREENSHOT` writes through the drivers like `GFX SAVE`; `BEGIN ... CAPTURE file$` resolves and checks its name in the
   program's thread when the statement runs (operation "write", only the file driver), so the question is asked there and nothing unchecked ever reaches
   the AV thread, which then writes with plain stdio. The capture keys of the window (Print, Ctrl + left Shift + left Alt + A / V / M) are the user's own
   act, not the program's, and are not checked (they write generated names into the current directory). The owner's design point 4 of 2026-11-08 (a

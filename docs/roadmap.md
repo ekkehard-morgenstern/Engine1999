@@ -14,6 +14,7 @@ The roadmap is split into **parts** (2026-11-08, it had become too big for one f
 | [I/O, VM and limits](roadmap/io-and-vm.md) | 5, 6, 8, 9 | The I/O subsystem and drivers, error handling, the VM and instruction set leftovers, remaining fixed limits. |
 | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) | 10, 15, 18 | The graphics subsystem, sprite / tile / image tools, the UI subsystem, the 3D renderer. |
 | [Projects, games and packaging](roadmap/projects.md) | 17 | Ideas of 2026-11-03, games and demos, installation, packages. |
+| [Useful tools for Claude Code](roadmap/claude-tools.md) | 99 .. 106 | Features of the Engine that let Claude Code check window and 3D work itself: scripted input (done), PNG screenshots (done), fixed-step clock, no-X window host, state dumps, `ASSERT`, pixel probe, input replay. |
 | [Done](roadmap/done.md) | | the rows of the items that are finished |
 
 Item numbers are unique over all parts; "section n" in the texts refers to the numbered sections, which are found in the part named above. **When an item is done, strike it in its part (or move its row to `done.md`) and take it off the table below; new items get the next free number, a row in the fitting part and a line in the table below.**
@@ -77,12 +78,22 @@ the parts when items are done or added.
 | 95 | **1987 / engine**: a large procedurally generated world streamed in chunks (noise / hash in C, terrain grid, instancing, `chunks.lib`, JSON prefabs and deltas); step 1, the BASIC prototype in `1987.bas`, done 2026-11-20: the C functions `HASH` / `NOISE` / `FBM`, the terrain grid `M3D GROUND` / `TERRAIN`, instancing (`M3D INSTANCE`), `M3D OBJFREE`, `chunks.lib` with two levels of detail; also the mountains, lakes, city ruins, roads and hay bales of the wild world; open: footstep surface of the new roads, bridges, things in the ruins, meadow content, JSON prefabs and deltas, true GPU instancing | Medium | [Projects, games and packaging](roadmap/projects.md) |
 | 96 | **1987 / engine**: the world at real scale: a 5 km view with a rings-of-detail terrain, forests and mountains in the distance, haze that starts late and hides every change (the owner's proposal of 2026-11-21: chunks of 500 m, a window of 21 x 21, everything made at the start, fog from 3 .. 4 km; see the numbers and the plan in the row) | Medium | `docs/roadmap/projects.md` |
 | 97 | Performance follow-ups: VM fusion of string / call code, SIMD measurements on other CPUs, cost of a palette change (open) | Low-Medium | [I/O, VM and limits](roadmap/io-and-vm.md) |
+| 100 | Deterministic stepping: a fixed step clock for the window host (`--fixedstep`) (open) | Low-Medium | [Useful tools for Claude Code](roadmap/claude-tools.md) |
+| 101 | A window host that needs no X server (`SDL_VIDEODRIVER=offscreen`) (open) | Low-Medium | [Useful tools for Claude Code](roadmap/claude-tools.md) |
+| 103 | State dump to text (`DUMP SCREEN`, `DUMP LAYERS`, `M3D STATS`) (open) | Low-Medium | [Useful tools for Claude Code](roadmap/claude-tools.md) |
+| 104 | `ASSERT expr, msg` and a test mode (open, needs a language decision) | Low | [Useful tools for Claude Code](roadmap/claude-tools.md) |
+| 105 | Pixel probe and reference-picture compare (open) | Low | [Useful tools for Claude Code](roadmap/claude-tools.md) |
+| 106 | Recorded input replay (open) | Low | [Useful tools for Claude Code](roadmap/claude-tools.md) |
 | 98 | Hardware renderer: spread the vertex-buffer uploads over frames (the last stutter source; batching draw calls judged not worth it yet) (open) | Low-Medium | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) |
 
 
 *Token space (2026-11-01):* the one-byte tokens 0..255 are used up (only the unused `PUT`, 13, is free). New words are **extension words**: token 254 (`TOK_XFUNC`) plus a second byte (`XF_*`, table `xkeywtbl` in `bastok.c`): 255 more are possible. `SPACE STRING MIN MAX ATAN2` are the first. Keep this in mind when adding words: a new word is an `xkeywtbl` row plus its parser branch, not a `TOK_` define.
 
 *Cleaned up while rating (2026-11-01): four stale entries were found already done and ticked (`SYMBOL`, file channels, the graphics statements on channel 0, array parameters of `DEF FN`).*
+
+## Useful tools for Claude Code *(owner's request, 2026-12-06; details in [roadmap/claude-tools.md](roadmap/claude-tools.md))*
+
+Features of the Engine that make it easier for Claude Code to verify window and 3D work without the owner playtesting every step; recorded so that the owner can revisit them. **Done 2026-12-06:** item 99, scripted input (`engine1999 --script=FILE`, not available to `BUILD` executables) and item 102, PNG and other formats for `SCREENSHOT` through ImageMagick's `convert`. **Open:** 100 a fixed step clock, 101 a window host without an X server, 103 state dumps to text, 104 `ASSERT`, 105 a pixel probe, 106 recorded input replay. In order of usefulness to Claude Code: 99 + 100 (scripted, deterministic input), 102 (pictures Claude can look at), 103, 101, 105, 104, 106.
 
 ## Not planned / explicitly out of scope for now
 

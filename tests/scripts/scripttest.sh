@@ -1,0 +1,93 @@
+#!/bin/sh
+# Test of the window host's scripted input (engine1999 --script=FILE, src/sdl/sdlscript.[ch], roadmap item 99) and of the PNG output of SCREENSHOT
+# (ImageMagick's convert): the engine runs in an X server without a display (Xvfb), no key injector is needed. The script types a program, runs it, waits for its
+# output, breaks a loop with Ctrl+C, clicks, takes screenshots as BMP and PNG and a text dump of the screen, and ends the engine with exit status 7; a second
+# run with a wait that times out must end with status 3, a script with a syntax error with status 2 (no window). A program's own SCREENSHOT "x.png" is
+# checked too. Needs Xvfb and ./engine1999; the PNG parts are skipped without "convert". Not part of "make check".
+LC_ALL=C; export LC_ALL
+cd "$(dirname "$0")/../.." || exit 1
+unset SESSION_MANAGER
+skip() { echo "scripttest: skipped ($1)"; exit 0; }
+[ -x ./engine1999 ] || skip "no ./engine1999: run make first"
+T=$(mktemp -d) || exit 1
+ENGPID=""; XPID=""
+cleanup() {
+    [ -n "$ENGPID" ] && pkill -9 -P "$ENGPID" > /dev/null 2>&1
+    for p in $ENGPID $XPID; do [ -n "$p" ] && kill -9 "$p" > /dev/null 2>&1; done
+    rm -rf "$T"
+}
+trap cleanup EXIT INT TERM
+ENG=$PWD/engine1999
+fail() { echo "FAILED: scripttest ($1)"; exit 1; }
+
+# a syntax error is found before a window opens
+printf 'wait 10\nfrobnicate 1\n' > "$T/bad.scr"
+"$ENG" --script="$T/bad.scr" > "$T/bad.out" 2>&1; st=$?
+[ $st = 2 ] || fail "a script with a syntax error ended with status $st, expected 2"
+grep -q 'bad.scr:2: unknown command' "$T/bad.out" || fail "the syntax error was not reported with its line: $(cat "$T/bad.out")"
+
+command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
+N=90
+while [ -e "/tmp/.X11-unix/X$N" ] && [ $N -lt 120 ]; do N=$((N+1)); done
+Xvfb ":$N" -screen 0 800x600x24 > /dev/null 2>&1 &
+XPID=$!
+i=0
+while [ ! -e "/tmp/.X11-unix/X$N" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+[ -e "/tmp/.X11-unix/X$N" ] || skip "Xvfb did not start"
+HAVECONV=0
+command -v convert > /dev/null 2>&1 && HAVECONV=1
+
+cat > "$T/main.scr" <<EOS
+# the main script
+waittext "Ready." 20000
+typedelay 2
+typeln "10 PRINT \"HELLO SCRIPT\""
+typeln "RUN"
+waitprompt 20000
+waittext "HELLO SCRIPT" 2000
+typeln "20 GOTO 20"
+typeln "RUN"
+wait 600
+key ctrl+c
+waitprompt 10000
+mouse 100 100
+click left 120 130
+wheel 1
+key F5
+shot $T/a.bmp
+dumptext $T/a.txt
+EOS
+[ $HAVECONV = 1 ] && echo "shot $T/b.png" >> "$T/main.scr"
+cat >> "$T/main.scr" <<EOS
+typeln "NEW"
+typeln "10 SCREENSHOT \"$T/c.png\""
+typeln "RUN"
+waitprompt 20000
+quit 7
+EOS
+DISPLAY=":$N" timeout 120 "$ENG" --allow=write --script="$T/main.scr" > "$T/win.out" 2>&1 &
+ENGPID=$!
+wait $ENGPID; st=$?
+ENGPID=""
+[ $st = 7 ] || fail "the engine ended with status $st, expected 7 (script's quit 7); output: $(head -c 400 "$T/win.out")"
+[ -s "$T/a.bmp" ] && [ "$(head -c 2 "$T/a.bmp")" = BM ] || fail "no BMP from 'shot'"
+sz=$(wc -c < "$T/a.bmp"); [ "$sz" = 576054 ] || fail "the BMP has $sz bytes, expected 576054"
+grep -q 'HELLO SCRIPT' "$T/a.txt" || fail "the text dump has no program output: $(head -c 300 "$T/a.txt")"
+if [ $HAVECONV = 1 ]; then
+    for f in b.png c.png; do
+        [ -s "$T/$f" ] || fail "no $f"
+        [ "$(head -c 4 "$T/$f" | od -An -tx1 | tr -d ' ')" = 89504e47 ] || fail "$f is no PNG"
+    done
+    ls "$T"/*.e99tmp.bmp > /dev/null 2>&1 && fail "a temporary BMP was left behind"
+    echo "$(identify "$T/b.png" 2>/dev/null)" | grep -q '640x300' || fail "b.png is not 640 x 300"
+fi
+
+# a wait that times out: exit status 3 and the line number
+printf 'waittext "NO SUCH TEXT" 500\nquit 0\n' > "$T/timeout.scr"
+DISPLAY=":$N" timeout 60 "$ENG" --script="$T/timeout.scr" > "$T/to.out" 2>&1 &
+ENGPID=$!
+wait $ENGPID; st=$?
+ENGPID=""
+[ $st = 3 ] || fail "a time-out ended with status $st, expected 3"
+grep -q 'timeout.scr:1: waittext: time-out' "$T/to.out" || fail "the time-out was not reported: $(head -c 300 "$T/to.out")"
+echo "scripttest: ok"

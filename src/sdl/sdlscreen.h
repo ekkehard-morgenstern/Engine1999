@@ -69,6 +69,7 @@ void sdlscr_cleanup( void );
 bool sdlscr_term( void );
 uint64_t sdlscr_getnsec( struct timespec* pts );
 uint64_t sdlscr_getframecnt( void );
+bool sdlscr_inputwaiting( void );           // a line input (the prompt, INPUT) is waiting for keys (the script runner's "waitprompt")
 sdlscr_inputmsg_t* sdlscr_dequeueinputmsg( void );
 void sdlscr_deleteinputmsg( sdlscr_inputmsg_t* msg );     // frees a message returned by sdlscr_dequeueinputmsg()
 void sdlscr_enableinput( bool enable );

@@ -30,6 +30,9 @@
 
 #include "stdtypes.h"
 #include "shot.h"
+#include "avstmt.h"
+#include <unistd.h>
+#include <sys/stat.h>
 #include <pthread.h>
 
 static int total = 0, failures = 0;
@@ -130,6 +133,57 @@ static void test_file( void ) {
     free( px );
 }
 
+static bool file_starts( const char* name, const void* magic, size_t n ) {
+    FILE* f = fopen( name, "rb" );
+    uint8_t buf[8] = { 0 };
+    bool ok = f != 0 && n <= sizeof(buf) && fread( buf, 1, n, f ) == n && memcmp( buf, magic, n ) == 0;
+    if ( f ) fclose( f );
+    return ok;
+}
+
+// pictures in other formats through convert (avstmt.c): a plain .bmp / unknown extension is the BMP; "none" and a failing program give messages and leave no temporary file
+static void test_convert( void ) {
+    uint32_t* px = (uint32_t*) calloc( NPIX, sizeof(uint32_t) );
+    for ( int i=0; i < NPIX; ++i ) px[i] = 0xFF000000U | (uint32_t)( i * 7 );
+    const char* err = 0;
+    check( avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.bmp", &err ) && file_starts( "shottest1.tmp.bmp", "BM", 2 ), "avstmt_write_picture: .bmp is written directly" );
+    remove( "shottest1.tmp.bmp" );
+    check( avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.dat", &err ) && file_starts( "shottest1.tmp.dat", "BM", 2 ), "an unknown extension is a BMP (as before)" );
+    remove( "shottest1.tmp.dat" );
+    setenv( "ENGINE1999_CONVERT", "none", 1 );
+    err = 0;
+    check( !avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.png", &err ) && err != 0 && strstr( err, "not installed" ) != 0, "ENGINE1999_CONVERT=none: .png fails with a message" );
+    check( access( "shottest1.tmp.png", F_OK ) != 0 && access( "shottest1.tmp.png.e99tmp.bmp", F_OK ) != 0, "no file and no temporary BMP is left" );
+    setenv( "ENGINE1999_CONVERT", "/nonexistent/convert", 1 );
+    err = 0;
+    check( !avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.png", &err ) && err != 0 && strstr( err, "not installed" ) != 0, "a missing program is reported" );
+    FILE* f = fopen( "shottest1.fake.sh", "w" );        // a convert that fails
+    fputs( "#!/bin/sh\nexit 1\n", f );
+    fclose( f );
+    chmod( "shottest1.fake.sh", 0755 );
+    setenv( "ENGINE1999_CONVERT", "./shottest1.fake.sh", 1 );
+    err = 0;
+    check( !avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.png", &err ) && err != 0 && strstr( err, "convert failed" ) != 0, "a failing convert is reported" );
+    check( access( "shottest1.tmp.png.e99tmp.bmp", F_OK ) != 0, "the temporary BMP is erased after a failure" );
+    f = fopen( "shottest1.fake.sh", "w" );              // a convert that copies its input (without the "bmp:" prefix) to the output (without "png:")
+    fputs( "#!/bin/sh\ncp \"${1#bmp:}\" \"${2#png:}\"\n", f );
+    fclose( f );
+    err = 0;
+    check( avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.png", &err ) && file_starts( "shottest1.tmp.png", "BM", 2 ), "the converter gets bmp:in and png:out" );
+    check( access( "shottest1.tmp.png.e99tmp.bmp", F_OK ) != 0, "the temporary BMP is erased after success" );
+    remove( "shottest1.tmp.png" );
+    check( !avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "a%d.png", &err ), "a % in the name is refused" );
+    remove( "shottest1.fake.sh" );
+    unsetenv( "ENGINE1999_CONVERT" );
+    if ( system( "command -v convert > /dev/null 2>&1" ) == 0 ) {      // the real ImageMagick, if there is one
+        err = 0;
+        static const uint8_t png[4] = { 0x89, 'P', 'N', 'G' };
+        check( avstmt_write_picture( px, SHOT_WIDTH, SHOT_HEIGHT, "shottest1.tmp.png", &err ) && file_starts( "shottest1.tmp.png", png, 4 ), "ImageMagick makes a real PNG" );
+        remove( "shottest1.tmp.png" );
+    }
+    free( px );
+}
+
 static volatile int screen_run = 0;
 static void* screen_thread( void* arg ) {
     (void) arg;
@@ -204,6 +258,7 @@ int main( void ) {
     test_encode();
     test_names();
     test_file();
+    test_convert();
     test_slot();
     test_sizes();
     printf( "shottest1: %d checks, %d failure(s)\n", total, failures );
