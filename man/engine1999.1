@@ -140,7 +140,7 @@ in the current directory, in the format set by
 .BR video-YYYYMMDD-HHMMSS-n.<ext> ,
 in the format set by
 .B VIDEO FORMAT
-(MP4 at the start; 30 frames a second, 1280 x 600 with sharp pixels). M begins a movie, picture and sound in step in one file,
+(MP4 at the start; 30 frames a second, 640 x 360: the picture with black bars of 30 rows above and below, 16:9 for video sites). M begins a movie, picture and sound in step in one file,
 .BR movie-YYYYMMDD-HHMMSS-n.<ext> .
 S stops every capture. The files are written by threads of their own; the names are printed on the standard error output. WAV and BMP are written by the Engine itself; FLAC, OGG, MP3, OPUS, M4A and the videos (MP4, MKV, WEBM) are encoded by
 .BR ffmpeg (1)

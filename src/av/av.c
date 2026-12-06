@@ -806,6 +806,21 @@ static void av_video_emit( avmsg_t* m, uint64_t count ) {
     avmsg_free( m );
 }
 
+// The ffmpeg filter that puts a w x h picture in the middle of the smallest 16:9 frame with even sizes around it (black bars above and below,
+// or at the sides for a picture taller than 16:9): "pad=W:H:x:y:black".
+static void av_video_frame16x9( int w, int h, char* buf, size_t size ) {
+    int fw = w, fh = h;
+    if ( (int64_t) w * 9 >= (int64_t) h * 16 ) {
+        fh = (int)( ( (int64_t) w * 9 + 15 ) / 16 );
+    } else {
+        fw = (int)( ( (int64_t) h * 16 + 8 ) / 9 );
+    }
+    fw += fw & 1; fh += fh & 1;
+    if ( fw < w ) fw = w + ( w & 1 );
+    if ( fh < h ) fh = h + ( h & 1 );
+    snprintf( buf, size, "pad=%d:%d:%d:%d:black", fw, fh, ( ( fw - w ) / 2 ) & ~1, ( ( fh - h ) / 2 ) & ~1 );
+}
+
 // -- the capture log (ENGINE1999_AVLOG, av.h) ------------------------------------------------------------------
 // The AV thread's own: opened when a video capture opens, a line a second while it runs (av_main()), the totals when it ends.
 
@@ -1061,7 +1076,12 @@ static void av_video_start( const avmsg_t* m ) {
             if ( movie ) {
                 av_audio_args( argv, &n, rate, sizeof(rate), ch, sizeof(ch), m, "pipe:3" );
             }
-            argv[n++] = "-vf"; argv[n++] = "scale=iw*2:ih*2:flags=neighbor";        // (twice the size, sharp pixels: players smear small pictures)
+            // the picture's own size in a 16:9 frame (owner, 2026-12-06: twice the size with sharp pixels cost ffmpeg up to two cores in the
+            // outdoor scenes of 1987, so it fell behind and frames were dropped; 16:9 with black bars can go to YouTube as it is: the window's
+            // 640 x 300 becomes 360p, 640 x 360 with 30 rows above and below); 4:2:0 needs even sizes
+            char pad[96];
+            av_video_frame16x9( m->w, m->h, pad, sizeof(pad) );
+            argv[n++] = "-vf"; argv[n++] = pad;
             for ( int i=0; av_vformats[fmt].vargs[i] != 0; ++i ) {
                 argv[n++] = (char*) av_vformats[fmt].vargs[i];
             }

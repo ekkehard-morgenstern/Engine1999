@@ -618,10 +618,11 @@ static void test_video( void ) {
         t0 = avq_now() - 5000U * MS;
         m = avmsg_new( AVM_VIDEO_OPEN );
         snprintf( name, sizeof(name), "%s/movie%s", tdir, av_vformat_ext( fmts[k] ) );
-        m->name = strdup( name ); m->w = 64; m->h = 32; m->fps = 30; m->format = fmts[k]; m->t = t0;
+        int vw = k == 0 ? 64 : 63, vh = k == 0 ? 32 : 31;     // (both go into a 16:9 frame of 64 x 36; the MKV's picture has odd sizes)
+        m->name = strdup( name ); m->w = vw; m->h = vh; m->fps = 30; m->format = fmts[k]; m->t = t0;
         m->rate = 8000; m->channels = 1; m->delay = 0;
         av_post( m );
-        for ( int f=0; f < 20; ++f ) post_frame_at( (uint32_t)( f * 12 ), 64, 32, t0 + (uint64_t) f * 100U * MS );
+        for ( int f=0; f < 20; ++f ) post_frame_at( (uint32_t)( f * 12 ), vw, vh, t0 + (uint64_t) f * 100U * MS );
         for ( int b=0; b < 20; ++b ) post_block_at( 8000, 800, t0 + (uint64_t) b * 100U * MS );
         post_close_at( AVM_VIDEO_CLOSE, t0 + 2000U * MS );
         check( av_flush( 30000 ), "flush after a movie through ffmpeg" );
@@ -632,12 +633,12 @@ static void test_video( void ) {
             printf( "avtest1: no ffprobe here, the movie's streams are not looked at\n" );
             continue;
         }
-        // (lines: "h264|video|128|64", "aac|audio", then the duration; the newlines are spaces now)
+        // (lines: "h264|video|64|36", "aac|audio", then the duration; the newlines are spaces now)
         size_t bl = strlen( buf );
         while ( bl > 0 && buf[bl-1] == ' ' ) buf[--bl] = '\0';
         char* sp = strrchr( buf, ' ' );
         double dur = atof( sp != 0 ? sp + 1 : buf );
-        check( strstr( buf, "h264|video|128|64" ) != 0, "an H.264 picture of twice the size" );
+        check( strstr( buf, "h264|video|64|36" ) != 0, k == 0 ? "an H.264 picture in a 16:9 frame (black bars)" : "a picture of odd sizes in an even 16:9 frame" );
         check( strstr( buf, k == 0 ? "aac|audio" : "flac|audio" ) != 0, k == 0 ? "AAC sound in the MP4" : "FLAC sound in the MKV" );
         check( dur > 1.9 && dur < 2.2, "about 2 s long" );
         if ( !( dur > 1.9 && dur < 2.2 ) || strstr( buf, "h264|video|128|64" ) == 0 ) printf( "  ffprobe: %s\n", buf );

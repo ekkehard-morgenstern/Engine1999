@@ -164,7 +164,7 @@ probecheck() {      # file, least seconds, "movie" if it must have sound
         sleep 1; i=$((i + 1))
     done
     [ -s "$1" ] || { echo "FAILED: hosttest (no capture file $1; host output: $(tail -c 300 "$T/win.out"))"; exit 1; }
-    case "$p" in *"h264|video|1280|600"*) ;; *) echo "FAILED: hosttest ($1 is no H.264 picture of 1280 x 600: $p)"; exit 1;; esac
+    case "$p" in *"h264|video|640|360"*) ;; *) echo "FAILED: hosttest ($1 is no H.264 picture of 640 x 360: $p)"; exit 1;; esac
     if [ "$3" = movie ]; then
         case "$p" in *"aac|audio"*) ;; *) echo "FAILED: hosttest ($1 has no AAC sound: $p)"; exit 1;; esac
         peak=$(ffmpeg -v error -i "$1" -vn -f s16le -ac 1 - | od -An -v -td2 | tr -s ' ' '\n' | awk '{ v = $1 < 0 ? -$1 : $1; if (v > m) m = v } END { print m + 0 }')

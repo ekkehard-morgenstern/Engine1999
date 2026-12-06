@@ -46,7 +46,7 @@ What the thread does with the messages (avq.h has the kinds):
     Without ffmpeg (not in PATH, or ENGINE1999_FFMPEG=none) the stream is written as a WAV file instead (the name gets ".wav") and the report
     says so. The name is the message's (name or audio-YYYYMMDD-HHMMSS-n.<ext>).
   - AVM_VIDEO_OPEN / AVM_VIDEO / AVM_VIDEO_CLOSE: one video stream at a time in the message's format (AVV_*): MP4 / MKV / WEBM by piping the
-    raw frames (32 bit BGRA) into ffmpeg (shown twice as big, with sharp pixels), BMP as a sequence of 24 bit BMP files <base>-000001.bmp ...
+    raw frames (32 bit BGRA) into ffmpeg (at the picture's own size in a 16:9 frame with black bars: 640 x 300 -> 640 x 360), BMP as a sequence of 24 bit BMP files <base>-000001.bmp ...
     (base: the name without its extension); without ffmpeg the BMP sequence too, with a report. The file has a constant frame rate (fps):
     frame k shows the newest frame posted before the time t0 + k / fps (t0: the opening's time), so frames are repeated or left out as their
     timestamps say. A stream with fps 0 writes every frame once.
