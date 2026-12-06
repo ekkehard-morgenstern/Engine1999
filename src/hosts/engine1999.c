@@ -33,6 +33,7 @@
 #include "sdlscreen.h"
 #include "sdlscript.h"
 #include "sdldump.h"
+#include "assertlog.h"
 #include "fixclock.h"
 #include "sdlevent.h"
 #include "sdlaudio.h"
@@ -1758,6 +1759,10 @@ static bool host_gfx_op( void* usrdata, int op, const double* a, int na, const c
     size_t* outlen, const char** err ) {
     (void) usrdata; (void) na;
     int t = sdlscr_gfx_target();
+    if ( op == GFXOP_ASSERT ) {                 // (roadmap item 104)
+        assertlog_check( a[0] != 0.0, repl.vm.line != LINENO_NONE ? (int) repl.vm.line : -1, s, slen );
+        return true;
+    }
     if ( GFXOP_IS_W3D( op ) ) {
         return host_w3d_op( op, a, na, s, slen, err );
     }
@@ -1941,6 +1946,19 @@ static bool host_gfx_query( void* usrdata, int q, const double* a, int na, doubl
     switch ( q ) {
         case GFXQ_POINT:        *result = sdlscr_gfx_point( sdlscr_gfx_target(), gi( a[0], 0 ), gi( a[1], 0 ) ); break;
         case GFXQ_FRAME:        *result = (double) sdlscr_getframecnt(); break;
+        case GFXQ_PIXEL: {                      // (roadmap item 105: tests read the composed picture, not a layer's palette index)
+            int px = gi( a[0], -1 ), py = gi( a[1], -1 ), pw = 0, ph = 0;
+            size_t pcap = (size_t) SHOT_MAXW * (size_t) SHOT_MAXH;
+            uint32_t* ppix = (uint32_t*) malloc( sizeof(uint32_t) * pcap );
+            *result = -1;
+            if ( ppix != 0 ) {
+                if ( shot_grab_size( ppix, pcap, &pw, &ph ) && px >= 0 && py >= 0 && px < pw && py < ph ) {
+                    *result = (double)( ppix[(size_t) py * (size_t) pw + (size_t) px] & 0xFFFFFFU );
+                }
+                free( ppix );
+            }
+            break;
+        }
         case GFXQ_LAYER:        *result = sdlscr_layer_enabled( gi( a[0], 0 ) ) ? -1.0 : 0.0; break;
         case GFXQ_PRIORITY:     *result = sdlscr_layer_getpriority( gi( a[0], 0 ) ); break;
         case GFXQ_PALETTE:      *result = (double) sdlscr_palette_get( gi( a[0], 0 ), gi( a[1], 0 ) ); break;
@@ -2595,7 +2613,12 @@ static int run_embedded( int argc, char** argv ) {
     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+static int host_main( int argc, char** argv );
 int main( int argc, char** argv ) {
+    return assertlog_status( host_main( argc, argv ) );      // ASSERT failures make exit status 0 into 4 (assertlog.h)
+}
+
+static int host_main( int argc, char** argv ) {
     atexit( av_shutdown );                  // the AV thread (av.h) writes what is queued and closes open captures at the end
 
     if ( embedded_program_start != 0 ) {

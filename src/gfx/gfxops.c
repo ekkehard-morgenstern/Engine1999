@@ -71,6 +71,7 @@ static const gfxcmd_t cmds[] = {
     { "",    "LOCATE",   GFXOP_LOCATE,   "nn",       0, false },
     { "",    "HTAB",     GFXOP_HTAB,     "n",        0, false },
     { "",    "VTAB",     GFXOP_VTAB,     "n",        0, false },
+    { "",    "ASSERT",   GFXOP_ASSERT,   "nS",       0, false },
     { "",    "SCREENSHOT", GFXOP_SCREENSHOT, "S",    0, false },
     { "CAPTURE", "BEGIN",  GFXOP_CAPBEGIN, "nS",     0, false },     // (parsed by comp_eat_capturestmt(): BEGIN kind CAPTURE [file$])
     { "CAPTURE", "END",    GFXOP_CAPEND,   "n",      0, false },     // (END [kind | ALL] CAPTURE)
@@ -288,6 +289,7 @@ static const gfxquery_t queries[] = {
     { "",       "RIDGED",   GFXQ_RIDGED,    4, 6 },
     { "",       "TILE",     GFXQ_TILECELL,  2, 2 },
     { "GFX",    "FRAME",    GFXQ_FRAME,     0, 0 },
+    { "GFX",    "PIXEL",    GFXQ_PIXEL,     2, 2 },
     { "GFX",    "LAYER",    GFXQ_LAYER,     1, 1 },
     { "GFX",    "PRIORITY", GFXQ_PRIORITY,  1, 1 },
     { "GFX",    "PALETTE",  GFXQ_PALETTE,   2, 2 },

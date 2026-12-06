@@ -100,7 +100,11 @@ never take this option.
 Feed a script of timed events to the window, as if somebody operated it (for tests): typed text, keys such as
 .BR RETURN ", " F5 " or " ctrl+c ,
 mouse moves, clicks and wheel, waits (for a time, for frames, for the prompt, for a text on the screen), screenshots, a text dump of the
-screen and
+screen, a check of one pixel (
+.BR pixel ),
+a comparison of the screen with a picture file (
+.BR compare )
+and
 .BR "quit STATUS" .
 One command per line, # starts a comment; the commands are listed in
 .I docs/build\-and\-test.md
@@ -390,7 +394,9 @@ the demo programs, after
 .B BYE
 or
 .BR QUIT ,
-2 for a bad command line, 1 if the display can't be opened.
+2 for a bad command line, 1 if the display can't be opened, 3 when a script command fails, 4 when an
+.B ASSERT
+of the program failed and the status would have been 0.
 .SH SEE ALSO
 .BR engine1999c (1),
 .BR engine1999\-basic (7),

@@ -45,6 +45,8 @@ the policy (a file outside the program's folder is asked about, as for SAVE).
 
 // writes a picture to a plain file (no driver, no policy: the caller did that) as BMP, or as PNG / JPEG / GIF / ... (the file's extension) made by ImageMagick's convert
 bool avstmt_write_picture( const uint32_t* pix, int w, int h, const char* ospath, const char** err );
+// reads a picture file as 0xAARRGGBB (malloc'd, top row first): a BMP directly, other formats through ImageMagick's convert (no driver, no policy: the caller did that)
+bool avstmt_read_picture( const char* ospath, uint32_t** pix, int* w, int* h, const char** err );
 bool avstmt_screenshot( const char* s, size_t slen, const char* defdrv, const char** err );
 // TXT DUMP file$: the text screen as UTF-8 text; the file is written through the I/O subsystem (driver names, the security policy), like SAVE
 bool avstmt_dump_text( const char* s, size_t slen, const char* defdrv, const char** err );

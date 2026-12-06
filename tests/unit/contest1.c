@@ -171,6 +171,9 @@ static const testcase_t cases[] = {
     { "a graphics statement fails", 0, "", "GFX LAYER 1,ON\nPRINT 2\n",                 "2\n", "? Not available in the console host\n", 0, false },
     // AV statements (roadmap item 83 step 4) in line mode: no picture (the render thread runs in screen mode only), no sound device
     { "line mode: SCREENSHOT needs the screen mode", 0, "", "SCREENSHOT \"x\"\nPRINT 2\n", "2\n", "? Not available in the console host's line mode\n", 0, false },
+    { "assert: passing checks are silent, the status stays 0", 0, "", "ASSERT 1=1,\"fine\"\nASSERT 5\nPRINT \"ok\"\n", "ok\n", "", 0, false },
+    { "assert: a failure is reported with its line, the run goes on, the status is 4", "10 ASSERT 2+2=5,\"math\"\n20 ASSERT 0\n30 PRINT \"done\"\n", "prog.bas", "", "done\n", "ASSERT FAILED in 10: math\nASSERT FAILED in 20\n2 of 2 assertion(s) failed\n", 4, false },
+    { "assert: an explicit status is kept", 0, "", "ASSERT 0,\"x\"\nBYE 7\n", "", "ASSERT FAILED: x\n1 of 1 assertion(s) failed\n", 7, false },
     { "line mode: TXT DUMP needs the screen mode", 0, "", "TXT DUMP \"x\"\nPRINT 2\n", "2\n", "? Not available in the console host's line mode\n", 0, false },
     { "line mode: no video source", 0, "", "BEGIN VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No video source\n", 0, false },
     { "console host: no audio device", 0, "", "BEGIN AUDIO CAPTURE \"a\"\nBEGIN AUDIO VIDEO CAPTURE\nPRINT 2\n", "2\n", "? No audio device\n? No video source\n", 0, false },

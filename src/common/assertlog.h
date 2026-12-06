@@ -1,0 +1,48 @@
+/*
+    Engine1999 - A 2D games engine written in C
+    Copyright (C) 2026  Ekkehard Morgenstern
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+    ADDITIONAL PERMISSION (GPLv3 section 7): the Engine1999 Runtime Exception
+        applies. Programs written in the built-in programming language, and
+        executables made from them with BUILD, do not fall under this license
+        as the exception describes (see the file LICENSE-EXCEPTION).
+
+    CONTACT INFO:
+        E-Mail: ekkehard@ekkehardmorgenstern.de
+        Mail: Ekkehard Morgenstern, Mozartstr. 1, D-76744 Woerth am Rhein,
+              Germany, Europe
+*/
+
+#ifndef ASSERTLOG_H
+#define ASSERTLOG_H   1
+
+#include "stdtypes.h"
+
+/*
+ASSERT expr [, message$] (roadmap item 104, "Useful tools for Claude Code"): a program checks a condition for a test. A zero expr prints
+"ASSERT FAILED in <line>: <message>" on standard error (flushed at once; standard output is not touched, so it stays comparable) and the program goes on.
+At the end the host calls assertlog_status() with the status it would exit with: when the status is 0 and assertions failed, the status is 4 and the number is
+reported on standard error. Another status (an error, BYE n, the script's quit) is kept: the failures were reported when they happened. Built executables
+carry the statement too; they behave the same.
+*/
+
+#define ASSERT_EXIT_STATUS  4
+
+void assertlog_check( bool ok, int line, const char* msg, size_t msglen );   // line < 0: no line number (direct mode)
+int  assertlog_failures( void );
+int  assertlog_status( int status );
+
+#endif

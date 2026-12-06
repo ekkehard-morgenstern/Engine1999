@@ -196,6 +196,7 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 #define GFXOP_CAPEND    375             // END [AUDIO | VIDEO | AUDIO VIDEO | ALL] CAPTURE    (kind 1 / 2 / 3; ALL and no word: 3)
 #define GFXOP_TXTDUMP   377             // TXT DUMP file$                                     (the text screen as plain UTF-8 text, one line per row, trailing blanks cut; both hosts in screen mode)
 #define GFXOP_GFXDUMP   378             // GFX DUMP file$                                     (the window's layers, palettes, sprites and text state as JSON; window host only)
+#define GFXOP_ASSERT    379             // ASSERT expr [, message$]                           (a zero expr: "ASSERT FAILED in line: message" on stderr, the exit status becomes 4 at the end; assertlog.h)
 #define GFXOP_CAPFORMAT 376             // AUDIO FORMAT a$ / VIDEO FORMAT a$                  (kind 1 / 2, the format's name)
 #define GFXOP_W3DLIFT   165             // W3D LIFT h                             (the height of the feet above the floor: a jump; the eye rises with it and steps up to step + h can be taken)
 #define GFXOP_W3DSLOPE  170             // W3D SLOPE s, kind, gx, gy [, ox, oy]   (kind 0 floor, 1 ceiling, 2 both; rise per unit in x and y around the origin, default the middle of the sector's walls)
@@ -237,6 +238,7 @@ The statement runs the instruction GFXC with the operation number; the VM pops t
 // queries (vm_gfx_t.query): functions of the language
 #define GFXQ_RGB        1               // RGB(r, g, b [, a]): computed by the VM itself
 #define GFXQ_POINT      2               // POINT(x, y)
+#define GFXQ_PIXEL      419             // GFX("PIXEL", x, y): the colour of a pixel of the composed screen as 0xRRGGBB (window host; the screenshot's picture, so layers, palettes, the 3D picture and the mouse pointer are in it); -1 outside
 #define GFXQ_FRAME      10              // GFX("FRAME")
 #define GFXQ_LAYER      11              // GFX("LAYER", n): 1 if enabled
 #define GFXQ_PRIORITY   12              // GFX("PRIORITY", n)

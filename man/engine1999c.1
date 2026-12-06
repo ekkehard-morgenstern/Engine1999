@@ -236,6 +236,11 @@ A program run from a file ended with an error.
 .TP
 .B 2
 The file could not be loaded, or the command line is wrong.
+.TP
+.B 4
+An
+.B ASSERT
+of the program failed (and the status would have been 0).
 .SH BUILDING EXECUTABLES
 .B BUILD "name"
 in this host makes an executable without a window, which needs only the C and the math library

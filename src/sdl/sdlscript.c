@@ -33,6 +33,8 @@
 #include "shot.h"
 #include "av.h"
 #include "keyseq.h"
+#include "assertlog.h"
+#include "picdiff.h"
 #include <strings.h>
 #include <ctype.h>
 #include <errno.h>
@@ -41,17 +43,18 @@
 
 typedef enum _sc_op_t {
     SC_WAIT, SC_WAITFRAMES, SC_WAITPROMPT, SC_WAITTEXT, SC_TYPE, SC_TYPEDELAY, SC_KEY, SC_KEYDOWN, SC_KEYUP, SC_MOUSE, SC_MOUSEDOWN, SC_MOUSEUP, SC_CLICK,
-    SC_WHEEL, SC_SHOT, SC_DUMPTEXT, SC_ECHO, SC_QUIT
+    SC_WHEEL, SC_SHOT, SC_DUMPTEXT, SC_PIXEL, SC_COMPARE, SC_ECHO, SC_QUIT
 } sc_op_t;
 
 typedef struct _sc_cmd_t {
     sc_op_t     op;
     int         line;
-    long        a, b;           // numbers (time, position, ...)
+    long        a, b, c, d;     // numbers (time, position, ...)
     int         sym;            // a key (SDL_Keycode)
     unsigned    mods;           // KMOD_* of the modifier names
     int         button;         // SDL_BUTTON_*
     bool        haspos;
+    char*       str2;           // a second string (compare: the file for the difference picture)
     char*       str;            // strings (malloc()ed), with len bytes (a string may hold zero bytes after \x00: not allowed, see parsing)
 } sc_cmd_t;
 
@@ -320,6 +323,20 @@ static bool sc_parseline( const char* text, int line, const char** msg ) {
     } else if ( sc_ieq( w, "shot" ) || sc_ieq( w, "dumptext" ) ) {
         c.op = sc_ieq( w, "shot" ) ? SC_SHOT : SC_DUMPTEXT; ok = ARGS( 1, 1 ) && t[1].s[0] != '\0';
         if ( ok ) { c.str = t[1].s; t[1].s = 0; }
+    } else if ( sc_ieq( w, "pixel" ) ) {            // pixel X Y RRGGBB [TOLERANCE]: the composed screen's pixel (roadmap item 105)
+        c.op = SC_PIXEL;
+        ok = ARGS( 3, 4 ) && sc_number( t[1].s, &c.a, 0, 4095 ) && sc_number( t[2].s, &c.b, 0, 4095 ) && strlen( t[3].s ) == 6U && strspn( t[3].s, "0123456789abcdefABCDEF" ) == 6U;
+        if ( ok ) {
+            c.c = strtol( t[3].s, 0, 16 );
+            ok = n == 4 || sc_number( t[4].s, &c.d, 0, 255 );
+        }
+    } else if ( sc_ieq( w, "compare" ) ) {          // compare "reference" [TOLERANCE [MAXBAD [DIFFFILE]]]: the composed screen against a picture file
+        c.op = SC_COMPARE;
+        ok = ARGS( 1, 4 ) && t[1].s[0] != '\0' && ( n < 3 || sc_number( t[2].s, &c.a, 0, 255 ) ) && ( n < 4 || sc_number( t[3].s, &c.b, 0, 100000000 ) );
+        if ( ok ) {
+            c.str = t[1].s; t[1].s = 0;
+            if ( n == 5 ) { c.str2 = t[4].s; t[4].s = 0; }
+        }
     } else if ( sc_ieq( w, "quit" ) ) {
         c.op = SC_QUIT; ok = ARGS( 0, 1 ) && ( n == 1 || sc_number( t[1].s, &c.a, 0, 255 ) );
     } else {
@@ -383,7 +400,7 @@ static void sc_exit( int status ) {
     fflush( stdout );
     fflush( stderr );
     av_shutdown();
-    _exit( status );
+    _exit( assertlog_status( status ) );
 }
 
 static void sc_fail( const sc_cmd_t* c, const char* msg ) {
@@ -695,6 +712,57 @@ static void sc_run( void ) {
                 if ( !shot_grab_size( pix, cap, &w, &h ) ) sc_fail( c, "shot: no picture from the screen" );
                 if ( !avstmt_write_picture( pix, w, h, c->str, &err ) ) sc_fail( c, err ? err : "shot: can't write the file" );
                 free( pix );
+                break;
+            }
+            case SC_PIXEL: {
+                size_t cap = (size_t) SHOT_MAXW * (size_t) SHOT_MAXH;
+                uint32_t* pix = (uint32_t*) malloc( sizeof(uint32_t) * cap );
+                int w = 0, h = 0;
+                if ( pix == 0 ) sc_fail( c, "out of memory" );
+                if ( !shot_grab_size( pix, cap, &w, &h ) ) sc_fail( c, "pixel: no picture from the screen" );
+                if ( c->a >= w || c->b >= h ) sc_fail( c, "pixel: outside the picture" );
+                uint32_t got = pix[(size_t) c->b * (size_t) w + (size_t) c->a] & 0xFFFFFFU, want = (uint32_t) c->c;
+                free( pix );
+                int dr = abs( (int)( ( got >> 16 ) & 255U ) - (int)( ( want >> 16 ) & 255U ) ), dg = abs( (int)( ( got >> 8 ) & 255U ) - (int)( ( want >> 8 ) & 255U ) ),
+                    db = abs( (int)( got & 255U ) - (int)( want & 255U ) );
+                if ( dr > c->d || dg > c->d || db > c->d ) {
+                    char msg[120];
+                    snprintf( msg, sizeof(msg), "pixel %ld,%ld is %06X, expected %06X (tolerance %ld)", c->a, c->b, got, want, c->d );
+                    sc_fail( c, msg );
+                }
+                break;
+            }
+            case SC_COMPARE: {
+                size_t cap = (size_t) SHOT_MAXW * (size_t) SHOT_MAXH;
+                uint32_t* pix = (uint32_t*) malloc( sizeof(uint32_t) * cap );
+                uint32_t* ref = 0;
+                int w = 0, h = 0, rw = 0, rh = 0;
+                const char* err = 0;
+                if ( pix == 0 ) sc_fail( c, "out of memory" );
+                if ( !shot_grab_size( pix, cap, &w, &h ) ) sc_fail( c, "compare: no picture from the screen" );
+                if ( !avstmt_read_picture( c->str, &ref, &rw, &rh, &err ) ) {
+                    char msg[300];
+                    snprintf( msg, sizeof(msg), "compare: %s: %s", c->str, err ? err : "can't read the reference" );
+                    sc_fail( c, msg );
+                }
+                if ( rw != w || rh != h ) {
+                    char msg[120];
+                    snprintf( msg, sizeof(msg), "compare: the screen is %d x %d, the reference %d x %d", w, h, rw, rh );
+                    sc_fail( c, msg );
+                }
+                picdiff_t pd;
+                uint32_t* dp = c->str2 != 0 ? (uint32_t*) malloc( sizeof(uint32_t) * (size_t) w * (size_t) h ) : 0;
+                picdiff_compare( pix, ref, w, h, (int) c->a, &pd, dp );
+                if ( pd.bad > c->b ) {
+                    char msg[200];
+                    if ( dp != 0 ) {
+                        avstmt_write_picture( dp, w, h, c->str2, &err );
+                    }
+                    snprintf( msg, sizeof(msg), "compare: %ld pixels differ by more than %ld (largest difference %d, in x %d..%d y %d..%d; allowed: %ld pixels)",
+                        pd.bad, c->a, pd.maxdiff, pd.x0, pd.x1, pd.y0, pd.y1, c->b );
+                    sc_fail( c, msg );
+                }
+                free( dp ); free( ref ); free( pix );
                 break;
             }
             case SC_DUMPTEXT:

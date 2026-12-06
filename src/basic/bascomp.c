@@ -1993,7 +1993,7 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
     uint8_t xid = comp->currext;
     bool isstr = xid == XF_SPACE || xid == XF_STRING || xid == XF_FORMAT || xid == XF_CLIPBOARD;
     if ( xid == XF_AT || xid == XF_HTAB || xid == XF_VTAB || xid == XF_SCREENSHOT || xid == XF_JSON || xid == XF_TIMER ||
-         xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
+         xid == XF_ASSERT || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
     if ( xid == XF_JOY ) {
@@ -3401,7 +3401,7 @@ bool comp_eat_gfxstmt( compiler_t* comp, node_t** pnode ) {
         case TOK_MOUSE:     group = "MOUSE"; break;
         case TOK_SPRITE:    group = "SPRITE"; break;
         case TOK_XFUNC:                                     // the extension word UI; HTAB and VTAB are statements without a group word
-            if ( comp->currext == XF_HTAB || comp->currext == XF_VTAB || comp->currext == XF_SCREENSHOT ) {
+            if ( comp->currext == XF_HTAB || comp->currext == XF_VTAB || comp->currext == XF_SCREENSHOT || comp->currext == XF_ASSERT ) {
                 break;
             }
             if ( comp->currext != XF_UI && comp->currext != XF_W3D && comp->currext != XF_JSON && comp->currext != XF_M3D ) {

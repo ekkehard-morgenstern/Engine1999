@@ -740,6 +740,13 @@ vtab-stmt := VTAB num-expr .
 screenshot-stmt := SCREENSHOT [ str-expr ] .
 ```
 
+> ASSERT expr [, message$] (roadmap item 104, extension word, for tests): a zero expr prints "ASSERT FAILED in \<line\>: \<message\>" on standard error and the program
+> goes on; at the end the exit status 0 becomes 4 (another status is kept). GFX("PIXEL", x, y) (window host) is the colour 0xRRGGBB of a pixel of the composed screen (item 105).
+
+```ebnf
+assert-stmt := XF_ASSERT num-expr [ "," str-expr ] .
+```
+
 > Captures (roadmap item 83; extension words BEGIN, CAPTURE, AUDIO, VIDEO; the console host: video of its text screen in screen mode, no sound): BEGIN AUDIO CAPTURE [file$] records what the Engine
 > plays, BEGIN VIDEO CAPTURE [file$] what it shows, BEGIN AUDIO VIDEO CAPTURE [file$] both in one file (a movie, in step); the file name or a
 > generated audio- / video- / movie-YYYYMMDD-HHMMSS-n.\<ext\> in the current directory. AUDIO FORMAT a$: WAV (default, by the Engine), FLAC / OGG /
@@ -886,7 +893,7 @@ w3d-stmt := XFUNC(W3D) ( RESET | COLORMAP | RENDER | TEXTURE num-expr "," str-ex
 json-stmt := XFUNC(JSON) ( CLEAR | ( LOAD | PARSE | NULL | DELETE ) str-expr | SAVE str-expr [ "," num-expr ] |
                                ( TEXT | GET | TYPE | COUNT ) str-expr "," str-var-ref | KEY str-expr "," num-expr "," str-var-ref |
                                ( SET | SETB ) str-expr "," num-expr | SETS str-expr "," str-expr | NEW str-expr "," ( OBJECT | ARRAY ) ) .
-gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | capture-stmt | end-capture-stmt | capture-format-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
+gfx-all-stmt := gfx-stmt | txt-stmt | tile-stmt | sprite-stmt | mouse-stmt | on-mouse-stmt | ui-stmt | w3d-stmt | m3d-stmt | json-stmt | cls-stmt | locate-stmt | htab-stmt | vtab-stmt | screenshot-stmt | assert-stmt | capture-stmt | end-capture-stmt | capture-format-stmt | color-stmt | symbol-stmt | design-stmt | design-row | on-collision-stmt .
 ```
 
 ## Statements and lines

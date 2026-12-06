@@ -49,6 +49,34 @@ if command -v python3 > /dev/null 2>&1; then
     python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d["layers"])==5 and len(d["layers"][0]["palette"])==256' "$T/dump.json" || fail "GFX DUMP: not valid JSON of the expected shape"
 fi
 
+# the pixel probe and the picture comparison (item 105), headless: GFX("PIXEL") and the script commands "pixel" / "compare"; ASSERT (item 104) inside the program
+probe() {    # probe COLOR-INDEX "script lines..." -> runs the engine, returns its status
+    printf 'waitprompt\ntypeln "GFX TARGET 3 : GFX LAYER 3,ON : GFX CLEAR %s : CLS : ASSERT GFX(\\"PIXEL\\",600,100)=%s, \\"probe\\" : ASSERT GFX(\\"PIXEL\\",-1,0)=-1, \\"outside\\""\nwaitprompt\n%s\nquit 0\n' "$1" "$3" "$2" > "$T/probe.scr"
+    env -u DISPLAY timeout 60 "$ENG" --headless --script="$T/probe.scr" > "$T/probe.out" 2>&1 < /dev/null
+}
+probe 5 "pixel 600 100 0000FF
+pixel 600 100 0000F0 15
+shot \"$T/ref5.bmp\"
+compare \"$T/ref5.bmp\" 0 3000" 255; st=$?
+[ $st = 0 ] || fail "pixel probe / compare of the same picture ended with status $st: $(cat "$T/probe.out")"
+probe 5 "pixel 600 100 FF0000" 255; st=$?
+[ $st = 3 ] || fail "a wrong pixel ended with status $st, expected 3"
+grep -q 'pixel 600,100 is 0000FF, expected FF0000' "$T/probe.out" || fail "the pixel message: $(cat "$T/probe.out")"
+probe 6 "compare \"$T/ref5.bmp\" 10 100 \"$T/diff.bmp\"" 25600; st=$?
+[ $st = 3 ] || fail "a different picture ended with status $st, expected 3: $(cat "$T/probe.out")"
+grep -q 'pixels differ' "$T/probe.out" && [ -s "$T/diff.bmp" ] || fail "compare: no message or no difference picture: $(cat "$T/probe.out")"
+probe 6 "compare \"$T/ref5.bmp\" 255 0" 25600; st=$?
+[ $st = 0 ] || fail "a tolerance of 255 must accept any picture of the same size (status $st): $(cat "$T/probe.out")"
+if command -v convert > /dev/null 2>&1; then
+    convert "bmp:$T/ref5.bmp" "png:$T/ref5.png" 2> /dev/null
+    probe 5 "compare \"$T/ref5.png\" 0 3000" 255; st=$?
+    [ $st = 0 ] || fail "compare against a PNG reference ended with status $st: $(cat "$T/probe.out")"
+fi
+# ASSERT: a failing assertion in a script run ends the engine with status 4 (the script's quit 0 is not a status of its own choice)
+probe 5 "echo checked" 7; st=$?
+[ $st = 4 ] || fail "a failed ASSERT ended with status $st, expected 4: $(cat "$T/probe.out")"
+grep -q 'ASSERT FAILED.*probe' "$T/probe.out" || fail "ASSERT message: $(cat "$T/probe.out")"
+
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 N=90
 while [ -e "/tmp/.X11-unix/X$N" ] && [ $N -lt 120 ]; do N=$((N+1)); done

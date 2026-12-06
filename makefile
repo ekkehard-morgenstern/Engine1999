@@ -117,7 +117,7 @@ vmref:
 vmref-check:
 	perl tools/instref.pl --check
 
-BASEMOD=glload.o m3dgl.o sdlevent.o sdllayer.o sdlmain.o sdlscreen.o textscreen.o tilescreen.o sprscreen.o sprpath.o policy.o 8x12font1.o sdlaudio.o synth.o mml.o printusing.o clipboard.o sdlutil.o avq.o fixclock.o av.o avcap.o avcomp.o avstmt.o sdlscript.o sdldump.o wav.o \
+BASEMOD=glload.o m3dgl.o sdlevent.o sdllayer.o sdlmain.o sdlscreen.o textscreen.o tilescreen.o sprscreen.o sprpath.o policy.o 8x12font1.o sdlaudio.o synth.o mml.o printusing.o clipboard.o sdlutil.o avq.o fixclock.o av.o avcap.o avcomp.o avstmt.o sdlscript.o sdldump.o assertlog.o picdiff.o wav.o \
 		basic.o baspgm.o baslin.o bastok.o bascomp.o nodetype.o codegen.o cgenctl.o cgendecl.o cgenprog.o vars.o runtime.o vm.o basfiles.o iodev.o gfxcore.o gfxops.o w3d.o w3dworld.o m3d.o m3dsoft.o m3dworld.o json.o jsonops.o noise.o roadnet.o house.o randseed.o world.o bmp.o shot.o gfxfile.o basbuild.o baslib.o cgenlib.o basrepl.o basdebug.o ansi.o palette.o keyseq.o keystate.o cursors.o mouse.o joy.o sdljoy.o sdlkeys.o scredit.o conscr.o conrender.o fulledit.o vmasm.o monitor.o font.o ui.o synhl.o
 
 LIBMOD=$(addprefix $(B)/,$(BASEMOD))

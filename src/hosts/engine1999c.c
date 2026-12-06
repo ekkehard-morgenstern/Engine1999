@@ -56,6 +56,7 @@
 #include "version.h"
 #include "avstmt.h"
 #include "conrender.h"
+#include "assertlog.h"
 #include "av.h"
 
 static char* con_vm_clipget( struct _vm_t* vm, void* usrdata, size_t* len );        // CLIPBOARD$ / CLIPBOARD a$ (defined with the clipboard of the editors)
@@ -893,6 +894,11 @@ static bool con_m3d_get( void ) {
 static bool con_gfx_op( void* usrdata, int op, const double* a, int na, const char* s, size_t slen, uint8_t* out, size_t outsz,
     size_t* outlen, const char** err ) {
     (void) na; (void) s;
+    if ( op == GFXOP_ASSERT ) {                 // (roadmap item 104)
+        repl_t* ar = (repl_t*) usrdata;
+        assertlog_check( a[0] != 0.0, ar->vm.line != LINENO_NONE ? (int) ar->vm.line : -1, s, slen );
+        return true;
+    }
     if ( GFXOP_IS_JSON( op ) ) {
         return jsonops_run( op, a, na, s, slen, out, outsz, outlen, ( (repl_t*) usrdata )->vm.addrcur, err );
     }
@@ -2194,7 +2200,12 @@ static void usage( FILE* out, const char* prog ) {
     basdbg_usage( out );
 }
 
+static int host_main( int argc, char** argv );
 int main( int argc, char** argv ) {
+    return assertlog_status( host_main( argc, argv ) );      // ASSERT failures make exit status 0 into 4 (assertlog.h)
+}
+
+static int host_main( int argc, char** argv ) {
     atexit( av_shutdown );                  // the AV thread (av.h) writes what is queued and closes open captures at the end
     av_set_report( con_avreport, 0 );       // (its lines wait while the screen mode is on)
     if ( embedded_program_start != 0 ) {

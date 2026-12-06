@@ -236,6 +236,88 @@ bool avstmt_screenshot( const char* s, size_t slen, const char* defdrv, const ch
     return ok;
 }
 
+bool avstmt_read_picture( const char* ospath, uint32_t** pix, int* w, int* h, const char** err ) {
+    static char errbuf[200];
+    char tmp[1200];
+    tmp[0] = '\0';
+    const char* path = ospath;
+    FILE* f = fopen( ospath, "rb" );
+    if ( f == 0 ) {
+        snprintf( errbuf, sizeof(errbuf), "Can't read the file (%s)", strerror( errno ) );
+        *err = errbuf;
+        return false;
+    }
+    int m0 = fgetc( f ), m1 = fgetc( f );
+    fclose( f );
+    if ( !( m0 == 'B' && m1 == 'M' ) ) {                     // not a BMP: convert makes one (in the temporary folder)
+        const char* td = getenv( "TMPDIR" );
+        snprintf( tmp, sizeof(tmp), "%s/e99read-XXXXXX", td != 0 && td[0] != '\0' ? td : "/tmp" );
+        int fd = mkstemp( tmp );
+        if ( fd < 0 ) {
+            *err = "Can't make a temporary file";
+            return false;
+        }
+        close( fd );
+        char in[1220], out[1220];
+        snprintf( in, sizeof(in), "%s", ospath[0] == '-' ? "./" : "" );
+        snprintf( in + strlen( in ), sizeof(in) - strlen( in ), "%s", ospath );
+        snprintf( out, sizeof(out), "bmp:%s", tmp );
+        const char* env = getenv( "ENGINE1999_CONVERT" );
+        const char* progs[3] = { "convert", "magick", 0 };
+        if ( env != 0 && env[0] != '\0' ) {
+            progs[0] = env; progs[1] = 0;
+        }
+        int r = -1;
+        if ( strcmp( progs[0], "none" ) != 0 ) {
+            for ( int i=0; progs[i] != 0 && r < 0; ++i ) {
+                char* argv[4] = { (char*) progs[i], in, out, 0 };
+                r = avstmt_run( argv );
+            }
+        }
+        if ( r != 1 ) {
+            unlink( tmp );
+            *err = r < 0 ? "Can't read the picture: ImageMagick's convert is not installed (or ENGINE1999_CONVERT=none); use a .bmp file" : "Can't read the picture (convert failed)";
+            return false;
+        }
+        path = tmp;
+    }
+    uint8_t* data = 0; size_t len = 0;
+    bool ok = false;
+    f = fopen( path, "rb" );
+    if ( f != 0 ) {
+        fseek( f, 0, SEEK_END );
+        long n = ftell( f );
+        rewind( f );
+        if ( n > 0 && n < 256L * 1024L * 1024L && ( data = (uint8_t*) malloc( (size_t) n ) ) != 0 ) {
+            len = fread( data, 1, (size_t) n, f );
+            ok = len == (size_t) n;
+        }
+        fclose( f );
+    }
+    if ( tmp[0] != '\0' ) {
+        unlink( tmp );
+    }
+    if ( !ok ) {
+        free( data );
+        *err = "Can't read the file";
+        return false;
+    }
+    bmp_image_t img;
+    const char* berr = 0;
+    ok = bmp_decode( data, len, &img, &berr );
+    free( data );
+    if ( !ok ) {
+        snprintf( errbuf, sizeof(errbuf), "%s", berr ? berr : "Bad picture file" );
+        *err = errbuf;
+        return false;
+    }
+    free( img.idx );
+    *pix = img.argb;
+    *w = img.w;
+    *h = img.h;
+    return true;
+}
+
 bool avstmt_dump_write( const char* s, size_t slen, const char* defdrv, const void* data, size_t len, const char** err ) {
     static char errbuf[200];
     if ( slen == 0 || strlen( s ) != slen ) {
