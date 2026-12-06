@@ -13,11 +13,6 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-- **Capture: sound lost during a still picture** (2026-12-06, owner's movie of Deqq's House II, `residue/captures/movie-20261206-101914-1.mp4`: "an audio dropout on the title screen. When the game starts, the audio resumes"):
-  - Found: the title music stops 5 s after the still title screen began (27.06 s) and returns at 34.3 s, when the game starts; `av.log`: no copies for 10 s (picture unchanged), `ffcpu` 2 ms. The AV thread held the newest frame until the next one came, so ffmpeg got no picture, its muxer held the sound back, the sound pipe filled, the producer's pool ran empty and the lost blocks became silence.
-  - `av.c`: `av_video_flush()` (idle loop of the AV thread): when no frame came for 0.5 s it writes a copy of the held frame for the slots older than 0.3 s (at least fps / 4 of them); the held frame stays; a frame that arrives for slots already written is dropped as `sameslot`; the closing writes 0 slots if the frame was written to the end already. Docs: `docs/graphics-subsystem.md` (constant frame rate).
-  - Tests: `avtest1` `test_hold_flush` (a still picture: the held frame is handed to the feeder meanwhile) 158 -> 161 checks; `hosttest.sh` ok. Not checked on the owner's machine: a new recording with a long still screen.
-
 
 ## Log
 
@@ -2977,3 +2972,9 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
   - Cause of the rest: a fast program flips (new page on) and, after `FRAME` returns at the end of a screen frame that began before the flip, renders the next picture, which is put for the page that is hidden now, before the screen thread has moved the picture to the page that was switched on: both `lay3d_under` and `lay3d_place` then name the hidden page, and with the hidden page above the shown one the picture lay over the HUD (for the screen: one refresh, for the capture: a whole frame slot).
   - `sdlscreen.c`: `lay3d_prev` (the page the picture was put for before; set by `sdlscr_3d_put()`); when neither the wanted nor the settled place is on, `lay3d_settle()` (screen) and `sdlcap_read()` (capture) use `lay3d_prev` if that page is on.
   - Tests: `cap3dtest.sh` (ok), `flicktest.sh` (ok), `hosttest.sh` (ok), `make check`: all ok but `game1987test` once ("world: the poles stand on the raised ground", got 8, expected 9; it also failed in a rerun that timed out at 500 s, load average 3.7 from the desktop), then ok on the next run (the older build passed it too); nothing of the game or the console host changed, so I take it for a timing flake of the headless world test. The race is rare (put before the screen's next frame begins), so there is no test that forces it.
+
+### 7d1c6a2 — 2026-12-06 11:10:08 +0100 — "AV capture, another sync fix, created by Claude Code"
+6 files, +85/-4. (Owner after the new movie: "The audio is now complete in the video clip.")
+  - Found: the title music stops 5 s after the still title screen began (27.06 s) and returns at 34.3 s, when the game starts; `av.log`: no copies for 10 s (picture unchanged), `ffcpu` 2 ms. The AV thread held the newest frame until the next one came, so ffmpeg got no picture, its muxer held the sound back, the sound pipe filled, the producer's pool ran empty and the lost blocks became silence.
+  - `av.c`: `av_video_flush()` (idle loop of the AV thread): when no frame came for 0.5 s it writes a copy of the held frame for the slots older than 0.3 s (at least fps / 4 of them); the held frame stays; a frame that arrives for slots already written is dropped as `sameslot`; the closing writes 0 slots if the frame was written to the end already. Docs: `docs/graphics-subsystem.md` (constant frame rate).
+  - Tests: `avtest1` `test_hold_flush` (a still picture: the held frame is handed to the feeder meanwhile) 158 -> 161 checks; `hosttest.sh` ok. Not checked on the owner's machine: a new recording with a long still screen.
