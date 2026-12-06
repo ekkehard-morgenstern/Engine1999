@@ -68,6 +68,7 @@ static const char* const layer_titles[NLAYERS] = {
 static sdllayer_t lay3d;
 static int lay3d_under = -1;        // the layer the 3D picture was put for (program thread writes, screen thread reads)
 static int lay3d_place = -1;        // the layer it is drawn below (screen thread only, see lay3d_settle())
+static int lay3d_prev = -1;         // the layer the picture was put for before lay3d_under (atomic: the capture thread reads it, see sdlcap_read())
 static int lay3d_x0 = -1, lay3d_y0 = -1, lay3d_x1 = -1, lay3d_y1 = -1;     // the region of the last picture (program thread)
 
 static bool init_layers( SDL_Renderer* renderer ) {
@@ -95,6 +96,13 @@ static void lay3d_settle( void ) {
     int want = __atomic_load_n( &lay3d_under, __ATOMIC_ACQUIRE );
     if ( want < 0 || layers[want].vis || lay3d_place < 0 ) {
         __atomic_store_n( &lay3d_place, want, __ATOMIC_RELEASE );   // (the capture thread reads it)
+    } else if ( !layers[lay3d_place].vis ) {
+        // a fast program flipped and put the next picture (for the layer that is hidden now) before this frame began: the layer it flipped to gets the
+        // picture (it is the one that is on), the same rule as sdlcap_read()
+        int prev = __atomic_load_n( &lay3d_prev, __ATOMIC_ACQUIRE );
+        if ( prev >= 0 && layers[prev].vis ) {
+            __atomic_store_n( &lay3d_place, prev, __ATOMIC_RELEASE );
+        }
     }
 }
 
@@ -246,6 +254,14 @@ static void sdlcap_read( sdlcap_state_t* st ) {
     int want = __atomic_load_n( &lay3d_under, __ATOMIC_ACQUIRE );
     if ( want < 0 || ( want < NLAYERS && !st->off[want] ) || place < 0 ) {
         place = want;
+    } else if ( place < NLAYERS && st->off[place] ) {
+        // neither the layer the picture was put for last nor the one it is placed below is on: the program flipped and began the next frame (the picture
+        // is put for the layer that is hidden now) before the screen thread moved the picture to the layer that was switched on; it belongs to that one
+        // (the owner's movie of 2026-12-06, 06:18: 8 frames of 9590 still without the HUD inside the 3D region)
+        int prev = __atomic_load_n( &lay3d_prev, __ATOMIC_ACQUIRE );
+        if ( prev >= 0 && prev < NLAYERS && !st->off[prev] ) {
+            place = prev;
+        }
     }
     st->place = place;
 }
@@ -2233,6 +2249,10 @@ void sdlscr_3d_put( int x, int y, const uint32_t* src, int bw, int bh, int scale
         sdllay_set_modified( &layers[t] );
     }
     sdllay_enable( &lay3d );
+    int was = __atomic_load_n( &lay3d_under, __ATOMIC_RELAXED );
+    if ( was >= 0 && was != t ) {
+        __atomic_store_n( &lay3d_prev, was, __ATOMIC_RELEASE );
+    }
     __atomic_store_n( &lay3d_under, t, __ATOMIC_RELEASE );
     sdllay_set_modified( &lay3d );
     __atomic_add_fetch( &sdlscr_3dseq, 1U, __ATOMIC_ACQ_REL );
