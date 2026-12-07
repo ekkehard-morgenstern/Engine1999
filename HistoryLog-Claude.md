@@ -13,8 +13,7 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-### Bookkeeping: commit IDs in SESSION.md (2026-12-07)
-- `HistoryLog-Claude.md`: entry for `05fa19a`. `SESSION.md`: "uncommitted" replaced by commit IDs in five entries: dynamic arrays (`e466b95` / `45b16be`), items 110 / 115 (`e2803b7`), the roof shield (`b8af576` .. `e9ac9ac`), foot on the ground (`d3f4161`), dynamo lights (`96437f4`), matched with `git log -S`. No code changes.
+(none)
 
 ## Log
 
@@ -3099,3 +3098,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### 05fa19a — 2026-12-07 01:00:18 +0100 — "Claude history and session files update"
 2 files changed, +5/-1.
 - Bookkeeping only: `HistoryLog-Claude.md` (entry for `3558604`) and `SESSION.md` (the associative-array entry and the repo-state line: merged into `main`, tag `v0.7.63`). No code changes.
+
+### 09edec6 — 2026-12-07 01:03:12 +0100 — "Claude history and session files update"
+2 files changed, +11/-6.
+- `HistoryLog-Claude.md`: entry for `05fa19a`. `SESSION.md`: "uncommitted" replaced by commit IDs in five entries: dynamic arrays (`e466b95` / `45b16be`), items 110 / 115 (`e2803b7`), the roof shield (`b8af576` .. `e9ac9ac`), foot on the ground (`d3f4161`), dynamo lights (`96437f4`), matched with `git log -S`. No code changes.
