@@ -328,6 +328,10 @@ typedef struct _vm_t {
     bool            (*build)( struct _vm_t*, void*, const char* name, int kind );
     bool            (*merge)( struct _vm_t*, void*, const char* name, bool append );
     bool            (*renumber)( struct _vm_t*, void*, const char* firstlabel, int32_t firstline, const char* lastlabel, int32_t lastline, int32_t step );
+    // EVAL: compiles the expression in text (len bytes, no zero byte; a string expression if wantstr, else a number expression) to the end of the code segment
+    // (cgen_from_expression(), ending in a NOP) with the variables and functions of the running program. false with a message in err (size errsz) if it does not compile.
+    bool            (*eval)( struct _vm_t*, void*, const char* text, size_t len, bool wantstr, char* err, size_t errsz );
+    int             evaldepth;      // (internal) the EVAL runs that are nested in each other
     vm_chanstate_t  chanstate[SND_NCHAN];     // what the VM has set on each sound channel (WAVE, ENVELOPE, VIBRATO, TREMOLO, W X ~ ^ of PLAY): SFX gives it back
     bool            sfx_defined[SND_MAXSFX];
     uint64_t        instdefined;    // bit n: instrument n was defined by the program (RUN / NEW put the factory one back: bit cleared)

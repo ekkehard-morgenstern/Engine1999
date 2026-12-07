@@ -139,6 +139,8 @@ void init_vm( vm_t* vm, codegen_t* cgen, varmem_t* vmem ) {
     vm->iofail = 0;
     vm->inerr = 0;
     vm->merge    = 0;
+    vm->eval     = 0;
+    vm->evaldepth = 0;
     memset( vm->timers, 0, sizeof(vm->timers) );
     vm->numtimers = 0;
     vm->irqdepth = 0;
@@ -3075,9 +3077,97 @@ static bool vm_filx( vm_t* vm, uint16_t param ) {
     return ok || vm_error( vm, err != 0 ? err : "Device I/O error" );
 }
 
+// EVAL ( e$ -- n | s ): STRX op 9; kind 0 = number, 1 = integer, 2 = string. The host compiles the text to the end of the code segment (the expression's code is
+// followed by a NOP); it runs here, nested, up to that NOP, and the code and data segments are rolled back to what they were. An error in the text or in
+// the running expression is an error of the EVAL instruction (it can be caught with ON ERROR). A program that ends inside a function the expression calls
+// (END, a LOAD / RUN request) ends the run.
+#define VM_EVAL_MAXDEPTH    16
+
+static bool vm_step( vm_t* vm );
+
+static bool vm_eval( vm_t* vm, int kind ) {
+    char* text = 0;
+    if ( !vm_dpop_str( vm, &text ) ) {
+        return false;
+    }
+    if ( vm->eval == 0 ) {
+        free( text );
+        return vm_error( vm, "EVAL is not available" );
+    }
+    if ( vm->evaldepth >= VM_EVAL_MAXDEPTH ) {
+        free( text );
+        return vm_error( vm, "EVAL nested too deeply" );
+    }
+    codegen_t* cgen = vm->cgen;
+    const uint32_t base = cgen->codesize, dbase = cgen->datasize;
+    const size_t dsp0 = vm->dsp;
+    char err[160];
+    err[0] = '\0';
+    bool ok = vm->eval( vm, vm->userdata, text, strlen( text ), kind == 2, err, sizeof(err) );
+    free( text );
+    if ( !ok || cgen->codesize <= base + 1U ) {
+        cgen_rollback( cgen, base, dbase );
+        return vm_error( vm, err[0] != '\0' ? err : "Syntax error" );
+    }
+    const uint32_t resume = vm->pc, steppc = vm->steppc;
+    const uint32_t evalend = cgen->codesize - 1U;           // the NOP
+    uint64_t steps = 0;
+    ++vm->evaldepth;
+    vm->pc = base;
+    ok = true;
+    while ( vm->pc < evalend ) {
+        if ( vm->interrupt && ++steps % VM_INTERRUPT_STEPS == 0 && vm_interrupted( vm ) ) {
+            vm_error( vm, "Break" );
+            ok = false;
+            break;
+        }
+        bool stepok = vm_step( vm );
+        if ( stepok && vm->iofail != 0 ) {
+            const char* msg = vm->iofail;
+            vm->iofail = 0;
+            stepok = vm_error( vm, msg );
+        }
+        if ( !stepok || vm->errcaught ) {
+            ok = false;
+            break;
+        }
+    }
+    --vm->evaldepth;
+    const bool finished = ok && vm->pc == evalend;
+    if ( ok && !finished ) {
+        // the run ended inside the expression (END or a request in a function it called): it ends the run of the program, too
+        cgen_rollback( cgen, base, dbase );
+        vm->pc = cgen->codesize;
+        return true;
+    }
+    cgen_rollback( cgen, base, dbase );
+    vm->steppc = steppc;                // (an error is the error of the EVAL instruction: RESUME goes back to its statement)
+    if ( !ok ) {
+        if ( vm->errcaught ) {
+            vm->errpc = steppc;
+        }
+        return false;
+    }
+    vm->pc = resume;
+    if ( vm->dsp != dsp0 + 1U || vm->dstack[ dsp0 ].isstr != ( kind == 2 ) ) {
+        return vm_error( vm, "Internal error (EVAL)" );
+    }
+    if ( kind == 1 ) {
+        double r = round( vm->dstack[ dsp0 ].num ) + 0.0;
+        if ( !( r >= -2147483648.0 && r <= 2147483647.0 ) ) {
+            return vm_error( vm, "Overflow" );
+        }
+        vm->dstack[ dsp0 ].num = r;
+    }
+    return true;
+}
+
 // STRX ( ... ): UPPER$ LOWER$ TRIM$ LTRIM$ RTRIM$ REPLACE$ SEGMENT$ SEGMENTS; param = op * 16 + the number of arguments (instset.h)
 static bool vm_strx( vm_t* vm, uint16_t param ) {
     int op = param >> 4, nargs = param & 15;
+    if ( op == 9 ) {
+        return vm_eval( vm, nargs );
+    }
     char* a[3] = { 0, 0, 0 };
     size_t al[3] = { 0, 0, 0 };
     double num = 0.0, cnt = 0.0;

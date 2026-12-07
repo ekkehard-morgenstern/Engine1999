@@ -228,6 +228,81 @@ static bool repl_vm_libraries( struct _vm_t* vm, void* usrdata, const char* name
 static bool repl_vm_build( struct _vm_t* vm, void* usrdata, const char* name, int kind );
 static const char* repl_vm_tool( struct _vm_t* vm, void* usrdata, const char* name, const char* arg );
 
+// -- EVAL ----------------------------------------------------------------------------
+
+// what the compiler's callbacks of one EVAL compile need: the place for the message and the jump back
+typedef struct _repl_evalctx_t {
+    char*   err;
+    size_t  errsz;
+    jmp_buf jmp;
+} repl_evalctx_t;
+
+// the compiler's message "? text\n" becomes the text of the run time error
+static void repl_eval_report( struct _compiler_t* comp, void* usrdata, const char* text ) {
+    repl_evalctx_t* ctx = (repl_evalctx_t*) usrdata;
+    if ( text[0] == '?' && text[1] == ' ' ) {
+        text += 2;
+    }
+    snprintf( ctx->err, ctx->errsz, "%s", text );
+    size_t n = strlen( ctx->err );
+    while ( n > 0 && ( ctx->err[ n - 1U ] == '\n' || ctx->err[ n - 1U ] == '\r' ) ) {
+        ctx->err[ --n ] = '\0';
+    }
+}
+
+static void repl_eval_halt( struct _compiler_t* comp, void* usrdata ) ATTR_NORETURN;
+
+static void repl_eval_halt( struct _compiler_t* comp, void* usrdata ) {
+    longjmp( ((repl_evalctx_t*) usrdata)->jmp, 1 );
+}
+
+// EVAL: compiles the expression text to the end of the code segment of rt, in the context of the program that is running (variables, functions);
+// the code ends in a NOP. false with the compiler's message in err if the text is no expression. (The tests use it as their vm_t.eval, too.)
+bool repl_eval_compile( runtime_t* rt, const char* text, size_t len, bool wantstr, char* err, size_t errsz ) {
+    repl_evalctx_t ctx;
+    ctx.err = err;
+    ctx.errsz = errsz;
+    char* copy = (char*) malloc( len + 3U );
+    buf_t* tokbuf = create_buffer();
+    if ( copy == 0 || tokbuf == 0 ) {
+        free( copy );
+        delete_buffer( tokbuf );
+        snprintf( err, errsz, "Out of memory" );
+        return false;
+    }
+    // "0 " in front: a text that starts with a digit is not taken for a line number then
+    memcpy( copy, "0 ", 2U );
+    memcpy( copy + 2, text, len );
+    copy[ len + 2U ] = '\0';
+    preprocess_buffer( copy );
+    compiler_t comp;
+    init_compiler( &comp, rt, 0, false );
+    comp.userdata = &ctx;
+    comp.halt     = repl_eval_halt;
+    comp.report   = repl_eval_report;
+    comp.iter.hdr.lineno = LINENO_NONE;
+    volatile bool ok = false;
+    if ( setjmp( ctx.jmp ) == 0 ) {
+        linehdr_t hdr;
+        if ( !tokenize_line( copy, tokbuf, &hdr ) || hdr.length <= LINEHDR_SIZE ) {
+            snprintf( err, errsz, "Syntax error" );
+        } else {
+            comp_set_tokens( &comp, (const uint8_t*) tokbuf->buffer + LINEHDR_SIZE, hdr.length - LINEHDR_SIZE );
+            run_compiler_expr( &comp, wantstr );
+            codegen_t* cgen = &rt->codegen;
+            ok = cgen_from_expression( cgen, &comp ) && ( cgen_gen_nop( cgen ) || cgen_out_of_code_memory( &comp ) );
+        }
+    }
+    cleanup_compiler( &comp );
+    free( copy );
+    delete_buffer( tokbuf );
+    return ok;
+}
+
+static bool repl_vm_eval( struct _vm_t* vm, void* usrdata, const char* text, size_t len, bool wantstr, char* err, size_t errsz ) {
+    return repl_eval_compile( &((repl_t*) usrdata)->rt, text, len, wantstr, err, errsz );
+}
+
 // hands the host callbacks to the VM
 static void repl_setup_vm( repl_t* repl ) {
     vm_t* vm = &repl->vm;
@@ -250,6 +325,7 @@ static void repl_setup_vm( repl_t* repl ) {
     vm->deletelines = repl_vm_delete;
     vm->renumber  = repl_vm_renumber;
     vm->merge     = repl_vm_merge;
+    vm->eval      = repl_vm_eval;
     vm->files     = repl_vm_files;
     vm->libraries = repl_vm_libraries;
     vm->argc      = repl->argc;

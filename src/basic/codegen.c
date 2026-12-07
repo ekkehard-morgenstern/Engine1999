@@ -1852,6 +1852,7 @@ UNEXP:      return cgen_unexpected_node( comp );
             case XF_ATAN2:  ok = cgen_gen_mth2( cgen, 3 ); break;
             case XF_ROUND:  ok = cgen_gen_mth2( cgen, 4 ); break;
             case XF_READFILE:  ok = cgen_gen_filx( cgen, 0 ); break;
+            case XF_EVAL:      ok = cgen_gen_strx( cgen, (uint16_t)( 9 * 16 + node->data[2] ) ); break;
             case XF_UNESCAPE:  ok = cgen_gen_strx( cgen, 8 * 16 + 1 ); break;
             case XF_UPPER: case XF_LOWER: case XF_TRIM: case XF_LTRIM: case XF_RTRIM: case XF_REPLACE: case XF_SEGMENT: case XF_SEGMENTS:
                 ok = cgen_gen_strx( cgen, (uint16_t)( ( node->data[1] - XF_UPPER ) * 16 + node->data[2] ) ); break;
@@ -3680,4 +3681,20 @@ bool cgen_from_program( codegen_t* cgen, compiler_t* comp ) {
         cgen->forserial = cgen->progserial;
     }
     return ok && cgen_finish_control( cgen, comp );
+}
+
+// EVAL: code for the expression tree that run_compiler_expr() made (comp->syntree): it leaves the value on the data stack and ends there (the
+// caller runs it up to the end of the code segment and rolls it back). No control structures, no line table: nothing of the program is touched.
+bool cgen_from_expression( codegen_t* cgen, compiler_t* comp ) {
+    node_t* root = comp->syntree;
+    if ( root == NODE_NONE ) {
+        return cgen_bad_node( comp );
+    }
+    if ( root->type == NT_STREXPR ) {
+        return cgen_from_strexpr( cgen, comp, root );
+    }
+    if ( root->type == NT_NUMEXPR ) {
+        return cgen_from_numexpr( cgen, comp, root );
+    }
+    return cgen_unexpected_node( comp );
 }

@@ -195,6 +195,9 @@ xfunc-call := ( MIN | MAX | ATAN2 ) "(" num-expr "," num-expr ")" |
               SEGMENTS "(" str-expr "," str-expr ")" |
     (* UNESCAPE$(s$): \n \t \r \a \b \f \v \e \0 \\ \" \' \xHH in s$ become the characters (roadmap item 114); SHELLSTATUS is the exit status of the last shell command *)
               UNESCAPE "$" "(" str-expr ")" | SHELLSTATUS |
+    (* EVAL(e$) is the value of the expression in the string e$ (compiled and run at run time with the variables and functions of the program: roadmap item 118), EVAL%(e$) the same *)
+    (* rounded to an integer, EVAL$(e$) the value of a string expression; an error in the text is a run time error of EVAL (it can be caught with ON ERROR). *)
+              EVAL [ INTEGER | "$" ] "(" str-expr ")" |
               READFILE "$" "(" str-expr ")" |
               ( UBOUND | LBOUND ) "(" empty-array-ref [ "," num-expr ] ")" |
               ROUND "(" num-expr [ "," num-expr ] ")" |

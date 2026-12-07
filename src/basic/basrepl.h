@@ -41,8 +41,9 @@
 
 #ifndef VM_H
 #include "vm.h"
-#include "baslib.h"
 #endif
+
+#include "baslib.h"
 
 /*
 The read-eval-print loop of the system, without any host dependencies (no SDL, no terminal).
@@ -164,6 +165,7 @@ bool repl_enter( repl_t* repl, const char* text );  // one line of input; false 
 bool repl_run( repl_t* repl );              // RUN (from the beginning)
 void repl_new( repl_t* repl );              // NEW
 void repl_list( repl_t* repl, uint32_t first, uint32_t last );  // LIST (LINENO_NONE = unbounded)
+bool repl_eval_compile( runtime_t* rt, const char* text, size_t len, bool wantstr, char* err, size_t errsz );   // EVAL: compiles an expression to the end of rt's code segment (ends in a NOP); the VM's vm_t.eval
 bool repl_compile( repl_t* repl );          // compiles the stored program without running it (variables are cleared); for the monitor
 bool repl_vm_start( repl_t* repl, uint32_t addr );    // monitor: suspend the VM at addr (code segment as it is, empty stacks, variables kept)
 bool repl_vm_resume( repl_t* repl, bool step, const uint32_t* breakpoints, size_t numbreakpoints );   // continue / single-step it; see repl_vm_resume()

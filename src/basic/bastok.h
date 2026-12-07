@@ -510,6 +510,7 @@ bool read_brclit( rbuf_t* rbuf, char** ptarget );
 #define XF_LBOUND       UINT8_C(64)         // LBOUND(a() [, d]): the lowest subscript of dimension d (OPTION BASE)
 #define XF_REDIM        UINT8_C(65)         // REDIM a(n [, ...]): resizes an array
 #define XF_OPTION       UINT8_C(66)         // OPTION BASE n / OPTION BASE a(), n: the lowest subscript of the arrays declared from now on / of one array
+#define XF_EVAL         UINT8_C(67)         // EVAL(e$) / EVAL%(e$) / EVAL$(e$): the value of the expression in the string, compiled and run at run time (roadmap item 118)
 #define XF_SHELLSTATUS  UINT8_C(63)         // SHELLSTATUS: the exit status of the last shell command (backtick literal, closed OPEN "sh:..."), -1 before the first
 #define XF_ASSERT       UINT8_C(45)         // ASSERT expr [, message$]: a test condition (assertlog.h; roadmap item 104)
 #define XF_VIDEO        UINT8_C(44)         // VIDEO: in BEGIN / END VIDEO CAPTURE, and VIDEO FORMAT a$

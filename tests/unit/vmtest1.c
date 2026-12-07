@@ -29,6 +29,7 @@
 
 #include "basic.h"
 #include "vm.h"
+#include "basrepl.h"
 #include "joy.h"
 #include "keystate.h"
 #include "gfxops.h"
@@ -688,6 +689,27 @@ static const testcase_t cases[] = {
     { "rex: a bad flag", "PRINT REMATCH(\"a\",\"a\",1,\"z\")", "? Illegal argument (regular expression flags: i n b g)\n" },
     { "rex: a zero byte in the pattern", "PRINT REMATCH(\"a\",\"a\"+CHR$(0))", "? Illegal argument (a zero byte in a regular expression)\n" },
     { "rex: the result is cut at 65535 bytes", "A$=STRING$(40000,\"a\"):PRINT LEN(REREPLACE$(A$,\"a\",\"b\",\"g\"));REREPLACE$(A$,\"a\",\"bb\",\"g\")", "40000? String too long\n" },
+    { "eval: a number expression with a variable", "A=5:PRINT EVAL(\"A*2+1\")", "11\n" },
+    { "eval: the text may start with a digit and have blanks", "PRINT EVAL(\"  1 + 2 \");EVAL(\"7\")", "37\n" },
+    { "eval: the integer form rounds, halves away from zero", "PRINT EVAL%(\"7/2\");EVAL%(\"-7/2\");EVAL%(\"2.4\")", "4-42\n" },
+    { "eval: the integer form overflows beyond 32 bits", "10 ON ERROR GOTO 100\n20 PRINT EVAL%(\"1E10\")\n100 PRINT ERR$", "Overflow\n" },
+    { "eval: the string form", "B$=\"xy\":PRINT EVAL$(\"B$+B$+CHR$(122)\")", "xyxyz\n" },
+    { "eval: a string literal in the text", "Q$=CHR$(34):PRINT EVAL$(Q$+\"abc\"+Q$+\"+\"+Q$+\"def\"+Q$)", "abcdef\n" },
+    { "eval: lower case words are fine, string literals keep their case", "Q$=CHR$(34):PRINT EVAL$(\"left$(\"+Q$+\"AbC\"+Q$+\",2)\")", "Ab\n" },
+    { "eval: arrays, functions and DEF FN of the program", "DIM Q(3):Q(2)=9:DEF FN F(X)=X*X\nPRINT EVAL(\"Q(2)+FN F(3)\")", "18\n" },
+    { "eval: nested", "Q$=CHR$(34):PRINT EVAL(\"EVAL(\"+Q$+\"1+1\"+Q$+\")*3\")", "6\n" },
+    { "eval: a variable is made by the text", "PRINT EVAL(\"NEWV+1\");NEWV", "10\n" },
+    { "eval: an expression that is not one", "10 ON ERROR GOTO 100\n20 PRINT EVAL(\"1+\")\n100 PRINT ERR$", "Add expression expected\n" },
+    { "eval: text after the expression", "10 ON ERROR GOTO 100\n20 PRINT EVAL(\"3 4\")\n100 PRINT ERR$", "Syntax error\n" },
+    { "eval: an empty text", "10 ON ERROR GOTO 100\n20 PRINT EVAL(\"\")\n100 PRINT ERR$", "Numeric expression expected\n" },
+    { "eval: a string where a number is wanted and the other way", "10 ON ERROR GOSUB 100\n20 PRINT EVAL(\"A$\")\n30 PRINT EVAL$(\"1\")\n40 END\n100 PRINT ERR$:RETURN", "Numeric expression expected\nString expression expected\n" },
+    { "eval: a zero byte in the text", "10 ON ERROR GOTO 100\n20 PRINT EVAL(\"1\"+CHR$(0)+\"+1\")\n100 PRINT ERR$", "Illegal argument (zero byte in string)\n" },
+    { "eval: a run time error in the text can be caught, RESUME NEXT goes on", "10 ON ERROR GOTO 100\n20 PRINT EVAL(\"1/0\")\n30 PRINT \"after\"\n40 END\n100 PRINT ERR$;ERL:RESUME NEXT", "Division by zero20\nafter\n" },
+    { "eval: an uncaught error names the line", "10 PRINT 1\n20 PRINT EVAL(\"1/0\")", "1\n? Division by zero in line 20\n" },
+    { "eval: no recursion without end", "10 ON ERROR GOTO 100\n20 E$=\"EVAL(E$)\"\n30 PRINT EVAL(E$)\n100 PRINT ERR$", "EVAL nested too deeply\n" },
+    { "eval: in a loop the code is rolled back (nothing piles up)", "FOR I=1 TO 3000:S=S+EVAL(\"I*2\"):NEXT:PRINT S", "9003000\n" },
+    { "eval: parameters of a PROC are seen", "5 GOTO 40\n10 PROC P(A,B$)\n20 PRINT EVAL(\"A*10\");EVAL$(\"B$+B$\")\n30 END PROC\n40 CALL P(4,\"ab\")", "40abab\n" },
+    { "eval: END inside a function the text calls ends the program", "10 X=EVAL(\"FN H(1)\")\n20 PRINT \"no\"\n30 END\n100 FUNC H(N)\n110 PRINT \"in\"\n120 END\n130 END FUNC", "in\n" },
     { "strx: UPPER$ and LOWER$ of ASCII", "PRINT UPPER$(\"abc xyz 09\");LOWER$(\"ABC XYZ 09\")", "ABC XYZ 09abc xyz 09\n" },
     { "strx: Latin-9 letters (a-umlaut, y-diaeresis, sharp s, multiplication sign)", "A$=CHR$(228)+CHR$(255)+CHR$(223)+CHR$(247)+CHR$(168):U$=UPPER$(A$):PRINT ASC(MID$(U$,1));ASC(MID$(U$,2));ASC(MID$(U$,3));ASC(MID$(U$,4));ASC(MID$(U$,5));ASC(MID$(LOWER$(U$),1));ASC(MID$(LOWER$(U$),2))", "196190223247166228255\n" },
     { "strx: TRIM$, LTRIM$, RTRIM$", "PRINT \"[\";TRIM$(\"  a b \"+CHR$(9)+CHR$(10));\"][\";LTRIM$(\"  a \");\"][\";RTRIM$(\"  a \");\"][\";TRIM$(\"   \");\"]\"", "[a b][a ][  a][]\n" },
@@ -2243,6 +2265,10 @@ static void comp_halt( struct _compiler_t* comp, void* usrdata ) {
     longjmp( jmp_fail, 1 );
 }
 
+static bool vm_eval_cb( struct _vm_t* vm, void* usrdata, const char* text, size_t len, bool wantstr, char* err, size_t errsz ) {
+    return repl_eval_compile( &rt, text, len, wantstr, err, errsz );
+}
+
 // compiles the tokens set up in comp, generates the code and runs it; returns false if anything failed
 static bool compile_and_run( void ) {
     bool ok = false;
@@ -2272,6 +2298,7 @@ static bool compile_and_run( void ) {
     vm.merge    = vm_merge;
     vm.files    = vm_files;
     vm.build    = vm_build;
+    vm.eval     = vm_eval_cb;
     vm.argc     = 3;
     vm.argv     = test_argv;
     vm.sound    = &test_sound;
@@ -2460,6 +2487,28 @@ static bool run_dynamic_cases( buf_t* tokbuf, size_t* pnum, size_t* pfailed ) {
             printf( "FAIL  %s\n", dyn[i]->name );
             show( "expected", dyn[i]->expected );
             show( "got     ", outbuf );
+            ++*pfailed;
+        }
+    }
+    // EVAL: the code and data segments end up the same size after 1 and after 2000 evaluations: the code of each text is rolled back
+    {
+        uint32_t csize[2], dsize[2];
+        bool passed = true;
+        for ( int k=0; k < 2; ++k ) {
+            testcase_t tce = { "eval rollback", k == 0 ? "10 FOR I=1 TO 1:S=S+EVAL(\"I*2+1234567.5\")+LEN(EVAL$(\"STR$(7654321.25)+CHR$(65)\")):NEXT:PRINT S" :
+                                                         "10 FOR I=1 TO 2000:S=S+EVAL(\"I*2+1234567.5\")+LEN(EVAL$(\"STR$(7654321.25)+CHR$(65)\")):NEXT:PRINT S",
+                               k == 0 ? "1234580.5\n" : "2473159000\n", 0 };
+            if ( !run_case( &tce, tokbuf ) ) {
+                passed = false;
+                show( "got", outbuf );
+            }
+            csize[k] = rt.codegen.codesize;
+            dsize[k] = rt.codegen.datasize;
+        }
+        passed = passed && csize[0] == csize[1] && dsize[0] == dsize[1];
+        ++*pnum;
+        printf( "%s  eval: code and data are rolled back (%u / %u bytes)\n", passed ? "PASS" : "FAIL", (unsigned) csize[1], (unsigned) dsize[1] );
+        if ( !passed ) {
             ++*pfailed;
         }
     }

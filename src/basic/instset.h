@@ -626,6 +626,12 @@ The 4096 extended instructions are as follows:
                             when count > 0) replaced by new, an empty old is "Illegal argument", a result above 65535 bytes "String too long"; 6 SEGMENT$(s, n, sep) ( s n sep -- s ): the n-th (from 1) piece of s
                             between the separator sep (a string, not empty), "" beyond the last; 7 SEGMENTS(s, sep) ( s sep -- n ): the number of pieces, separators + 1;
                             8 UNESCAPE$(s) ( s -- s ): \n \r \t \a \b \f \v \e \0 \\ \" \' and \xHH (two hex digits) become the characters, any other escape is "Illegal argument".
+                            Op 9 EVAL (roadmap item 118; the parameter is 9 * 16 + the kind: 0 EVAL(e$) ( s -- n ), 1 EVAL%(e$) ( s -- n ) rounded to an integer within 32 bits (halves away from zero,
+                            "Overflow"), 2 EVAL$(e$) ( s -- s )): the string (no zero byte) is compiled by the host (vm_t.eval) to the end of the code segment, as one number / string expression of the
+                            running program (its variables, arrays, DEF FN and FUNC; names are global, a library's prefix is not added), followed by a NOP, and run nested up to that NOP; then the code and
+                            data segments are cut back to what they were. A text that is no expression is an error of the EVAL instruction with the compiler's message ("Add expression expected" ...), a
+                            run time error in the expression is one of the EVAL, too (ON ERROR catches it, RESUME goes back to the statement of the EVAL); "EVAL nested too deeply" at 16 levels,
+                            "EVAL is not available" without a host callback. END / a request in a function the text calls ends the run.
     0001 10010001       REX - regular expressions ( args -- n | s ) C=0 P=1
                             Roadmap item 115 (rex.[ch], POSIX regcomp / regexec). The parameter is op * 16 + the number of arguments. Op 0: REMATCH(s, re [, start [, flags]]) ( s re [start [flags]] -- n ):
                             the position (1 = first byte) of the first match at or after start (1 by default), 0 if none; the groups are kept. Op 1: REGROUP$(n) ( n -- s ): group n (0 .. 9) of the last

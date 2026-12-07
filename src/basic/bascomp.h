@@ -291,5 +291,6 @@ bool comp_nextline( compiler_t* comp );
 bool comp_fetchtok( compiler_t* comp );
 bool begin_comp( compiler_t* comp );
 void run_compiler( compiler_t* comp );
+void run_compiler_expr( compiler_t* comp, bool wantstr );   // EVAL: one number / string expression to a syntax tree (root NT_NUMEXPR / NT_STREXPR); errors end in comp_error()
 
 #endif

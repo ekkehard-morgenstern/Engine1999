@@ -2015,6 +2015,44 @@ static bool comp_eat_xfunccall( compiler_t* comp, node_t** pnode, bool wantstr )
          xid == XF_ASSERT || xid == XF_SORT || xid == XF_REDIM || xid == XF_OPTION || xid == XF_WRITEFILE || xid == XF_SHELLSTATUS || xid == XF_REGROUPS || xid == XF_BEGIN || xid == XF_CAPTURE || xid == XF_AUDIO || xid == XF_VIDEO ) {
         return false;                       // statements (AT inside a PRINT list), not functions
     }
+    if ( xid == XF_EVAL ) {
+        // EVAL ( str-expr ) | EVAL TOK_INTEGER ( str-expr ) | EVAL TOK_STRING ( str-expr )      the number, the integer, the string value of the expression in the string
+        // NT_SYSNUMFUNCARGCALL / NT_SYSSTRFUNCARGCALL with the data TOK_XFUNC, XF_EVAL and the kind (0 number, 1 integer, 2 string)
+        comp_push_context( comp );
+        if ( !comp_fetchtok( comp ) ) {
+            comp_pop_context( comp );
+            return false;
+        }
+        uint8_t kind = comp->currtok == TOK_STRING ? UINT8_C(2) : comp->currtok == TOK_INTEGER ? UINT8_C(1) : UINT8_C(0);
+        if ( ( kind == UINT8_C(2) ) != wantstr ) {
+            comp_pop_context( comp );
+            return false;
+        }
+        comp_commit_context( comp );
+        if ( kind != UINT8_C(0) && !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Opening parenthesis '(' expected" );
+            return false;
+        }
+        if ( comp->currtok != TOK_LPAREN || !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Opening parenthesis '(' expected" );
+            return false;
+        }
+        node_t* earg = NODE_NONE;
+        if ( !comp_eat_strexpr( comp, &earg ) || earg == NODE_NONE ) {
+            comp_error( comp, "String expression expected" );
+            return false;
+        }
+        if ( comp->currtok != TOK_RPAREN || !comp_fetchtok( comp ) ) {
+            comp_error( comp, "Closing parenthesis ')' expected" );
+            return false;
+        }
+        uint8_t edata[3] = { TOK_XFUNC, xid, kind };
+        if ( !comp_create_node( comp, pnode, kind == UINT8_C(2) ? NT_SYSSTRFUNCARGCALL : NT_SYSNUMFUNCARGCALL, UINT8_C(1), UINT16_C(3), edata, earg ) || *pnode == NODE_NONE ) {
+            out_of_memory( comp );
+            return false;
+        }
+        return true;
+    }
     if ( xid == XF_JOY ) {
         // JOY( ... ) is the number function, JOY$( ... ) the string function (the pad's name): look at what follows the word
         comp_push_context( comp );
@@ -7121,4 +7159,24 @@ void run_compiler( compiler_t* comp ) {
         comp_error( comp, "Internal error (not at end of text)" );
         return;
     }
+}
+
+// EVAL: compiles the tokens of ONE expression (a number expression, or a string expression when wantstr) to a syntax tree whose root is the
+// NT_NUMEXPR / NT_STREXPR node. Errors end in comp_error() like those of run_compiler().
+void run_compiler_expr( compiler_t* comp, bool wantstr ) {
+    if ( !begin_comp( comp ) || comp->currtok == TOK_EOL ) {
+        comp_error( comp, wantstr ? "String expression expected" : "Numeric expression expected" );
+        return;
+    }
+    node_t* expr = NODE_NONE;
+    bool ok = wantstr ? comp_eat_strexpr( comp, &expr ) : comp_eat_numexpr( comp, &expr );
+    if ( !ok || expr == NODE_NONE ) {
+        comp_error( comp, wantstr ? "String expression expected" : "Numeric expression expected" );
+        return;
+    }
+    if ( comp->currtok != TOK_EOL ) {
+        comp_error( comp, "Syntax error" );
+        return;
+    }
+    comp->syntree = expr;
 }

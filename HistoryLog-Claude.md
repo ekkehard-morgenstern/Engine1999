@@ -13,11 +13,9 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-### Roadmap: EVAL, EVAL%, EVAL$ (2026-12-07)
-- Owner asked whether `EVAL(expr$)`, `EVAL%(expr$)` and `EVAL$(expr$)` are on the roadmap; they were not. Added item 118 (*decision*, Medium-Low) to `docs/roadmap/language.md` and the table of `docs/roadmap.md`, with design notes (run-time compile in the program's context, trappable errors, `BUILD` runtime needs the compiler, policy check, grammar / man pages). Docs only, no tests.
-
-### Roadmap: optional Python-to-BASIC items (2026-12-07)
-- Owner's request after a review of the project's Python scripts (`tools/palette1987.py`, `tools/indoorpics.py`, the `python3 -c` JSON check in `tests/scripts/scripttest.sh`). Added items 116 (the JSON check in BASIC) and 117 (`indoorpics.py` in BASIC), both *Optional (Low)*, to `docs/roadmap/projects.md` and the table of `docs/roadmap.md`; `palette1987.py` is noted as staying Python (needs an expression evaluator, sets, `ASSOC` key enumeration). Docs only, no tests.
+### Item 118: `EVAL`, `EVAL%`, `EVAL$` (2026-12-07)
+- Owner: "Implement item 118 now". The value of an expression held in a string, compiled and run at run time in the context of the running program. One new reserved word, `XF_EVAL` 67 (`bastok.[ch]`; the sigil picks the form: `EVAL(` number, `EVAL%(` integer, `EVAL$(` string; `comp_eat_xfunccall()` in `bascomp.c`, node data `TOK_XFUNC, XF_EVAL, kind`); new compiler entry `run_compiler_expr()` (one number / string expression to a tree, errors through `comp_error()`), new `cgen_from_expression()` (`codegen.c`); code generation as `STRX` op 9 (`9 * 16 + kind`, `instset.h` + `docs/vm-instructions.md` regenerated). VM: `vm_eval()` (`vm.c`) pops the text, calls the new host callback `vm_t.eval`, runs the code nested up to its closing `NOP` (interrupt polled, I/O failures reported, errors keep `errpc` of the `EVAL` instruction so `ON ERROR` / `RESUME` work), cuts code and data back with `cgen_rollback()`, converts for `EVAL%` (like `CINT`); depth limit 16 ("EVAL nested too deeply"); an `END` / request inside a called function ends the run. Host: `repl_eval_compile( runtime_t*, ... )` in `basrepl.c` (tokenizes `"0 " + text` so a leading digit is no line number, own `compiler_t` with its own jump buffer and the compiler's message as the error text), wired as `vm->eval` in `repl_setup_vm()`; `vmtest1` uses the same function. `basrepl.h`: `baslib.h` is included outside the `VM_H` guard (the header was not self-contained). Docs: `data/bascomp.ebnf` + `make grammar`, `man/engine1999-basic.7` (function lists, `scripts/mancheck.sh --update`), `docs/basic-language.md` "`EVAL`, `EVAL%`, `EVAL$`", `instset.h`; roadmap item 118 moved to `docs/roadmap/done.md`.
+- Tests: `vmtest1` 1718 -> 1740 (21 cases + a check that code and data sizes are equal after 1 and 2000 evaluations), `contest1` +3, valgrind clean on a stress program (100000 evaluations, errors, nesting), `BUILD` executable with `EVAL` run by hand, `make check`, `make man-check grammar-check vmref-check`. Checked by hand: `Break` stops a long expression, `END` inside a called `FUNC`, `PROC` parameters, `ON ERROR` + `RESUME NEXT`.
 
 ## Log
 
@@ -3106,3 +3104,15 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 ### 09edec6 — 2026-12-07 01:03:12 +0100 — "Claude history and session files update"
 2 files changed, +11/-6.
 - `HistoryLog-Claude.md`: entry for `05fa19a`. `SESSION.md`: "uncommitted" replaced by commit IDs in five entries: dynamic arrays (`e466b95` / `45b16be`), items 110 / 115 (`e2803b7`), the roof shield (`b8af576` .. `e9ac9ac`), foot on the ground (`d3f4161`), dynamo lights (`96437f4`), matched with `git log -S`. No code changes.
+
+### ab9c2dd — 2026-12-07 01:04:06 +0100 — "Claude history file update"
+1 file changed, +5/-2.
+- Bookkeeping only: `HistoryLog-Claude.md` (entry for `09edec6`). No code changes.
+
+### c171d83 — 2026-12-07 03:59:02 +0100 — "History and roadmap updates, by Claude"
+3 files changed, +6/-1.
+- Roadmap: items 116 (the JSON check of `scripttest.sh` in BASIC) and 117 (`tools/indoorpics.py` in BASIC), both *Optional (Low)*, in `docs/roadmap/projects.md` and the table of `docs/roadmap.md`; `palette1987.py` is noted as staying Python (needs an expression evaluator, sets, `ASSOC` key enumeration). Docs only.
+
+### 93caacb — 2026-12-07 05:25:10 +0100 — "Claude history log and roadmap update"
+3 files changed, +5.
+- Roadmap: item 118 (`EVAL(expr$)`, `EVAL%(expr$)`, `EVAL$(expr$)`; *decision*, Medium-Low) in `docs/roadmap/language.md` and the table of `docs/roadmap.md`, with design notes. Docs only.

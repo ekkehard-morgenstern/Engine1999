@@ -475,6 +475,7 @@ bool cgen_find_stmt( const codegen_t* cgen, uint32_t pc, uint32_t* pstart, uint3
 bool cgen_from_stmtlist( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_stmtline( codegen_t* cgen, compiler_t* comp, node_t* node );
 bool cgen_from_stmtlines( codegen_t* cgen, compiler_t* comp, node_t* node );
+bool cgen_from_expression( codegen_t* cgen, compiler_t* comp );   // EVAL: code for run_compiler_expr()'s tree: the value is left on the data stack
 bool cgen_from_program( codegen_t* cgen, compiler_t* comp );    // code for the whole syntax tree (comp->syntree)
 
 // internal errors (report through comp_error and return false)
