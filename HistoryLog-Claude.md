@@ -3090,3 +3090,7 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 - Tests: `vmtest1` +~19 cases (1718 pass), `contest1` +4 (the FOR EACH case was split: its handler looped forever and wrote a 3 GiB file, which filled the disk), `repltest1` 464.
 - Docs: `docs/basic-language.md`, `data/bascomp.ebnf`, man page, roadmap (item 26, done 26b), `SESSION.md`; `CLAUDE.md`: new rule, no `/tmp`, use `tmp/` with tracking and 7-day cleanup.
 - Disk-full incident: a runaway test (3 GiB `out.txt`) filled `/tmp`, the owner rebooted; `tmp/RESUME.md` carried the work over. Full `make check` passed; backup `assoc-arrays-done`. Also in this commit: the `CLAUDE.md` rule "no `/tmp`, use `tmp/`".
+
+### 3558604 — 2026-12-07 00:47:02 +0100 — "Claude history and session file update"
+2 files changed, 9 insertions(+), 5 deletions(-)
+- Bookkeeping only: `HistoryLog-Claude.md` (entry for `a337e1b` moved from Pending into the Log) and `SESSION.md` (`a337e1b` marked committed). No code changes. The owner then merged `feature/additional-language-features` into `main`, tagged `v0.7.63` and ran a test program as a smoke check.
