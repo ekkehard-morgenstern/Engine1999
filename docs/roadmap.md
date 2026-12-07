@@ -80,6 +80,7 @@ the parts when items are done or added.
 | 97 | Performance follow-ups: VM fusion of string / call code, SIMD measurements on other CPUs, cost of a palette change (open) | Low-Medium | [I/O, VM and limits](roadmap/io-and-vm.md) |
 | 98 | Hardware renderer: spread the vertex-buffer uploads over frames (the last stutter source; batching draw calls judged not worth it yet) (open) | Low-Medium | [Graphics, UI and 3D](roadmap/graphics-and-ui.md) |
 | 113 | Diagnostics: the strict mode for undefined variables (the "Internal error" for unknown functions is fixed) (*decision*) | Medium-Low | [language](roadmap/language.md) |
+| 118 | `EVAL(expr$)` / `EVAL%(expr$)` / `EVAL$(expr$)`: evaluate an expression held in a string (*decision*) | Medium-Low | [language](roadmap/language.md) |
 | 116 | Optional: the JSON check of `scripttest.sh` in BASIC instead of Python | Optional (Low) | [Projects, games and packaging](roadmap/projects.md) |
 | 117 | Optional: `tools/indoorpics.py` in BASIC (a one-off; `tools/palette1987.py` stays Python: it needs an expression evaluator, sets and key enumeration of `ASSOC`) | Optional (Low) | [Projects, games and packaging](roadmap/projects.md) |
 

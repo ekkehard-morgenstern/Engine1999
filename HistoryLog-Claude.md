@@ -13,6 +13,9 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
+### Roadmap: EVAL, EVAL%, EVAL$ (2026-12-07)
+- Owner asked whether `EVAL(expr$)`, `EVAL%(expr$)` and `EVAL$(expr$)` are on the roadmap; they were not. Added item 118 (*decision*, Medium-Low) to `docs/roadmap/language.md` and the table of `docs/roadmap.md`, with design notes (run-time compile in the program's context, trappable errors, `BUILD` runtime needs the compiler, policy check, grammar / man pages). Docs only, no tests.
+
 ### Roadmap: optional Python-to-BASIC items (2026-12-07)
 - Owner's request after a review of the project's Python scripts (`tools/palette1987.py`, `tools/indoorpics.py`, the `python3 -c` JSON check in `tests/scripts/scripttest.sh`). Added items 116 (the JSON check in BASIC) and 117 (`indoorpics.py` in BASIC), both *Optional (Low)*, to `docs/roadmap/projects.md` and the table of `docs/roadmap.md`; `palette1987.py` is noted as staying Python (needs an expression evaluator, sets, `ASSOC` key enumeration). Docs only, no tests.
 
