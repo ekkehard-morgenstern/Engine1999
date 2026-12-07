@@ -13,7 +13,8 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-(none)
+### Roadmap: optional Python-to-BASIC items (2026-12-07)
+- Owner's request after a review of the project's Python scripts (`tools/palette1987.py`, `tools/indoorpics.py`, the `python3 -c` JSON check in `tests/scripts/scripttest.sh`). Added items 116 (the JSON check in BASIC) and 117 (`indoorpics.py` in BASIC), both *Optional (Low)*, to `docs/roadmap/projects.md` and the table of `docs/roadmap.md`; `palette1987.py` is noted as staying Python (needs an expression evaluator, sets, `ASSOC` key enumeration). Docs only, no tests.
 
 ## Log
 
