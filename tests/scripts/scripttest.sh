@@ -45,9 +45,7 @@ grep -q '^42$' "$T/head.txt" || fail "--headless: the text dump has no 42"
 grep -q '^UML äö$' "$T/dump.txt" || fail "TXT DUMP: the UTF-8 line is missing: $(tail -3 "$T/dump.txt")"
 grep -q '"n": 3, "x": 100, "y": 50, "image": 7' "$T/dump.json" || fail "GFX DUMP: sprite 3 is missing"
 grep -q '"name": "graphics", "enabled": ' "$T/dump.json" || fail "GFX DUMP: no layer list"
-if command -v python3 > /dev/null 2>&1; then
-    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert len(d["layers"])==5 and len(d["layers"][0]["palette"])==256' "$T/dump.json" || fail "GFX DUMP: not valid JSON of the expected shape"
-fi
+out=$(./engine1999c --allow=all tests/scripts/jsoncheck.bas "$T/dump.json" 2>&1 < /dev/null) || fail "GFX DUMP: not valid JSON of the expected shape: $out"
 
 # the pixel probe and the picture comparison (item 105), headless: GFX("PIXEL") and the script commands "pixel" / "compare"; ASSERT (item 104) inside the program
 probe() {    # probe COLOR-INDEX "script lines..." -> runs the engine, returns its status
