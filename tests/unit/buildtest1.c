@@ -134,6 +134,19 @@ static bool test_save( struct _vm_t* vm, void* usrdata, const char* filename, bo
     return repl_save_program_ex( (repl_t*) usrdata, filename, vm->savemode );
 }
 
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder above the current one (this test runs in build/) (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 9U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/../tmp" );
+    return buf;
+}
+
 int main( void ) {
     {   // work in the directory of this program (build/): the kit files are there, the scratch files go there
         char self[1024];
@@ -163,7 +176,11 @@ int main( void ) {
     opts.kitdir = ".";
 
     // the work files go to a directory of our own, so that we can see that nothing is left behind
-    char tmpl[] = "/tmp/buildtest1.XXXXXX";
+    char tmpl[PATH_MAX];
+    {
+        char root[PATH_MAX];
+        snprintf( tmpl, sizeof(tmpl), "%s/buildtest1.XXXXXX", test_tmproot( root, sizeof(root) ) );
+    }
     char* tmpdir = mkdtemp( tmpl );
     check( tmpdir != 0, "temp dir" );
     if ( tmpdir == 0 ) {

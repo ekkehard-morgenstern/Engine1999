@@ -549,10 +549,23 @@ static bool slurp_is( const char* name, const char* text ) {
 }
 
 // the config: and local: drivers
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder of the current folder (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 5U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/tmp" );
+    return buf;
+}
+
 static void test_own( void ) {
     char root[300];
-    const char* tmpdir = getenv( "TMPDIR" );
-    snprintf( root, sizeof(root), "%s/iotest-own-XXXXXX", tmpdir != 0 && tmpdir[0] == '/' ? tmpdir : "/tmp" );
+    char troot[PATH_MAX];
+    snprintf( root, sizeof(root), "%s/iotest-own-XXXXXX", test_tmproot( troot, sizeof(troot) ) );
     if ( mkdtemp( root ) == 0 ) {
         check( "scratch directory", false );
         return;

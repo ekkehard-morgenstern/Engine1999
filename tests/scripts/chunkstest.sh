@@ -4,8 +4,8 @@
 # the new / level-change flag, moving the player (only the new column and the level changes are stale), FORGET and the errors. Exit status = number of failures.
 cd "$(dirname "$0")/../.." || exit 1
 R=$PWD
-T=$(mktemp -d) || exit 1
-trap 'rm -f "$T/lib" "$T/ck.bas" "$T/out"; rmdir "$T"' EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 ln -s "$R/demos/lib" "$T/lib"
 cat > "$T/ck.bas" <<'BAS'
 10 LOAD LIBRARY "chunks"

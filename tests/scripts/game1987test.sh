@@ -7,12 +7,8 @@
 # rolling on, braking and reversing, the turning radius (a bicycle only walks round on the spot, slowly), a crash into a fence, the camera, a ray against the house, and that
 # the world and the game are the same in every run. Exit status = number of failures. HOME is a temporary folder.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-cleanup() {
-    rm -f "$T/play" "$T/out"
-    rmdir "$T/.local/share" "$T/.local" "$T/.config" "$T" 2>/dev/null
-}
-trap cleanup EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 run() {
     HOME=$T G1987_HEADLESS=1 G1987_PLAY=$T/play timeout 300 sh -c 'printf "LOAD \"demos/1987\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1

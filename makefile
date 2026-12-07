@@ -260,8 +260,11 @@ man-check: engine1999 engine1999c
 # a failing one, and fails if any failed. Run it in the build directory.
 CHECKTESTS=poltest1 vmtest1 repltest1 ansitest1 txttest1 asmtest1 synthtest1 iotest1 gfxtest1 buildtest1 contest1 keytest1 scrtest1 libtest1 uitest1 synhltest1 fonttest1 joytest1 w3dtest1 shottest1 fixtest1 avtest1 jsontest1 noisetest1 housetest1 worldtest1 m3dtest1 gltest1 m3dgltest1
 
+# the scratch folder of the checks and the tarball targets (never /tmp, CLAUDE.md); normally a symlink to the owner's temp disk, made here if it is missing
+$(shell [ -e tmp ] || mkdir -p tmp)
+
 check: $(addprefix $(B)/,$(CHECKTESTS)) engine1999 engine1999c
-	@fail=0; log=$$(mktemp); \
+	@export TMPDIR="$(CURDIR)/tmp"; fail=0; log=$$(mktemp -p tmp); trap 'rm "$$log"' EXIT INT TERM; \
 	for t in $(CHECKTESTS); do \
 		if $(B)/$$t > $$log 2>&1; then printf '%-12s ok\n' $$t; else printf '%-12s FAILED\n' $$t; tail -n 20 $$log; fail=$$((fail+1)); fi; \
 	done; \
@@ -282,7 +285,6 @@ check: $(addprefix $(B)/,$(CHECKTESTS)) engine1999 engine1999c
 	if sh tests/scripts/showroomtest.sh > $$log 2>&1; then printf '%-12s ok\n' showroomtest; else printf '%-12s FAILED\n' showroomtest; tail -n 20 $$log; fail=$$((fail+1)); fi; \
 	if sh tests/scripts/mapedittest.sh > $$log 2>&1; then printf '%-12s ok\n' mapedittest; else printf '%-12s FAILED\n' mapedittest; tail -n 20 $$log; fail=$$((fail+1)); fi; \
 	if sh tests/scripts/trackertest.sh > $$log 2>&1; then printf '%-12s ok\n' trackertest; else printf '%-12s FAILED\n' trackertest; tail -n 20 $$log; fail=$$((fail+1)); fi; \
-	rm -f $$log; \
 	if [ $$fail -ne 0 ]; then echo "$$fail check(s) failed"; exit 1; fi; echo "all checks passed"
 
 # make hosttest: the window host's sound path with Xvfb, XTest typing (tests/manual/xtype.c) and SDL's disk audio driver (hosttest.sh); skipped if the X tools are missing.
@@ -310,8 +312,8 @@ hosttest: engine1999 $(B)/gl3dtest1
 # so that the archive builds without git (tagtoverstr.sh keeps an existing version.h). Needs a git checkout; read-only git only.
 dist: $(B)/version.h
 	@v=$$(sed -n 's/.*ENGINE_VERSION *"v\{0,1\}\([^"]*\)".*/\1/p' $(B)/version.h); d=engine1999-$$v; \
-	list=$$(mktemp); (git ls-files | grep -v '^backups/\|^residue/'; echo $(B)/version.h) > $$list; \
-	tar --transform "s,^,$$d/," -czf $$d.tar.gz -T $$list && rm -f $$list && echo "made $$d.tar.gz"
+	list=$$(mktemp -p tmp); trap 'rm "$$list"' EXIT INT TERM; (git ls-files | grep -v '^backups/\|^residue/'; echo $(B)/version.h) > $$list; \
+	tar --transform "s,^,$$d/," -czf $$d.tar.gz -T $$list && echo "made $$d.tar.gz"
 
 # make orig: engine1999_<version>.orig.tar.gz, the upstream tarball of a Debian source package in the quilt format (debian/source/format): the
 # same files as "make dist" but without debian/, in the directory engine1999-<version>/; put it next to the source directory and build with
@@ -319,8 +321,8 @@ dist: $(B)/version.h
 # ORIGVER=x.y.z overrides it (it must match debian/changelog). Release: tag the commit, make orig, dpkg-buildpackage -S.
 orig: $(B)/version.h
 	@v=$(ORIGVER); [ -n "$$v" ] || v=$$(sed -n 's/.*ENGINE_VERSION *"v\{0,1\}\([^"]*\)".*/\1/p' $(B)/version.h | sed 's/-\([0-9][0-9]*\)-g\([0-9a-f][0-9a-f]*\)$$/+\1.g\2/'); \
-	d=engine1999-$$v; list=$$(mktemp); (git ls-files | grep -v '^backups/\|^residue/\|^debian/'; echo $(B)/version.h) > $$list; \
-	tar --transform "s,^,$$d/," -czf engine1999_$$v.orig.tar.gz -T $$list && rm -f $$list && echo "made engine1999_$$v.orig.tar.gz"
+	d=engine1999-$$v; list=$$(mktemp -p tmp); trap 'rm "$$list"' EXIT INT TERM; (git ls-files | grep -v '^backups/\|^residue/\|^debian/'; echo $(B)/version.h) > $$list; \
+	tar --transform "s,^,$$d/," -czf engine1999_$$v.orig.tar.gz -T $$list && echo "made engine1999_$$v.orig.tar.gz"
 
 # make clean: everything the build made (objects, programs, the library, the kit/ folder); keeps build/version.h (it cannot be made without git)
 clean:

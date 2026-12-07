@@ -35,12 +35,12 @@ fail() { echo "FAIL: $*" >&2; failed=$((failed + 1)); }
 words=$(./engine1999c --list-keywords | sort -u)
 
 if [ "$1" = "--update" ]; then
-    tmp=$(mktemp) || exit 2
+    tmp=$(mktemp -p tmp) || exit 2
+    trap 'rm "$tmp"' EXIT INT TERM
     awk -v list="$(printf '%s\n' "$words" | tr '\n' ' ' | fold -s -w 100)" '
         /^\.\\" KEYWORDS-BEGIN/ { print; print list; skip = 1; next }
         /^\.\\" KEYWORDS-END/   { skip = 0 }
         !skip                   { print }' "$page7" > "$tmp" && cat "$tmp" > "$page7"
-    rm -f "$tmp"
     echo "reserved words of $page7 rewritten"
     exit 0
 fi
@@ -49,8 +49,7 @@ fi
 listed=$(awk '/^\.\\" KEYWORDS-BEGIN/ { on = 1; next } /^\.\\" KEYWORDS-END/ { on = 0 } on' "$page7" | tr -s ' \n' '\n\n' | sed '/^$/d' | sort -u)
 if [ "$listed" != "$words" ]; then
     fail "the reserved words in $page7 are not those of the language (sh mancheck.sh --update rewrites them)"
-    f=$(mktemp) && printf '%s\n' "$listed" > "$f" && printf '%s\n' "$words" | diff - "$f" | head -10 >&2
-    rm -f "$f"
+    f=$(mktemp -p tmp) && { trap 'rm "$f"' EXIT INT TERM; printf '%s\n' "$listed" > "$f" && printf '%s\n' "$words" | diff - "$f" | head -10 >&2; }
 fi
 
 # 2. the options

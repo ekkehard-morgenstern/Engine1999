@@ -14,7 +14,7 @@ unset SESSION_MANAGER  # the test's window manager must not join the desktop ses
 skip() { echo "hosttest: skipped ($1)"; exit 0; }
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 [ -x ./engine1999 ] || skip "no ./engine1999: run make first"
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d -p tmp) || exit 1
 ENGPID=""; XPID=""; WMPID=""
 cleanup() {
     # the engine is a child of "timeout" and ignores SIGTERM: kill the child first, then the wrapper, the window manager and the X server

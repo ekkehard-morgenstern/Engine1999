@@ -932,11 +932,25 @@ static void test_avlog( void ) {
     free( d );
 }
 
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder of the current folder (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 5U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/tmp" );
+    return buf;
+}
+
 int main( void ) {
-    const char* tmp = getenv( "TMPDIR" );
-    snprintf( tdir, sizeof(tdir), "%s/avtest1-XXXXXX", tmp != 0 && tmp[0] != '\0' ? tmp : "/tmp" );
+    char troot[PATH_MAX];
+    const char* tmp = test_tmproot( troot, sizeof(troot) );
+    snprintf( tdir, sizeof(tdir), "%s/avtest1-XXXXXX", tmp );
     if ( mkdtemp( tdir ) == 0 ) {
-        printf( "avtest1: can't make a folder in %s\n", tmp != 0 ? tmp : "/tmp" );
+        printf( "avtest1: can't make a folder in %s\n", tmp );
         return 1;
     }
     av_set_maxlag( 0 );                             // (most tests post messages with times in the past; test_late() switches it on)

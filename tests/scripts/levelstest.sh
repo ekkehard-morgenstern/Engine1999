@@ -4,8 +4,8 @@
 # For each generator the output has to appear as one unbroken run of lines in the target file (line numbers and surrounding blanks ignored).
 # Exit status = number of failures.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 # contains OUTPUT TARGET: the lines of OUTPUT are a contiguous run in TARGET
 contains() {

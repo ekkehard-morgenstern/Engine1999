@@ -4,13 +4,9 @@
 # It plays the whole game (all eight parts, the ending), Deqq's behavior (he comes, bolts the door, hunts, throws out, leaves, watches)
 # and saving / loading. Exit status = number of failures. HOME is a temporary folder, so no saved game of the user is touched.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d -p tmp) || exit 1
 # the temporary folder holds only what this script makes: the play file, the output and the saved game of the test
-cleanup() {
-    rm -f "$T/play" "$T/out" "$T/.local/share/deqq/deqq.sav"
-    rmdir "$T/.local/share/deqq" "$T/.local/share" "$T/.local" "$T/.config/deqq" "$T/.config" "$T" 2>/dev/null
-}
-trap cleanup EXIT
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 run() {
     HOME=$T DEQQ_HEADLESS=1 DEQQ_PLAY=$T/play timeout 120 sh -c 'printf "LOAD \"demos/deqq\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1

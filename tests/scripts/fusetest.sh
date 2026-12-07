@@ -2,8 +2,8 @@
 # Differential test of the VM's fused instructions (vm.c "fused instructions"): every program runs with fusing (the default) and
 # with E1999_NOFUSE=1, in the console host; the output (results and error messages) must be identical. Exit status = number of failures.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-trap 'rm -f "$T"/*.bas "$T"/*.a "$T"/*.b; rmdir "$T"' EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 n=0
 t() {   # name; the program is on standard input

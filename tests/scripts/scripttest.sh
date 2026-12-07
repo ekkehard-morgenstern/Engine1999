@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.." || exit 1
 unset SESSION_MANAGER
 skip() { echo "scripttest: skipped ($1)"; exit 0; }
 [ -x ./engine1999 ] || skip "no ./engine1999: run make first"
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d -p tmp) || exit 1
 ENGPID=""; XPID=""
 cleanup() {
     [ -n "$ENGPID" ] && pkill -9 -P "$ENGPID" > /dev/null 2>&1

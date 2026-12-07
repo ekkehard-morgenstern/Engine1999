@@ -15,7 +15,7 @@ unset SESSION_MANAGER
 skip() { echo "cap3dtest: skipped ($1)"; exit 0; }
 command -v Xvfb > /dev/null 2>&1 || skip "no Xvfb"
 [ -x ./engine1999 ] || skip "no ./engine1999: run make first"
-T=$(mktemp -d) || exit 1
+T=$(mktemp -d -p tmp) || exit 1
 ENGPID=""; XPID=""; WMPID=""
 cleanup() {
     [ -n "$ENGPID" ] && pkill -9 -P "$ENGPID" > /dev/null 2>&1

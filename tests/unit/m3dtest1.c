@@ -531,6 +531,19 @@ static void test_switch( void ) {
     // m3d_free (below) destroys the renderer in use
 }
 
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder of the current folder (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 5U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/tmp" );
+    return buf;
+}
+
 int main( void ) {
     M = m3d_new();
     if ( M == 0 ) {
@@ -1850,7 +1863,8 @@ int main( void ) {
         free( pic[0] ); free( pic[1] );
         CHECK( op( GFXOP_M3DCULL, 3, 1.0, 1.0, 1.0 ) );
     }
-    test_world( getenv( "TMPDIR" ) != 0 ? getenv( "TMPDIR" ) : "/tmp" );
+    char troot[PATH_MAX];
+    test_world( test_tmproot( troot, sizeof(troot) ) );
     test_switch();
     m3d_free( M );
     CHECK( fk.destroyed == 5 );

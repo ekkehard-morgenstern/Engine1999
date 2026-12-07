@@ -3,8 +3,8 @@
 # room, solid and thing has a name, and the built world passes worldlint.awk (no wall of zero depth with a face on each side, no portal that leads nowhere). Then the error messages of the loader.
 # Exit status = number of failures.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 ok() { printf '%-28s ok\n' "$1"; }
 bad() { echo "FAILED: $1"; fail=$((fail+1)); }

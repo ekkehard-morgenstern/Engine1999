@@ -62,7 +62,7 @@ static void put( const char* path, const char* text ) {
     if ( f != 0 ) { fputs( text, f ); fclose( f ); }
 }
 
-static char D[PATH_MAX];
+static char D[PATH_MAX - 64];     // (room for the names appended to it)
 
 static bool prog_start( const char* file, const char* content ) {
     put( file, content );
@@ -70,8 +70,24 @@ static bool prog_start( const char* file, const char* content ) {
     return policy_active();
 }
 
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder of the current folder (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 5U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/tmp" );
+    return buf;
+}
+
 int main( void ) {
-    strcpy( D, "/tmp/poltest1-XXXXXX" );
+    {
+        char root[PATH_MAX];
+        snprintf( D, sizeof(D), "%s/poltest1-XXXXXX", test_tmproot( root, sizeof(root) ) );
+    }
     if ( mkdtemp( D ) == 0 ) { printf( "no temp dir\n" ); return 99; }
     char p[PATH_MAX], q[PATH_MAX], g[PATH_MAX];
     snprintf( g, sizeof(g), "%s/grants", D );

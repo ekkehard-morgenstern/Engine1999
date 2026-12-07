@@ -3,8 +3,8 @@
 # (WM_LOAD clears the world first) and saved again; the two files must be the same, and the loaded world must answer like the original.
 # Exit status = number of failures.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 cat > "$T/maptest.bas" <<'BAS'
 10 LOAD LIBRARY "w3dmap"
 20 W3D RESET

@@ -246,7 +246,21 @@ static const testcase_t cases[] = {
     { "--debug-tokenize",           0, "--debug-tokenize", "PRINT 1\n", "[tokenize]", 0, 0, false },
 };
 
-static char workdir[] = "/tmp/contest1.XXXXXX";
+static char workdir[240];
+
+// the folder for scratch files: $TMPDIR if it is an absolute path, else the tmp/ folder of the current folder (never /tmp: owner's rule, CLAUDE.md)
+static const char* test_tmproot( char* buf, size_t size ) {
+    const char* t = getenv( "TMPDIR" );
+    if ( t != 0 && t[0] == '/' ) {
+        return t;
+    }
+    if ( getcwd( buf, size - 5U ) == 0 ) {
+        return "tmp";
+    }
+    strcat( buf, "/tmp" );
+    return buf;
+}
+
 static char exe[1024];
 
 static void put( const char* name, const char* text ) {
@@ -298,7 +312,7 @@ static int run( const char* args, const char* input, char** out, size_t* outlen,
 }
 
 static void clean( void ) {
-    char cmd[300];
+    char cmd[700];
     snprintf( cmd, sizeof(cmd), "rm -rf %s", workdir );
     if ( system( cmd ) != 0 ) {
         // nothing to do
@@ -459,11 +473,15 @@ int main( void ) {
     }
     snprintf( exe, sizeof(exe), "%s/engine1999c", cwd );
     setenv( "E1999_CON", "from the shell", 1 );
-    setenv( "ENGINE1999_GRANTS", "/tmp/contest1-grants-none", 1 );          // (the stored grants of the user are never read by this test)
+    setenv( "ENGINE1999_GRANTS", "/nonexistent/contest1-grants-none", 1 );          // (the stored grants of the user are never read by this test)
     unsetenv( "E1999_NOT_SET" );
     if ( access( exe, X_OK ) != 0 ) {
         printf( "engine1999c is not here: run this test in the build directory\n" );
         return 1;
+    }
+    {
+        char root[200];
+        snprintf( workdir, sizeof(workdir), "%s/contest1.XXXXXX", test_tmproot( root, sizeof(root) ) );
     }
     if ( mkdtemp( workdir ) == 0 ) {
         return 1;
@@ -479,7 +497,7 @@ int main( void ) {
     size_t n = sizeof(cases) / sizeof(cases[0]);
     for ( size_t i=0; i < n; ++i ) {
         const testcase_t* tc = &cases[i];
-        char cmd[300];
+        char cmd[700];
         snprintf( cmd, sizeof(cmd), "rm -f %s/prog.bas %s/prog", workdir, workdir );
         if ( system( cmd ) != 0 ) { }
         if ( tc->prog != 0 ) {

@@ -33,15 +33,13 @@ for f in desktop/icons/*.svg; do
     if command -v xmllint > /dev/null 2>&1; then xmllint --noout "$f" > /dev/null 2>&1 || bad "$f is not well-formed XML"; fi
 done
 if command -v desktop-file-validate > /dev/null 2>&1; then
-    T=$(mktemp -d) || exit 1
+    T=$(mktemp -d -p tmp) || exit 1
+    trap 'rm -r "$T"' EXIT INT TERM
     for f in desktop/*.desktop; do
         sed -e 's|@BINDIR@|/usr/bin|' -e 's|@GAMESBINDIR@|/usr/games|' "$f" > "$T/$(basename "$f")"
     done
     desktop-file-validate "$T"/*.desktop > "$T/log" 2>&1 || { bad "desktop-file-validate:"; cat "$T/log"; }
     grep -q . "$T/log" && { echo "desktop-file-validate says:"; cat "$T/log"; fail=$((fail+1)); }
-    for f in desktop/*.desktop; do rm -f "$T/$(basename "$f")"; done
-    rm -f "$T/log"
-    rmdir "$T"
 fi
 [ $fail -eq 0 ] && echo "desktopcheck: all passed"
 exit $fail

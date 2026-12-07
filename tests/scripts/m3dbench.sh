@@ -5,7 +5,7 @@
 # ENGINE1999_NOGL=1 would skip the hardware renderer. Compare "ms/frame": less is faster (16.7 = 60 pictures a second).
 cd "$(dirname "$0")/../.." || exit 1
 [ -x ./engine1999 ] || { echo "m3dbench: no ./engine1999 (run make first)"; exit 1; }
-out=${TMPDIR:-/tmp}/m3dbench.$$.txt
+out=tmp/m3dbench.$$.txt
 echo "m3dbench: in the window that opens, type:"
 echo '    LOAD "demos/deqq2"'
 echo '    RUN'

@@ -6,12 +6,8 @@
 # It plays the whole game (all eight parts, locked doors, the carrying limit, the ending), Deqq's round, his catching you, losing your track, hiding, and the saved game.
 # Exit status = number of failures. HOME is a temporary folder, so no saved game of the user is touched.
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) || exit 1
-cleanup() {
-    rm -f "$T/play" "$T/out" "$T/.local/share/deqq2/deqq2.sav"
-    rmdir "$T/.local/share/deqq2" "$T/.local/share" "$T/.local" "$T/.config/deqq2" "$T/.config" "$T" 2>/dev/null
-}
-trap cleanup EXIT
+T=$(mktemp -d -p tmp) || exit 1
+trap 'rm -r "$T"' EXIT INT TERM
 fail=0
 run() {
     HOME=$T DEQQ2_HEADLESS=1 DEQQ2_PLAY=$T/play timeout 300 sh -c 'printf "LOAD \"demos/deqq2\"\nRUN\nBYE\n" | ./engine1999c --allow=all' > $T/out 2>&1
