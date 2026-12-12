@@ -2555,6 +2555,32 @@ static void run_header_cases( size_t* pnum, size_t* pfailed ) {
     }
 }
 
+// the variable numbers of parameters are remembered in the function (vmem_get_func_paramvar()); deleting a variable forgets them,
+// because its number is used again. BASIC cannot delete a variable, so this is tested on the variable store itself.
+static void run_paramcache_case( size_t* numcases, size_t* failed ) {
+    varmem_t store;
+    init_varmem( &store );
+    usrparam_t par = { "X", VARTYPEV_FLOAT };
+    uint16_t fn = VAROFFS_NONE, x = VAROFFS_NONE, other = VAROFFS_NONE, x2 = VAROFFS_NONE, got = 0;
+    uint8_t type = 0xFF;
+    bool ok = vmem_create_var( &store, VARTYPEF_FUNC | VARTYPEV_FLOAT, "F", 0, 0, 1, &par, &fn );
+    ok = ok && vmem_get_func_paramvar( &store, fn, 0, &type, &got ) && got == VAROFFS_NONE && type == VARTYPEV_FLOAT;
+    ok = ok && vmem_create_var( &store, VARTYPEV_FLOAT, "X", 0, 0, 0, 0, &x );
+    ok = ok && vmem_get_func_paramvar( &store, fn, 0, &type, &got ) && got == x;
+    ok = ok && vmem_get_func_paramvar( &store, fn, 0, &type, &got ) && got == x;
+    ok = ok && vmem_delete_var( &store, x ) && vmem_create_var( &store, VARTYPEV_FLOAT, "OTHER", 0, 0, 0, 0, &other ) && other == x;
+    ok = ok && vmem_get_func_paramvar( &store, fn, 0, &type, &got ) && got == VAROFFS_NONE;
+    ok = ok && vmem_create_var( &store, VARTYPEV_FLOAT, "X", 0, 0, 0, 0, &x2 );
+    ok = ok && vmem_get_func_paramvar( &store, fn, 0, &type, &got ) && got == x2;
+    ok = ok && !vmem_get_func_paramvar( &store, fn, 1, &type, &got );
+    cleanup_varmem( &store );
+    ++*numcases;
+    printf( "%s  parameter variable numbers are forgotten when a variable is deleted\n", ok ? "PASS" : "FAIL" );
+    if ( !ok ) {
+        ++*failed;
+    }
+}
+
 int main( int argc, char** argv ) {
     if ( argc > 1 && strcmp( argv[1], "-v" ) == 0 ) {
         basdbg_flags = BASDBG_PARSE | BASDBG_CODE;
@@ -2580,6 +2606,7 @@ int main( int argc, char** argv ) {
         ++failed;
     }
     run_header_cases( &numcases, &failed );
+    run_paramcache_case( &numcases, &failed );
     cleanup_compiler( &comp );
     cleanup_runtime( &rt );
     delete_buffer( tokbuf );

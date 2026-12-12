@@ -1581,12 +1581,12 @@ static bool vm_call_function( vm_t* vm, uint16_t funcoffs, uint32_t retaddr ) {
     ctx->rsp = vm->rsp;
     ctx->channel = vm->channel;
     for ( uint8_t i=0; i < numparams; ++i ) {
-        uint8_t ptype = 0; const char* name = 0; uint16_t poffs = VAROFFS_NONE;
-        if ( !vmem_get_func_param( vm->vmem, funcoffs, i, &ptype, &name ) ) {
+        uint8_t ptype = 0; uint16_t poffs = VAROFFS_NONE;
+        if ( !vmem_get_func_paramvar( vm->vmem, funcoffs, i, &ptype, &poffs ) ) {
             vm_error( vm, "Bad function parameter" );
             goto FAILCTX;
         }
-        if ( !vmem_lookup_var( vm->vmem, ptype, name, &poffs ) || poffs == VAROFFS_NONE ) {
+        if ( poffs == VAROFFS_NONE ) {
             vm_error( vm, "Undefined parameter variable" );
             goto FAILCTX;
         }

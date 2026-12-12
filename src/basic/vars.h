@@ -156,6 +156,7 @@ typedef struct _var_t {
     struct {
         uint8_t     type;
         char*       name;
+        uint16_t    varoffs;    // the variable of this name and type, looked up by the first call (VAROFFS_NONE: not yet)
     } params[MAXPARAM];
 } var_t;
 
@@ -243,5 +244,8 @@ bool vmem_get_func_info( varmem_t* vmem, uint16_t varoffs, uint8_t* pfunctype, u
 // type and name of a parameter (the name belongs to the variable)
 bool vmem_get_var_name( varmem_t* vmem, uint16_t varoffs, const char** pname );   // the name is owned by the variable
 bool vmem_get_func_param( varmem_t* vmem, uint16_t varoffs, uint8_t index, uint8_t* pparamtype, const char** pname );
+// the same for a call: the type and the variable number of the parameter's variable (VAROFFS_NONE if there is no such variable). The number is
+// remembered in the function, so only the first call looks the name up; vmem_delete_var() forgets all remembered numbers.
+bool vmem_get_func_paramvar( varmem_t* vmem, uint16_t varoffs, uint8_t index, uint8_t* pparamtype, uint16_t* pparamoffs );
 
 #endif

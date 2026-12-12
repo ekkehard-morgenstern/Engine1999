@@ -464,7 +464,34 @@ const gfxcmd_t* gfxops_find( const char* group, const char* name ) {
     return 0;
 }
 
+// the operation and query numbers are small: an index makes gfxops_byop() / gfxops_queryby() (run for every graphics statement and
+// function) a single step. It is filled at the first use (the interpreter's thread); a number beyond it is searched for.
+#define GFXOPS_INDEX    1024U
+static const gfxcmd_t* cmdindex[ GFXOPS_INDEX ];
+static const gfxquery_t* queryindex[ GFXOPS_INDEX ];
+static bool indexed = false;
+
+static void gfxops_build_index( void ) {
+    for ( size_t i = sizeof(cmds) / sizeof(cmds[0]); i > 0; --i ) {       // backwards: the first entry of a number wins
+        if ( cmds[ i - 1U ].op < GFXOPS_INDEX ) {
+            cmdindex[ cmds[ i - 1U ].op ] = &cmds[ i - 1U ];
+        }
+    }
+    for ( size_t i = sizeof(queries) / sizeof(queries[0]); i > 0; --i ) {
+        if ( queries[ i - 1U ].q < GFXOPS_INDEX ) {
+            queryindex[ queries[ i - 1U ].q ] = &queries[ i - 1U ];
+        }
+    }
+    indexed = true;
+}
+
 const gfxcmd_t* gfxops_byop( uint16_t op ) {
+    if ( op < GFXOPS_INDEX ) {
+        if ( !indexed ) {
+            gfxops_build_index();
+        }
+        return cmdindex[ op ];
+    }
     for ( size_t i=0; i < sizeof(cmds) / sizeof(cmds[0]); ++i ) {
         if ( cmds[i].op == op ) {
             return &cmds[i];
@@ -483,6 +510,12 @@ const gfxquery_t* gfxops_findquery( const char* group, const char* sel ) {
 }
 
 const gfxquery_t* gfxops_queryby( uint16_t q ) {
+    if ( q < GFXOPS_INDEX ) {
+        if ( !indexed ) {
+            gfxops_build_index();
+        }
+        return queryindex[ q ];
+    }
     for ( size_t i=0; i < sizeof(queries) / sizeof(queries[0]); ++i ) {
         if ( queries[i].q == q ) {
             return &queries[i];

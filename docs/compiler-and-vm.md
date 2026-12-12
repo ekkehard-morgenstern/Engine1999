@@ -56,7 +56,7 @@ Implemented: control (`NOP PHPA PHIM BRIA BRIR JPCC JUMP DROP LINE`), loads (`LA
 
 Optional arguments: the parser supplies a literal `-1` for an omitted second argument of `BIN$ QUA$ OCT$ HEX$ DEC$` (digits) and an omitted third argument of `MID$` (length), so the instructions always get all their arguments; `cgen_from_expr` accepts such a bare `NT_NUMLIT`.
 
-`CALF` pops the argument count and the arguments, saves the current values of the parameter variables (strings as heap copies) in a context kept by the VM (`vm_context_t`, indexed by a 16-bit number), assigns the arguments to the parameter variables, pushes `<return address> <context index>` on the return stack and branches to the function. `RETF` restores the variables and returns; the result stays on the data stack. `vm_run_at( vm, start )` runs from a given code offset (needed when direct mode lines are appended to the code).
+`CALF` pops the argument count and the arguments, saves the current values of the parameter variables (their variable numbers are looked up by name at the first call and remembered in the function, `vmem_get_func_paramvar()`; `vmem_delete_var()` forgets them; strings are saved as heap copies) in a context kept by the VM (`vm_context_t`, indexed by a 16-bit number), assigns the arguments to the parameter variables, pushes `<return address> <context index>` on the return stack and branches to the function. `RETF` restores the variables and returns; the result stays on the data stack. `vm_run_at( vm, start )` runs from a given code offset (needed when direct mode lines are appended to the code).
 
 Policies the ISA leaves open (documented in `vm.h`): comparisons give -1/0; bitwise ops work on 32-bit signed integers; print separator parameter 0 = newline, 4 = `;`, 8 = `,` (next 10-column zone); numbers print with `%.15g`.
 
@@ -127,7 +127,7 @@ the ordinary system function nodes (`comp_eat_sysnumfn1argcall()`; `RND` alone i
 operators of the multiplication level. `vm_math()` / `vm_randomize()` (xorshift64*, seeded from the clock at `init_vm()`, `RND(-n)` / `RANDOMIZE n` seed it from the bits of n through splitmix64).
 
 **Graphics** (`GFXC 0x15E`, `GFXQ 0x15F`, `DSGN 0x160`, `DROW 0x161`, `COLT 0x162`; tokens 190..199; nodes `NT_GFXSTMT 0x71`, `NT_GFXQUERY 0x72`, `NT_DESIGNSTMT 0x73`, `NT_DESIGNROW 0x74`, `NT_ONCOLLSTMT 0x75`):
-the statements and functions come from the table in `gfxops.c` (`comp_eat_gfxstmt()` / `comp_eat_gfxquerycall()` parse by signature, `cgen_from_gfxstmt()` pushes the arguments, `GFX_NONE` for omitted
+the statements and functions come from the table in `gfxops.c` (`gfxops_byop()` / `gfxops_queryby()` find an entry by its number through an index; `comp_eat_gfxstmt()` / `comp_eat_gfxquerycall()` parse by signature, `cgen_from_gfxstmt()` pushes the arguments, `GFX_NONE` for omitted
 optional ones, and stores a result string with `WRSV`); `vm_gfx_command()` pops by the signature, checks the ranges (`vm_gfx_check()`), calls `vm_gfx_t.op`; `vm_gfx_query()` does the same for functions and computes `RGB()` itself.
 `DESIGN` keeps its state in `vm_t.design` (`vm_design_start`, `vm_design_row`). `ON COLLISION` is timer slot 4 (`VM_COLSLOT`; `VM_NUSERTIMERS` = 4 are the user timers): `vm_irq_poll()` asks the host (`GFXQ_EVENT`)
 every 32 instructions and sets `vm_t.colpending`. See `docs/graphics-subsystem.md`.

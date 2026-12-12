@@ -35,6 +35,7 @@
 #include "mouse.h"
 #include "bmp.h"
 #include "gfxfile.h"
+#include "gfxops.h"
 
 /*
 Automated test of the graphics backends without SDL: the drawing core (gfxcore.c), and what tilescreen.c, sprscreen.c and textscreen.c got
@@ -1001,6 +1002,24 @@ static void fake_reset( void ) {
     }
 }
 
+// gfxops_byop() / gfxops_queryby() answer from an index: every number gives an entry of that number or none
+static void test_opindex( void ) {
+    int ncmds = 0, nqueries = 0;
+    bool ok = true;
+    for ( uint32_t n=0; n <= UINT32_C(0xFFFF); ++n ) {
+        const gfxcmd_t* c = gfxops_byop( (uint16_t) n );
+        const gfxquery_t* q = gfxops_queryby( (uint16_t) n );
+        ok = ok && ( c == 0 || c->op == n ) && ( q == 0 || q->q == n );
+        ncmds += c != 0;
+        nqueries += q != 0;
+    }
+    check( ok, "operation index: the numbers match" );
+    check( ncmds > 100 && nqueries > 100, "operation index: the entries are found" );
+    const gfxcmd_t* pset = gfxops_find( "GFX", "PSET" );
+    check( pset != 0 && gfxops_byop( pset->op ) == pset, "operation index: GFX PSET" );
+    check( gfxops_byop( 0 ) == 0 && gfxops_byop( UINT16_C(0xFFFF) ) == 0, "operation index: unknown numbers" );
+}
+
 static void test_bmp( void ) {
     const char* err = 0;
     bmp_image_t img;
@@ -1240,6 +1259,7 @@ int main( void ) {
     test_sprite_groups();
     test_paths();
     test_textscreen();
+    test_opindex();
     test_bmp();
     test_gfxfile();
     test_reset();

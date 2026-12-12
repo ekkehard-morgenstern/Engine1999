@@ -397,6 +397,7 @@ OOM:        vmem_error( vmem, "Out of memory" );
         var->v.codeoffs = CODEOFFS_NONE;
         for ( uint8_t i=0; i < numparams; ++i ) {
             var->params[i].type = params[i].paramtype;
+            var->params[i].varoffs = VAROFFS_NONE;
             var->params[i].name = strdup( params[i].paramname );
             if ( var->params[i].name == 0 ) {
                 var->numparams = i;
@@ -469,6 +470,15 @@ bool vmem_delete_var( varmem_t* vmem, uint16_t varoffs ) {
     }
     --vmem->numvars;
     vmem_free_var( var );
+    // the number may be given to another variable: forget what the functions remember of their parameters
+    for ( size_t i=0; i < vmem->numslots; ++i ) {
+        var_t* f = vmem->table[i];
+        if ( f != 0 && ( f->type & VARTYPEF_FUNC ) != 0 ) {
+            for ( uint8_t j=0; j < f->numparams; ++j ) {
+                f->params[j].varoffs = VAROFFS_NONE;
+            }
+        }
+    }
     return true;
 }
 
@@ -778,6 +788,23 @@ bool vmem_get_func_param( varmem_t* vmem, uint16_t varoffs, uint8_t index, uint8
     }
     *pparamtype = var->params[ index ].type;
     *pname      = var->params[ index ].name;
+    return true;
+}
+
+bool vmem_get_func_paramvar( varmem_t* vmem, uint16_t varoffs, uint8_t index, uint8_t* pparamtype, uint16_t* pparamoffs ) {
+    var_t* var = vmem_var( vmem, varoffs );
+    if ( var == 0 || ( var->type & VARTYPEF_FUNC ) == 0 || index >= var->numparams ) {
+        return false;
+    }
+    *pparamtype = var->params[ index ].type;
+    uint16_t offs = var->params[ index ].varoffs;
+    if ( offs == VAROFFS_NONE ) {
+        if ( !vmem_lookup_var( vmem, *pparamtype, var->params[ index ].name, &offs ) ) {
+            offs = VAROFFS_NONE;
+        }
+        var->params[ index ].varoffs = offs;
+    }
+    *pparamoffs = offs;
     return true;
 }
 
