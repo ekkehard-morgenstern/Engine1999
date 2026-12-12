@@ -13,10 +13,10 @@ Related files: `SESSION.md` (current state), `docs/roadmap.md` (open work), `doc
 
 ## Pending (not committed yet)
 
-
-
-
-
+- 2026-12-08: investigated the owner's report of lag while recording `1987` (suspected: the fixed step clock). No source changes. `fixclock` is inert without `--fixedstep`; `src/3d`, the capture threads and `demos/` are unchanged since `7d1c6a2`. VM benchmark old vs. new (median of 15, schedutil governor, noisy): numeric array loop +10 %, `FUNC` calls +9 %, strings +9 %, 2D arrays / `PROC` unchanged; part of it appears with `45b16be` (dynamic arrays). Cause of the lag not established; waiting for the owner's A/B recording with `tmp/lag-2026-12-08/old/engine1999` and `ENGINE1999_AVLOG`.
+- 2026-12-09: analysed the owner's two recordings (logs, repeated frames in the movies). Only the current engine's stutters (last ~25 s), the capture dropped nothing; but the rides differ (the game saves the position, the second run started where the first ended: busier country, up to 2270 against 1553 draw calls), so no conclusion about the engine. Rematch prepared with two identical world copies (`G1987_WORLD`). No source changes.
+- 2026-12-09: rematch with matched routes: the current engine had no repeated frames in a minute of riding, the old one a few: the stutter is not from the code (nor the fixed step clock). Likely the machine: CPU (i5-2500K) at 90 C after a few minutes of load (high 80), 56 C idle, throttle counters high since boot (my builds / benchmarks included, so not proven for the recordings). Open: the owner logs temperature during a recording / cleans the cooler. The VM benchmark difference (about 10 %) stays unexplored. No source changes.
+- 2026-12-09: the owner's nightly backup (`daily-hitachi`, much I/O with pauses) ran from 00:02, so during all four test recordings; it did not run at 10 pm. Repeat measurements only without it.
 
 ### 7a6cb67 — 2026-10-17 13:32:27 +0200 — "Introduced Claude to the project"
 10 files, +414/-0.
@@ -3131,3 +3131,6 @@ Bundled: the title-screen fix and the no-flicker pause dialog (`PAUSEMENU` draws
 - `CLAUDE.md`: new rule "Scripts": no Python, my own scripts in BASIC unless there is a good reason (then the owner is told), the shebang form, a script the makefile needs is Perl, and the language facts learned.
 - Problems of the scripting approach found (reported to the owner): (1) `RESUME` / `RESUME NEXT` cannot return into a `PROC` / `FUNC` ("Cannot RESUME (the error was in a PROC or FUNC)"), so an `EVAL` that may fail must sit in a `GOSUB` subroutine with global variables; (2) a static array has at most 65535 elements and the message says only "Dimension out of range"; (3) a reserved word as a variable name (`COS`) gives "Internal error (not at end of text)"; (4) `READFILE$` / any string stops at 65535 bytes, so the 298 KB game cannot be read whole (`LINE INPUT #` works); (5) `V=FNQ(0)` without `FN` is silently an auto-dimensioned array (0), no error; (6) POSIX regular expressions have no lazy quantifiers (the Python `.+?` groups were worked out by hand; `\b` and `\s` do work); (7) `HEX$` saturates at 7FFFFFFF above 32 bits; (8) `\` truncates (-7\2 = -3) where Python floors; (9) `ASSOC` was not needed (strings and arrays did it) but has no key test or enumeration.
 - Tests: `palette1987.bas` against the Python tables (identical except the marker line), `--check` (0 on the new document, 1 on a tree with an unresolvable call, with the Python message), `indoorpics.bas` against the Python files (`cmp`), `scripttest.sh`; `ps` / `ls tmp/` checked.
+
+### d2c1b07 — 2026-12-07 13:45:10 +0100 — "Claude history and session file update"
+2 files, +10/-10. History log and session file bookkeeping.
